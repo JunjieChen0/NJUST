@@ -482,9 +482,11 @@ export class ContextProxy {
 		// from the extension (e.g., "glama"). We sanitize here to avoid repeated
 		// schema validation errors that can cause infinite loops in telemetry.
 		const sanitizedValues = this.sanitizeProviderValues(values)
+		const fallbackProvider = this.readFallbackProviderSecrets()
+		const mergedValues = fallbackProvider ? { ...sanitizedValues, fallbackProvider } : sanitizedValues
 
 		try {
-			return providerSettingsSchema.parse(sanitizedValues)
+			return providerSettingsSchema.parse(mergedValues)
 		} catch (error) {
 			logger.debug("ContextProxy", "Provider settings schema validation failed", error)
 			if (error instanceof ZodError) {
@@ -492,7 +494,7 @@ export class ContextProxy {
 			}
 
 			return PROVIDER_SETTINGS_KEYS.reduce(
-				(acc, key) => ({ ...acc, [key]: sanitizedValues[key] }),
+				(acc, key) => ({ ...acc, [key]: mergedValues[key] }),
 				{} as ProviderSettings,
 			)
 		}
@@ -554,6 +556,12 @@ export class ContextProxy {
 				.reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
 			...values,
 		})
+
+		// The clearing loop above only touches non-secret keys, so a profile
+		// without a fallback must clear the SecretStorage blob explicitly.
+		if (!values.fallbackProvider) {
+			await this.storeSecret("fallbackProviderSecrets", undefined)
+		}
 	}
 
 	/**
@@ -561,9 +569,39 @@ export class ContextProxy {
 	 */
 
 	public async setValue<K extends NJUST_AISettingsKey>(key: K, value: NJUST_AISettings[K]) {
+		// The fallback profile embeds API keys; keep it in SecretStorage and purge
+		// any plaintext copy written by earlier versions.
+		if (key === "fallbackProvider") {
+			await this.storeFallbackProviderSecrets(value as ProviderSettings["fallbackProvider"])
+			return this.updateGlobalState("fallbackProvider", undefined)
+		}
 		return isSecretStateKey(key)
 			? this.storeSecret(key as SecretStateKey, value as string)
 			: this.updateGlobalState(key as GlobalStateKey, value)
+	}
+
+	private async storeFallbackProviderSecrets(value: ProviderSettings["fallbackProvider"]): Promise<void> {
+		try {
+			await this.storeSecret("fallbackProviderSecrets", value ? JSON.stringify(value) : undefined)
+		} catch (error) {
+			logger.error("ContextProxy", "Failed to persist fallback provider settings in SecretStorage", error)
+			throw error
+		}
+	}
+
+	/** Read the fallback profile back from SecretStorage; corrupt blobs are ignored. */
+	private readFallbackProviderSecrets(): ProviderSettings["fallbackProvider"] | undefined {
+		const raw = this.getSecret("fallbackProviderSecrets")
+		if (!raw) return undefined
+		try {
+			const parsed: unknown = JSON.parse(raw)
+			return typeof parsed === "object" && parsed !== null
+				? (parsed as ProviderSettings["fallbackProvider"])
+				: undefined
+		} catch (error) {
+			logger.error("ContextProxy", "Ignoring corrupt fallback provider settings in SecretStorage", error)
+			return undefined
+		}
 	}
 
 	public getValue<K extends NJUST_AISettingsKey>(key: K): NJUST_AISettings[K] {

@@ -18,6 +18,7 @@ import { logger } from "../../shared/logger"
 import { appendCangjieEvalTrace } from "../../services/CangjieEvalTraceLogger"
 import { buildStdModuleEvidenceSuggestions } from "../task/CangjieRuntimePolicy"
 import { verificationApprovalFromResponse, type VerificationApproval } from "../verification/verificationApproval"
+import { requestVerificationOverride } from "../verification/verificationOverride"
 
 interface AttemptCompletionParams {
 	result: string
@@ -268,8 +269,26 @@ export class AttemptCompletionTool extends BaseTool<"attempt_completion"> {
 					return
 				}
 				if (verification.action === "block") {
-					await blockCangjieCompletion(verification.reason)
-					return
+					const manualOverride = verification.manualOverride
+					if (manualOverride) {
+						// Verification itself failed to run. Fail closed unless a human
+						// explicitly accepts the delivery; the failure stays visible in the
+						// summary/facts that accompany the completion card.
+						const approved = await requestVerificationOverride(task, verification.reason)
+						if (!approved) {
+							await blockCangjieCompletion(verification.reason)
+							return
+						}
+						logger.warn(
+							"AttemptCompletionTool",
+							"User accepted completion after system verification failed to run",
+						)
+						verificationSummary = manualOverride.summary
+						verificationFacts = manualOverride.facts
+					} else {
+						await blockCangjieCompletion(verification.reason)
+						return
+					}
 				}
 				if (verification.action === "allow") {
 					verificationSummary = verification.summary

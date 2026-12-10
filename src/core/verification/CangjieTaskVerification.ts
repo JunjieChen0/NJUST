@@ -72,7 +72,16 @@ export type ApproveCommand = (command: string) => Promise<VerificationApproval>
 
 export type CompletionVerificationOutcome =
 	| { action: "allow"; facts: string; summary: VerificationSummary }
-	| { action: "block"; reason: string }
+	| {
+			action: "block"
+			reason: string
+			/**
+			 * System verification could not run (error / corrupt record). Completion
+			 * stays blocked, but the user may explicitly accept the delivery without
+			 * system facts; the summary and facts record why verification failed.
+			 */
+			manualOverride?: { facts: string; summary: VerificationSummary }
+	  }
 	| { action: "skip" }
 	| { action: "cancelled" }
 	| { action: "feedback"; feedback: VerificationFeedback }
@@ -381,15 +390,24 @@ export class CangjieTaskVerification {
 				return { action: "feedback", feedback: error.feedback }
 			}
 			logger.error("CangjieTaskVerification", "System verification could not run", error)
+			// Fail closed: verification that could not execute never counts as success.
+			// The user can still explicitly accept the delivery via the manual
+			// override prompt, which keeps the failure reason visible in the summary.
+			const note = getErrorMessage(error)
 			return {
-				action: "allow",
-				summary: buildVerificationSummary(evaluateVerification(undefined, undefined), {
-					taskDir: this.task.cwd,
-					note: getErrorMessage(error),
-				}),
-				facts:
-					`${FACTS_HEADER}\n- System verification could not run: ${getErrorMessage(error)}\n` +
-					"- No build or test result is available for the current code.",
+				action: "block",
+				reason:
+					`System verification could not run, so completion is blocked: ${note}\n` +
+					"No build or test result is available for the current code. You may still accept the delivery explicitly.",
+				manualOverride: {
+					summary: buildVerificationSummary(evaluateVerification(undefined, undefined), {
+						taskDir: this.task.cwd,
+						note,
+					}),
+					facts:
+						`${FACTS_HEADER}\n- System verification could not run: ${note}\n` +
+						"- No build or test result is available for the current code.",
+				},
 			}
 		}
 	}

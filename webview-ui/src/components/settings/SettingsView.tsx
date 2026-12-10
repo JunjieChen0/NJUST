@@ -829,19 +829,20 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 											vscode.postMessage({ type: "deleteApiConfiguration", text: configName })
 										}
 										onRenameConfig={(oldName: string, newName: string) => {
+											// Rename the persisted profile; the buffer resyncs via the currentApiConfigName effect.
 											vscode.postMessage({
 												type: "renameApiConfiguration",
 												values: { oldName, newName },
-												apiConfiguration,
 											})
-											prevApiConfigName.current = newName
 										}}
 										onUpsertConfig={(configName: string) =>
-											vscode.postMessage({
-												type: "upsertApiConfiguration",
-												text: configName,
-												apiConfiguration,
-											})
+											// Host clones the persisted profile; confirm before dropping edits.
+											checkUnsaveChanges(() =>
+												vscode.postMessage({
+													type: "upsertApiConfiguration",
+													text: configName,
+												}),
+											)
 										}
 									/>
 									<ApiOptions

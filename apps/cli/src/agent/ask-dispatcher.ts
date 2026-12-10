@@ -65,6 +65,12 @@ export interface AskDispatcherOptions {
 	exitOnError?: boolean
 
 	/**
+	 * Whether non-interactive mode may write protected configuration files.
+	 * Defaults to false: protected writes are denied unless explicitly enabled.
+	 */
+	allowProtectedWrite?: boolean
+
+	/**
 	 * Whether to disable ask handling (for TUI mode).
 	 * In TUI mode, the TUI handles asks directly.
 	 */
@@ -93,6 +99,7 @@ export class AskDispatcher {
 	private sendMessage: (message: WebviewMessage) => void
 	private nonInteractive: boolean
 	private exitOnError: boolean
+	private allowProtectedWrite: boolean
 	private disabled: boolean
 
 	/**
@@ -107,6 +114,7 @@ export class AskDispatcher {
 		this.sendMessage = options.sendMessage
 		this.nonInteractive = options.nonInteractive ?? false
 		this.exitOnError = options.exitOnError ?? false
+		this.allowProtectedWrite = options.allowProtectedWrite ?? false
 		this.disabled = options.disabled ?? false
 	}
 
@@ -426,7 +434,28 @@ export class AskDispatcher {
 		this.outputManager.markDisplayed(ts, text || "", false)
 
 		if (this.nonInteractive) {
-			// Auto-approved by extension settings (unless protected)
+			// Non-interactive mode auto-approves because the extension preset
+			// enables the corresponding alwaysAllow* settings. Two exceptions:
+			// protected config files, and verification overrides (nobody can
+			// answer either, so both fail closed instead of waiting forever).
+			if (toolInfo.isVerificationOverride === true) {
+				this.outputManager.output(
+					`System verification could not run; delivery of ${toolName} is refused in non-interactive mode.`,
+				)
+				this.sendApprovalResponse(false)
+				return { handled: true, response: "noButtonClicked" }
+			}
+			if (isProtected && !this.allowProtectedWrite) {
+				this.outputManager.output(
+					`Protected configuration file write denied: ${toolName} targets a protected file ` +
+						`(.rooignore, .njust_ai/*, and other sensitive config files).`,
+				)
+				this.outputManager.output(
+					"Non-interactive runs require --allow-protected-write to modify protected files.",
+				)
+				this.sendApprovalResponse(false)
+				return { handled: true, response: "noButtonClicked" }
+			}
 			return { handled: true }
 		}
 

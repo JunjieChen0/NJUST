@@ -29,3 +29,77 @@ describe("API retry confirmation", () => {
 		expect(output.mock.calls.flat().join(" ")).not.toContain("[retrying api request]")
 	})
 })
+
+describe("protected configuration files in non-interactive mode", () => {
+	function createDispatcher(overrides: Partial<AskDispatcherOptions> = {}) {
+		const output = vi.fn()
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output, markDisplayed: vi.fn() },
+				promptManager: {},
+				sendMessage,
+				nonInteractive: true,
+				...overrides,
+			}),
+		)
+		return { dispatcher, output, sendMessage }
+	}
+
+	function protectedToolMessage(text: string = JSON.stringify({ tool: "write_to_file", isProtected: true })) {
+		return {
+			id: "protected-write",
+			ts: 1,
+			type: "ask" as const,
+			ask: "tool" as const,
+			text,
+			partial: false,
+		}
+	}
+
+	it("denies protected tool approvals by default", async () => {
+		const { dispatcher, output, sendMessage } = createDispatcher()
+		const result = await dispatcher.handleAsk(protectedToolMessage())
+
+		expect(result.response).toBe("noButtonClicked")
+		expect(sendMessage).toHaveBeenCalledWith({ type: "askResponse", askResponse: "noButtonClicked" })
+		expect(output.mock.calls.flat().join(" ")).toContain("--allow-protected-write")
+	})
+
+	it("auto-approves protected writes when explicitly enabled", async () => {
+		const { dispatcher, sendMessage } = createDispatcher({ allowProtectedWrite: true })
+		const result = await dispatcher.handleAsk(protectedToolMessage())
+
+		expect(result).toEqual({ handled: true })
+		expect(sendMessage).not.toHaveBeenCalled()
+	})
+
+	it("denies verification overrides because nobody can answer them", async () => {
+		const { dispatcher, output, sendMessage } = createDispatcher()
+
+		const result = await dispatcher.handleAsk(
+			protectedToolMessage(
+				JSON.stringify({
+					tool: "attempt_completion",
+					isProtected: false,
+					isVerificationOverride: true,
+					reason: "System verification could not run",
+				}),
+			),
+		)
+
+		expect(result.response).toBe("noButtonClicked")
+		expect(sendMessage).toHaveBeenCalledWith({ type: "askResponse", askResponse: "noButtonClicked" })
+		expect(output.mock.calls.flat().join(" ")).toContain("refused in non-interactive mode")
+	})
+
+	it("still auto-approves non-protected tool approvals", async () => {
+		const { dispatcher, sendMessage } = createDispatcher()
+		const result = await dispatcher.handleAsk(
+			protectedToolMessage(JSON.stringify({ tool: "write_to_file", path: "src/a.ts" })),
+		)
+
+		expect(result).toEqual({ handled: true })
+		expect(sendMessage).not.toHaveBeenCalled()
+	})
+})

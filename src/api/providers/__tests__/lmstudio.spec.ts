@@ -127,7 +127,19 @@ describe("LmStudioHandler", () => {
 				for await (const _chunk of stream) {
 					// Should not reach here
 				}
-			}).rejects.toThrow("Please check the LM Studio developer logs to debug what went wrong")
+			}).rejects.toThrow("LM Studio completion error: API Error")
+		})
+
+		it("preserves HTTP status on stream creation errors", async () => {
+			mockCreate.mockRejectedValueOnce(Object.assign(new Error("context length exceeded"), { status: 400 }))
+
+			const stream = handler.createMessage(systemPrompt, messages)
+
+			await expect(async () => {
+				for await (const _chunk of stream) {
+					// Should not reach here
+				}
+			}).rejects.toMatchObject({ status: 400 })
 		})
 	})
 

@@ -546,7 +546,7 @@ describe("handleMidStreamFailure", () => {
 		expect(task.abortTask).toHaveBeenCalled()
 	})
 
-	it("continues without backoff when auto approval is disabled", async () => {
+	it("backs off even when auto approval is disabled", async () => {
 		const task = createMockHost({ autoApprovalEnabled: false })
 		const abortStream = vi.fn().mockResolvedValue(undefined)
 		const stack = [...defaultStack]
@@ -563,13 +563,33 @@ describe("handleMidStreamFailure", () => {
 
 		expect(result).toBe("continue")
 		expect(abortStream).toHaveBeenCalledWith("streaming_failed", "connection lost")
-		expect(task.backoffAndAnnounce).not.toHaveBeenCalled()
+		expect(task.backoffAndAnnounce).toHaveBeenCalledWith(0, defaultError)
 		expect(stack).toHaveLength(2)
 		expect(stack[1]).toEqual({
 			userContent: defaultContent,
 			includeFileDetails: false,
 			retryAttempt: 1,
 		})
+	})
+
+	it("throws TaskRetryExhaustedError at the defensive retry cap", async () => {
+		const task = createMockHost({ autoApprovalEnabled: false })
+		const abortStream = vi.fn().mockResolvedValue(undefined)
+		const stack = [...defaultStack]
+
+		await expect(
+			handleMidStreamFailure({
+				task,
+				error: defaultError,
+				currentRetryAttempt: 30,
+				currentUserContent: defaultContent,
+				stack,
+				abortStream,
+			}),
+		).rejects.toThrow(TaskRetryExhaustedError)
+
+		expect(task.backoffAndAnnounce).not.toHaveBeenCalled()
+		expect(stack).toHaveLength(1)
 	})
 })
 

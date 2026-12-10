@@ -47,7 +47,12 @@ export function matchPatternRules(command: string, rules: PatternRule[]): Patter
 				continue
 			}
 			// Skip regex evaluation for very long commands to limit backtracking cost.
-			if (command.length > MAX_COMMAND_LENGTH) continue
+			// Deny rules stay fail-closed: padding a command past the limit must not
+			// disable a user-defined deny rule (that would be a trivial bypass).
+			if (command.length > MAX_COMMAND_LENGTH) {
+				if (r.effect === "deny") return "deny"
+				continue
+			}
 			try {
 				if (new RegExp(r.pattern, "i").test(command)) return r.effect
 			} catch {

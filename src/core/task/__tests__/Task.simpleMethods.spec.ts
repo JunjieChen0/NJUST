@@ -43,10 +43,6 @@ function createPartialTask(overrides: Record<string, unknown> = {}) {
 		// Common state
 		userMessageContent: [] as unknown[],
 		toolUsage: {} as Record<string, { attempts: number; failures: number }>,
-		toolExecution: {
-			errors: {},
-			recordToolErrorMetric: vi.fn(),
-		},
 		taskId: "test-task-1",
 		autoApprovalTimeoutRef: undefined as ReturnType<typeof setTimeout> | undefined,
 		// Background signal state (private fields, but accessible on plain object)
@@ -287,13 +283,6 @@ describe("Task simple/standalone methods", () => {
 			task.recordToolError("execute_command", "timeout")
 
 			expect(task.toolUsage["execute_command"]).toEqual({ attempts: 0, failures: 1 })
-		})
-
-		it("calls toolExecution.recordToolErrorMetric", () => {
-			const task = createPartialTask()
-			task.recordToolError("execute_command", "fail")
-
-			expect(task.toolExecution.recordToolErrorMetric).toHaveBeenCalledWith("execute_command")
 		})
 
 		it("emits TaskToolFailed event when error message provided", () => {

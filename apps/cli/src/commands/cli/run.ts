@@ -99,7 +99,9 @@ async function warmRooModels(host: ExtensionHost): Promise<void> {
 		}
 
 		const timeoutId = setTimeout(() => {
-			finish(() => reject(new Error(`timed out waiting for Njust-AI models after ${NJUST_AI_MODEL_WARMUP_TIMEOUT_MS}ms`)))
+			finish(() =>
+				reject(new Error(`timed out waiting for Njust-AI models after ${NJUST_AI_MODEL_WARMUP_TIMEOUT_MS}ms`)),
+			)
 		}, NJUST_AI_MODEL_WARMUP_TIMEOUT_MS)
 
 		host.on("extensionWebviewMessage", onMessage)
@@ -222,6 +224,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 		workspacePath: effectiveWorkspacePath,
 		extensionPath: path.resolve(flagOptions.extension || getDefaultExtensionPath(__dirname)),
 		nonInteractive: !effectiveRequireApproval,
+		allowProtectedWrite: flagOptions.allowProtectedWrite ?? false,
 		exitOnError: flagOptions.exitOnError,
 		ephemeral: flagOptions.ephemeral,
 		debug: flagOptions.debug,
@@ -340,7 +343,9 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 
 	if (flagOptions.signalOnlyExit && !flagOptions.stdinPromptStream) {
 		console.error("[CLI] Error: --signal-only-exit requires --stdin-prompt-stream")
-		console.error("[CLI] Usage: njust-ai --print --output-format stream-json --stdin-prompt-stream --signal-only-exit")
+		console.error(
+			"[CLI] Usage: njust-ai --print --output-format stream-json --stdin-prompt-stream --signal-only-exit",
+		)
 		process.exit(1)
 	}
 

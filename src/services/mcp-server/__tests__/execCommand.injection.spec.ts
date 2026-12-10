@@ -61,4 +61,15 @@ describe("execCommand injection — 实际函数调用 + 目标精确载荷", ()
 			execCommand(workspaceCwd, { command: "echo test" }, { source: "mcp", taskId: "test" }),
 		).resolves.toContain("Exit code:")
 	}, 10000)
+
+	it.each(["cat .env", "type .env", "cat ./.npmrc", "cat src/../.env"])(
+		"工作区相对敏感文件 %s → 被安全策略拒绝",
+		async (command) => {
+			await setup()
+			await expect(execCommand(workspaceCwd, { command }, { source: "mcp", taskId: "test" })).rejects.toThrow(
+				"Command blocked for safety",
+			)
+		},
+		10000,
+	)
 })

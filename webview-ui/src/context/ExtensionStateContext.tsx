@@ -166,11 +166,14 @@ export const mergeExtensionState = (prevState: ExtensionState, newState: Partial
 	// from overwriting newer data when independent update channels race.
 	const globalSeq = newState.globalSeq ?? 0
 	const prevGlobalSeq = prevState.globalSeq ?? 0
-	if (globalSeq > 0 && prevGlobalSeq > 0 && globalSeq < prevGlobalSeq) {
+	const isStalePush = globalSeq > 0 && prevGlobalSeq > 0 && globalSeq < prevGlobalSeq
+	if (isStalePush) {
 		// Stale push — discard async fields from this update
 		newState.apiConfiguration = prevState.apiConfiguration
 		newState.skills = prevState.skills
 		newState.taskHistory = prevState.taskHistory
+		newState.currentApiConfigName = prevState.currentApiConfigName
+		newState.listApiConfigMeta = prevState.listApiConfigMeta
 	}
 
 	const {
@@ -184,6 +187,11 @@ export const mergeExtensionState = (prevState: ExtensionState, newState: Partial
 	const customModePrompts = { ...prevCustomModePrompts, ...(newCustomModePrompts ?? {}) }
 	const experiments = { ...prevExperiments, ...(newExperiments ?? {}) }
 	const rest = { ...prevRest, ...newRest }
+	if (isStalePush) {
+		// Pin the baseline: otherwise the discarded push would lower it and a
+		// later, still-stale push could pass the guard.
+		rest.globalSeq = prevState.globalSeq
+	}
 
 	// Protect clineMessages from stale state pushes using sequence numbering.
 	// Multiple async event sources (settings, task streaming) can trigger concurrent

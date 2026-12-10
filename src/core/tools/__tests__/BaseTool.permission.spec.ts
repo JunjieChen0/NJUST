@@ -62,7 +62,7 @@ describe("BaseTool permission gating", () => {
 		expect(pushToolResult).toHaveBeenCalled()
 	})
 
-	it("does not request a generic tool approval when no rule engine is configured", async () => {
+	it("fails closed by requesting a generic tool approval when no rule engine is configured", async () => {
 		const tool = new TestTool()
 		const block = {
 			type: "tool_use",
@@ -88,8 +88,36 @@ describe("BaseTool permission gating", () => {
 
 		await tool.handle(task, block, callbacks)
 
+		expect(askApproval).toHaveBeenCalledWith("tool")
 		expect(tool.executed).toBe(true)
-		expect(askApproval).not.toHaveBeenCalled()
+	})
+
+	it("blocks execution when the fail-closed approval is rejected", async () => {
+		const tool = new TestTool()
+		const block = {
+			type: "tool_use",
+			id: "no-engine-reject",
+			name: "read_file",
+			partial: false,
+			params: {},
+			nativeArgs: {},
+		} as ToolUse<"read_file">
+
+		const callbacks: ToolCallbacks = {
+			askApproval: vi.fn().mockResolvedValue(false),
+			handleError: vi.fn(),
+			pushToolResult: vi.fn(),
+		}
+
+		const task = {
+			taskId: "t-no-engine-reject",
+			cwd: ".",
+			api: undefined,
+		} as any
+
+		await tool.handle(task, block, callbacks)
+
+		expect(tool.executed).toBe(false)
 	})
 
 	it("requests approval when the rule engine returns ask", async () => {

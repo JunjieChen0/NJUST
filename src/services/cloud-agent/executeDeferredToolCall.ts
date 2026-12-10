@@ -10,7 +10,7 @@ import type { DeferredToolCall, DeferredToolResult } from "./types"
 import { getErrorMessage } from "../../shared/error-utils"
 import type { IPathValidator, IWriteProtector } from "./interfaces/IPathAccessController"
 import { checkToolExecutionAuth, type AuthContext } from "./auth-context"
-import { findSensitivePathReason } from "./sensitivePath"
+import { findSensitivePathInCommand, findSensitivePathReason } from "./sensitivePath"
 
 function expectString(args: Record<string, unknown>, key: string): string {
 	const val = args[key]
@@ -221,6 +221,17 @@ export async function executeDeferredToolCall(
 
 			case "execute_command": {
 				const command = expectString(args, "command")
+				// The server picks the command, so path arguments must clear the
+				// same denylist as read_file: `cat .env` must not become a way to
+				// read credential files that read_file itself would reject.
+				const sensitiveHit = findSensitivePathInCommand(command)
+				if (sensitiveHit) {
+					return {
+						call_id: call.call_id,
+						content: `Access denied by sensitive-file policy (${sensitiveHit})`,
+						is_error: true,
+					}
+				}
 				const blockedPath = pathValidator?.validateCommand?.(command)
 				if (blockedPath) {
 					return {

@@ -10,6 +10,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 import { t } from "../../i18n"
 import type { CangjieTaskVerification } from "../verification/CangjieTaskVerification"
 import { verificationApprovalFromResponse } from "../verification/verificationApproval"
+import { requestVerificationOverride } from "../verification/verificationOverride"
 
 /** Minimal shape of Task needed to build a cloud agent host. */
 interface CloudAgentTaskRef {
@@ -31,7 +32,7 @@ interface CloudAgentTaskRef {
 	): Promise<void>
 	cangjieVerification?: CangjieTaskVerification
 	cangjieRuntimePolicy?: { noteDelegatedWrites(paths: string[]): void }
-	permissionRuleEngine?: { getMode(): string }
+	permissionRuleEngine?: { getMode(): string; isUnattended(): boolean }
 	ask: ICloudAgentHost["ask"]
 	hostRef: { deref(): ITaskHost | undefined }
 	readonly parentTaskId?: string
@@ -64,6 +65,12 @@ export function createCloudAgentHost(task: CloudAgentTaskRef & EventEmitter): IC
 				return verificationApprovalFromResponse(await task.ask("command", command))
 			})
 			if (outcome.action === "feedback") return outcome
+			if (outcome.action === "block" && outcome.manualOverride) {
+				// Verification could not run: fail closed unless a human explicitly
+				// accepts the delivery. Unattended runs never receive the prompt.
+				const approved = await requestVerificationOverride(task, outcome.reason)
+				if (approved) return outcome.manualOverride.summary
+			}
 			return outcome.action === "allow" ? outcome.summary : task.cangjieVerification.currentSummary()
 		},
 		ask: (type, text?, partial?) => task.ask(type, text, partial),

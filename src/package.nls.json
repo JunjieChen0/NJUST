@@ -50,6 +50,8 @@
 	"settings.debugProxy.enabled.description": "**Enable Debug Proxy** — Route all outbound network requests through a proxy for MITM debugging. Only active when running in debug mode (F5).",
 	"settings.debugProxy.serverUrl.description": "Proxy URL (e.g., `http://127.0.0.1:8888`). Only used when **Debug Proxy** is enabled.",
 	"settings.debugProxy.tlsInsecure.description": "Accept self-signed certificates from the proxy. **Required for MITM inspection.** ⚠️ Insecure — only use for local debugging.",
+	"settings.permissionRules.description": "Explicit permission rules evaluated before every tool call. `deny` blocks the tool, `ask` requires user approval, `allow` auto-approves. Rules are enforced even when auto-approval bypass mode is active (`deny` also overrides `alwaysAllowAll`). Read-only tools are always allowed; tools matched by no rule keep their normal behavior. Invalid configuration fails closed and requires approval for all tools. Rules are read when a task starts.",
+	"settings.permissionClassifierEnabled.description": "Enable the built-in static pattern classifier as an extra safety net in the permission pipeline (blocks dangerous shell commands, sensitive file access, network operations and secrets even in bypass mode). When disabled, only explicit permission rules are evaluated.",
 	"command.triggerInlineCompletion.title": "Trigger Inline Completion",
 	"command.inlineCompletionDiagnostics.title": "Inline Completion: Check API Configuration",
 	"settings.inlineCompletion.enabled.description": "Enable/disable inline code completion (ghost code).",

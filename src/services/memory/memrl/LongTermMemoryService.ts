@@ -14,6 +14,7 @@ import type { ApiHandler } from "../../../api"
 import { MemoryEmbeddingAdapter } from "./MemoryEmbeddingAdapter"
 import { currentEmbedFingerprint } from "./memory-embedder"
 import type { EpisodicEntry } from "./EpisodicMemoryService"
+import { enqueueFileWrite, isEnoentError, MemoryStoreCorruptError } from "./storePersistence"
 import {
 	LAMBDA,
 	LTM_DISTILL_BATCH,
@@ -51,9 +52,18 @@ export class LongTermMemoryService {
 
 	constructor(
 		private readonly workspaceDir: string,
-		private readonly embedder: MemoryEmbeddingAdapter,
-		private readonly api: ApiHandler,
+		private embedder: MemoryEmbeddingAdapter,
+		private api: ApiHandler,
 	) {}
+
+	/** Keep instances (and their queues/state) stable across task starts. */
+	updateDependencies(embedder: MemoryEmbeddingAdapter, api: ApiHandler): void {
+		this.embedder = embedder
+		this.api = api
+		// Re-validate the on-disk vector space on next access: a different
+		// embedder must not mix old vectors with new query embeddings.
+		this.loaded = false
+	}
 
 	// ── Persistence ────────────────────────────────────────────────────────────
 
@@ -64,28 +74,48 @@ export class LongTermMemoryService {
 	async load(): Promise<void> {
 		if (this.loaded) return
 		const current = currentEmbedFingerprint()
+		let raw: string
 		try {
-			const raw = await fs.readFile(this.primaryPath, "utf-8")
-			const parsed = JSON.parse(raw) as LtmStore
-			if (parsed.embedFingerprint === current) {
-				this.store = parsed
-			} else {
-				// Embedding model changed (or legacy un-fingerprinted store): RuleCard
-				// embeddings are incompatible. Discard rather than mix vector spaces.
-				logger.warn(
-					"MemRL",
-					`LTM store embedding model changed (${parsed.embedFingerprint ?? "unknown"} → ${current}); resetting store`,
-				)
+			raw = await fs.readFile(this.primaryPath, "utf-8")
+		} catch (error) {
+			if (isEnoentError(error)) {
 				this.store = { rules: [], embedFingerprint: current }
+				this.loaded = true
+				return
 			}
-		} catch (err) {
-			logger.debug("MemRL", "cold start or failed to read LTM store", err)
+			// Unreadable store: never treat it as a cold start, or the next write
+			// would silently replace the on-disk history.
+			throw error
+		}
+
+		let parsed: LtmStore
+		try {
+			const json: unknown = JSON.parse(raw)
+			if (typeof json !== "object" || json === null || !Array.isArray((json as LtmStore).rules)) {
+				throw new Error("unexpected LTM store structure")
+			}
+			parsed = json as LtmStore
+		} catch (error) {
+			logger.error("MemRL", `LTM store is corrupt; refusing to overwrite ${this.primaryPath}`, error)
+			throw new MemoryStoreCorruptError(this.primaryPath, error instanceof Error ? error.message : String(error))
+		}
+
+		if (parsed.embedFingerprint === current) {
+			this.store = parsed
+		} else {
+			// Embedding model changed (or legacy un-fingerprinted store): RuleCard
+			// embeddings are incompatible. Discard rather than mix vector spaces.
+			logger.warn(
+				"MemRL",
+				`LTM store embedding model changed (${parsed.embedFingerprint ?? "unknown"} → ${current}); resetting store`,
+			)
 			this.store = { rules: [], embedFingerprint: current }
 		}
 		this.store.embedFingerprint = current
 		this.loaded = true
 	}
 
+	/** Persist the current store. Callers must hold the per-file write queue. */
 	private async persist(): Promise<void> {
 		await safeWriteJson(this.primaryPath, this.store)
 	}
@@ -94,13 +124,45 @@ export class LongTermMemoryService {
 
 	/**
 	 * LLM-based distillation of recent episodic entries into RuleCards.
-	 * This is called fire-and-forget; errors are silently swallowed.
+	 * This is called fire-and-forget; failures are logged at warn level.
 	 */
 	async distill(recentEpisodes: EpisodicEntry[]): Promise<void> {
 		await this.load()
 
 		if (recentEpisodes.length === 0) return
 
+		try {
+			const extracted = await this.extractRules(recentEpisodes)
+			if (extracted.length === 0) return
+
+			// Re-read inside the write queue so concurrent writers' rules survive,
+			// then persist as one serialized read-modify-write.
+			await enqueueFileWrite(this.primaryPath, async () => {
+				this.loaded = false
+				await this.load()
+
+				for (const raw of extracted) {
+					if (!raw.topic || !raw.rule) continue
+					await this.upsertRule(raw)
+				}
+
+				// Prune if over limit
+				if (this.store.rules.length > LTM_MAX_RULES) {
+					// Keep highest-confidence rules
+					this.store.rules.sort((a, b) => b.confidence - a.confidence)
+					this.store.rules = this.store.rules.slice(0, LTM_MAX_RULES)
+				}
+
+				await this.persist()
+			})
+		} catch (err) {
+			logger.warn("MemRL", "LTM distillation failed (best-effort)", err)
+		}
+	}
+
+	private async extractRules(
+		recentEpisodes: EpisodicEntry[],
+	): Promise<Array<{ topic: string; rule: string; examples: string[]; confidence: number }>> {
 		const episodeSummaries = recentEpisodes
 			.slice(0, LTM_DISTILL_BATCH)
 			.map(
@@ -122,45 +184,27 @@ Respond with a JSON array only (no markdown), each element having:
 
 Focus on high-Q episodes (Q ≥ 0.6) as positive examples.`
 
-		try {
-			let fullText = ""
-			const stream = this.api.createMessage("You are a precise JSON generator. Output only valid JSON arrays.", [
-				{ role: "user", content: [{ type: "text", text: prompt }] },
-			])
+		let fullText = ""
+		const stream = this.api.createMessage("You are a precise JSON generator. Output only valid JSON arrays.", [
+			{ role: "user", content: [{ type: "text", text: prompt }] },
+		])
 
-			for await (const chunk of stream) {
-				if (chunk.type === "text") {
-					fullText += chunk.text
-				}
+		for await (const chunk of stream) {
+			if (chunk.type === "text") {
+				fullText += chunk.text
 			}
-
-			// Parse LLM response
-			const jsonMatch = fullText.match(/\[[\s\S]*\]/)
-			if (!jsonMatch) return
-
-			const extracted = JSON.parse(jsonMatch[0]) as Array<{
-				topic: string
-				rule: string
-				examples: string[]
-				confidence: number
-			}>
-
-			for (const raw of extracted) {
-				if (!raw.topic || !raw.rule) continue
-				await this.upsertRule(raw)
-			}
-
-			// Prune if over limit
-			if (this.store.rules.length > LTM_MAX_RULES) {
-				// Keep highest-confidence rules
-				this.store.rules.sort((a, b) => b.confidence - a.confidence)
-				this.store.rules = this.store.rules.slice(0, LTM_MAX_RULES)
-			}
-
-			await this.persist()
-		} catch (err) {
-			logger.debug("MemRL", "distillation failed (best-effort)", err)
 		}
+
+		// Parse LLM response
+		const jsonMatch = fullText.match(/\[[\s\S]*\]/)
+		if (!jsonMatch) return []
+
+		return JSON.parse(jsonMatch[0]) as Array<{
+			topic: string
+			rule: string
+			examples: string[]
+			confidence: number
+		}>
 	}
 
 	private async upsertRule(raw: {
@@ -244,17 +288,23 @@ Focus on high-Q episodes (Q ≥ 0.6) as positive examples.`
 	/** Increment useCount for retrieved rules. */
 	async markUsed(ruleIds: string[]): Promise<void> {
 		await this.load()
-		let changed = false
-		for (const rule of this.store.rules) {
-			if (ruleIds.includes(rule.id)) {
-				rule.useCount++
-				rule.updatedAt = Date.now()
-				changed = true
+		await enqueueFileWrite(this.primaryPath, async () => {
+			// Reload inside the queue so rules written by other instances are kept.
+			this.loaded = false
+			await this.load()
+
+			let changed = false
+			for (const rule of this.store.rules) {
+				if (ruleIds.includes(rule.id)) {
+					rule.useCount++
+					rule.updatedAt = Date.now()
+					changed = true
+				}
 			}
-		}
-		if (changed) {
-			await this.persist()
-		}
+			if (changed) {
+				await this.persist()
+			}
+		})
 	}
 
 	getRules(): readonly RuleCard[] {

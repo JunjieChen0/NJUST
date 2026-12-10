@@ -12,7 +12,6 @@ import { sanitizeToolUseId } from "../../utils/tool-id"
 import { Task } from "../task/Task"
 import { toolRegistry } from "../tools/ToolRegistry"
 import { ReadFileTool } from "../tools/ReadFileTool"
-import { StreamingToolExecutor } from "../tools/StreamingToolExecutor"
 import { dedupeReadonlyToolCalls, partitionToolCalls } from "../tools/toolOrchestration"
 import type { ToolCallbacks } from "../tools/BaseTool"
 import { mergeToolParamsForValidation, validateToolUse } from "../tools/validateToolUse"
@@ -34,9 +33,6 @@ export function applyToolResultTokenBudget(cline: Task, text: string): string {
 function isConcurrencySafeToolUseBlock(block: ToolUse): boolean {
 	return toolRegistry.getConcurrencySafeNames().has(block.name as ToolName)
 }
-const streamingToolExecutor = new StreamingToolExecutor(
-	Math.max(1, Number(process.env.NJUST_AI_MAX_TOOL_CONCURRENCY ?? 10) || 10),
-)
 async function handleConcurrencySafeToolUse(
 	cline: Task,
 	block: ToolUse,
@@ -252,7 +248,7 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 				if (!b.id) break
 				const tb = b
 				if (!isConcurrencySafeToolUseBlock(tb)) break
-				if (streamingToolExecutor.shouldEagerExecute(cline, tb) !== "eager") break
+				if (cline.toolExecution.streamingExecutor.shouldEagerExecute(cline, tb) !== "eager") break
 				run.push(tb)
 			}
 			if (run.length > 1) {
@@ -364,8 +360,10 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 						continue
 					}
 					if (batch.mode === "parallel") {
-						await streamingToolExecutor.runEagerBatch(cline, batch.calls, async (toolBlock, signal) =>
-							runOne(toolBlock, signal),
+						await cline.toolExecution.streamingExecutor.runEagerBatch(
+							cline,
+							batch.calls,
+							async (toolBlock, signal) => runOne(toolBlock, signal),
 						)
 					} else {
 						await runOne(batch.calls[0]!)

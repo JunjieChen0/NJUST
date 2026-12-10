@@ -170,23 +170,9 @@ async function main() {
 		try {
 			const output = execSync("git ls-files", { encoding: "utf-8", stdio: "pipe" })
 			files.push(...output.trim().split("\n").filter(Boolean))
-		} catch {
-			console.log("Not a git repo; scanning src/ directly.")
-			const { readdirSync, statSync } = await import("fs")
-			const { join } = await import("path")
-			function walk(dir) {
-				for (const name of readdirSync(dir)) {
-					const p = join(dir, name)
-					if (name === "node_modules" || name.startsWith(".")) continue
-					if (statSync(p).isDirectory()) walk(p)
-					else files.push(p)
-				}
-			}
-			for (const d of ["src", "packages", "apps", "scripts"]) {
-				try {
-					walk(d)
-				} catch {}
-			}
+		} catch (error) {
+			console.error(`❌ git ls-files failed; refusing to scan a partial file set: ${error.message}`)
+			process.exit(2)
 		}
 	} else if (isStaged) {
 		try {
@@ -195,10 +181,11 @@ async function main() {
 				stdio: "pipe",
 			})
 			files.push(...output.trim().split("\n").filter(Boolean))
-		} catch {
-			console.log("Not a git repo; scanning all tracked files.")
-			const output = execSync("git ls-files", { encoding: "utf-8", stdio: "pipe" })
-			files.push(...output.trim().split("\n").filter(Boolean))
+		} catch (error) {
+			console.error(
+				`❌ git diff --cached failed; refusing to pass without scanning staged files: ${error.message}`,
+			)
+			process.exit(2)
 		}
 	} else {
 		const stdin = createInterface({ input: process.stdin })
@@ -209,8 +196,12 @@ async function main() {
 	}
 
 	if (files.length === 0) {
-		console.log("✅ No files to check.")
-		process.exit(0)
+		if (isStaged) {
+			console.log("✅ No staged files to check.")
+			process.exit(0)
+		}
+		console.error(`❌ No files to scan (${scopeLabel}); refusing to pass without scanning anything.`)
+		process.exit(1)
 	}
 
 	let foundIssues = false
@@ -248,8 +239,12 @@ async function main() {
 		let content
 		try {
 			content = readFileSync(file, "utf-8")
-		} catch {
-			continue // Binary or deleted file
+		} catch (error) {
+			// A path can disappear between git enumeration and this read; that is
+			// the only benign case. Anything else must fail the gate.
+			if (error.code === "ENOENT") continue
+			console.error(`❌ Failed to read "${file}": ${error.message}`)
+			process.exit(2)
 		}
 
 		// Honour `// gitleaks:allow` annotations: lines bearing that comment

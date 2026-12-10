@@ -4,6 +4,7 @@ import * as path from "path"
 import os from "os"
 import { EpisodicMemoryService } from "../EpisodicMemoryService"
 import { MemoryEmbeddingAdapter } from "../MemoryEmbeddingAdapter"
+import { MemoryStoreCorruptError } from "../storePersistence"
 import type { IEmbedder } from "../../../code-index/interfaces/embedder"
 import { ALPHA, Q_INIT } from "../constants"
 import { safeWriteJson } from "../../../../utils/safeWriteJson"
@@ -161,6 +162,22 @@ describe("EpisodicMemoryService", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true })
 	})
 
+	it("re-reads the store after updateEmbedder so a new embedder re-validates the vector space", async () => {
+		await service.write("first intent", "summary", {
+			taskId: "t1",
+			overall: "verified",
+			acceptance: "pending",
+		})
+		const file = vi.mocked(safeWriteJson).mock.calls.at(-1)![0]
+		const stored = JSON.parse(await fs.readFile(file, "utf8"))
+		await fs.writeFile(file, JSON.stringify({ ...stored, entries: [] }), "utf8")
+
+		service.updateEmbedder(makeEmbedder(() => makeVec(0.4)))
+		await service.load()
+
+		expect(service.getRecent(10)).toEqual([])
+	})
+
 	it("starts with empty store", async () => {
 		const results = await service.retrieve("anything")
 		expect(results).toHaveLength(0)
@@ -294,5 +311,32 @@ describe("EpisodicMemoryService", () => {
 		await expect(restored.retrieve("intent")).resolves.toEqual([])
 		expect(restored.getRecent(10)).toEqual([])
 		expect(JSON.parse(await fs.readFile(file, "utf8")).entries).toHaveLength(1)
+	})
+
+	it("refuses to overwrite a corrupt store", async () => {
+		const file = path.join(tmpDir, ".njust_ai/memories/episodic.json")
+		await fs.mkdir(path.dirname(file), { recursive: true })
+		await fs.writeFile(file, "{not valid json", "utf8")
+
+		const corrupt = new EpisodicMemoryService(
+			tmpDir,
+			makeEmbedder(() => makeVec(0.6)),
+		)
+		await expect(
+			corrupt.write("intent", "summary", { taskId: "t", overall: "verified", acceptance: "pending" }),
+		).rejects.toThrow(MemoryStoreCorruptError)
+		expect(await fs.readFile(file, "utf8")).toBe("{not valid json")
+	})
+
+	it("treats a structurally invalid store as corrupt", async () => {
+		const file = path.join(tmpDir, ".njust_ai/memories/episodic.json")
+		await fs.mkdir(path.dirname(file), { recursive: true })
+		await fs.writeFile(file, JSON.stringify({ entries: {}, totalWrites: 0 }), "utf8")
+
+		const corrupt = new EpisodicMemoryService(
+			tmpDir,
+			makeEmbedder(() => makeVec(0.6)),
+		)
+		await expect(corrupt.retrieve("intent")).rejects.toThrow(MemoryStoreCorruptError)
 	})
 })

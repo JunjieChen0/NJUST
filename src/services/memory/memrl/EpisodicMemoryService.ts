@@ -13,6 +13,7 @@ import { safeWriteJson } from "../../../utils/safeWriteJson"
 import { logger } from "../../../shared/logger"
 import { MemoryEmbeddingAdapter } from "./MemoryEmbeddingAdapter"
 import { currentEmbedFingerprint } from "./memory-embedder"
+import { enqueueFileWrite, isEnoentError, MemoryStoreCorruptError } from "./storePersistence"
 import type { MemrlOutcome, MemrlVerification } from "../interfaces/IMemoryManager"
 import {
 	ALPHA,
@@ -53,8 +54,8 @@ export interface EpisodicStore {
 	embedFingerprint?: string
 }
 
-// Instances can outlive a task while an embedding/write is pending.
-const fileWrites = new Map<string, Promise<void>>()
+// Instances can outlive a task while an embedding/write is pending: the
+// process-wide write queue in ./storePersistence serializes per file path.
 
 export class EpisodicMemoryService {
 	private store: EpisodicStore = { entries: [], totalWrites: 0 }
@@ -62,10 +63,18 @@ export class EpisodicMemoryService {
 
 	constructor(
 		private readonly workspaceDir: string,
-		private readonly embedder: MemoryEmbeddingAdapter,
+		private embedder: MemoryEmbeddingAdapter,
 		/** Called when totalWrites % LTM_DISTILL_INTERVAL === 0 */
 		private readonly onDistillTrigger?: () => void,
 	) {}
+
+	/** Keep instances (and their queues/state) stable across task starts. */
+	updateEmbedder(embedder: MemoryEmbeddingAdapter): void {
+		this.embedder = embedder
+		// Re-validate the on-disk vector space on next access: a different
+		// embedder must not mix old vectors with new query embeddings.
+		this.loaded = false
+	}
 
 	// ── Persistence ────────────────────────────────────────────────────────────
 
@@ -76,44 +85,61 @@ export class EpisodicMemoryService {
 	async load(): Promise<void> {
 		if (this.loaded) return
 		const current = currentEmbedFingerprint()
+		let raw: string
 		try {
-			const raw = await fs.readFile(this.primaryPath, "utf-8")
-			const parsed = JSON.parse(raw) as EpisodicStore
-			if (parsed.embedFingerprint === current) {
-				this.store = parsed
-			} else {
-				// Embedding model changed (or legacy un-fingerprinted store): old vectors
-				// live in a different space and would silently fail cosine similarity.
-				// Auto-discard instead of mixing incompatible vectors.
-				logger.warn(
-					"MemRL",
-					`episodic store embedding model changed (${parsed.embedFingerprint ?? "unknown"} → ${current}); resetting store`,
-				)
+			raw = await fs.readFile(this.primaryPath, "utf-8")
+		} catch (error) {
+			if (isEnoentError(error)) {
+				// Cold start — empty store is fine.
 				this.store = { entries: [], totalWrites: 0, embedFingerprint: current }
+				this.loaded = true
+				return
 			}
-		} catch (err) {
-			logger.debug("MemRL", "cold start or failed to read episodic store", err)
-			// Cold start — empty store is fine
+			// Unreadable store: never treat it as a cold start, or the next write
+			// would silently replace the on-disk history.
+			throw error
+		}
+
+		let parsed: EpisodicStore
+		try {
+			const json: unknown = JSON.parse(raw)
+			if (
+				typeof json !== "object" ||
+				json === null ||
+				!Array.isArray((json as EpisodicStore).entries) ||
+				typeof (json as EpisodicStore).totalWrites !== "number"
+			) {
+				throw new Error("unexpected episodic store structure")
+			}
+			parsed = json as EpisodicStore
+		} catch (error) {
+			logger.error("MemRL", `episodic store is corrupt; refusing to overwrite ${this.primaryPath}`, error)
+			throw new MemoryStoreCorruptError(this.primaryPath, error instanceof Error ? error.message : String(error))
+		}
+
+		if (parsed.embedFingerprint === current) {
+			this.store = parsed
+		} else {
+			// Embedding model changed (or legacy un-fingerprinted store): old vectors
+			// live in a different space and would silently fail cosine similarity.
+			// Auto-discard instead of mixing incompatible vectors.
+			logger.warn(
+				"MemRL",
+				`episodic store embedding model changed (${parsed.embedFingerprint ?? "unknown"} → ${current}); resetting store`,
+			)
 			this.store = { entries: [], totalWrites: 0, embedFingerprint: current }
 		}
 		this.store.embedFingerprint = current
 		this.loaded = true
 	}
 
+	/** Persist the current store. Callers must hold the per-file write queue. */
 	private async persist(): Promise<void> {
 		await safeWriteJson(this.primaryPath, this.store)
 	}
 
 	private enqueueWrite(operation: () => Promise<void>): Promise<void> {
-		const absolutePath = path.resolve(this.primaryPath)
-		const key = process.platform === "win32" ? absolutePath.toLowerCase() : absolutePath
-		const result = (fileWrites.get(key) ?? Promise.resolve()).then(operation)
-		const settled = result.catch((error) => logger.debug("MemRL", "Episodic write failed", error))
-		fileWrites.set(key, settled)
-		void settled.then(() => {
-			if (fileWrites.get(key) === settled) fileWrites.delete(key)
-		})
-		return result
+		return enqueueFileWrite(this.primaryPath, operation)
 	}
 
 	// ── Write ──────────────────────────────────────────────────────────────────

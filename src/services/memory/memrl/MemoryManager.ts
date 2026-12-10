@@ -50,11 +50,21 @@ export class MemoryManager {
 		// that inject their own); otherwise use MemRL's dedicated OpenAI-compatible
 		// embedder (dev-configured default key); finally fall back to a no-op stub.
 		const resolved = embedder ?? createMemoryEmbedder() ?? MemoryManager.makeNoopEmbedder()
-		this.embedAdapter = new MemoryEmbeddingAdapter(resolved)
-		this.ltm = new LongTermMemoryService(this.workspaceDir, this.embedAdapter, api)
-		this.episodic = new EpisodicMemoryService(this.workspaceDir, this.embedAdapter, () =>
-			this.triggerDistillation(),
-		)
+		const adapter = new MemoryEmbeddingAdapter(resolved)
+
+		// Idempotent: Task.initiateMemrlBeforeRun calls this on every task start.
+		// Keep existing instances so in-flight/queued writes are never orphaned;
+		// only refresh their embedder/api dependencies.
+		if (this.ltm && this.episodic) {
+			this.embedAdapter = adapter
+			this.ltm.updateDependencies(adapter, api)
+			this.episodic.updateEmbedder(adapter)
+			return
+		}
+
+		this.embedAdapter = adapter
+		this.ltm = new LongTermMemoryService(this.workspaceDir, adapter, api)
+		this.episodic = new EpisodicMemoryService(this.workspaceDir, adapter, () => this.triggerDistillation())
 	}
 
 	ensureReady(api: ApiHandler): void {
@@ -140,7 +150,7 @@ export class MemoryManager {
 		const recent = this.episodic.getRecent(LTM_DISTILL_BATCH)
 		// Fire-and-forget LLM distillation
 		this.ltm.distill(recent).catch((err) => {
-			logger.debug("MemoryManager", "distillation trigger failed", err)
+			logger.warn("MemoryManager", "distillation trigger failed", err)
 		})
 	}
 

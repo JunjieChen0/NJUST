@@ -979,6 +979,62 @@
 					"default": "",
 					"markdownDescription": "Model id for MemRL memory embeddings. Empty = use `MEMRL_EMBED_MODEL` env var, else default `BAAI/bge-m3`. ⚠️ Changing the model invalidates previously stored memory vectors (they are auto-rebuilt on next run)."
 				},
+				"njust-ai.permissionRules": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"description": "Unique rule identifier."
+							},
+							"description": {
+								"type": "string",
+								"description": "Human-readable description shown in logs."
+							},
+							"action": {
+								"type": "string",
+								"enum": [
+									"allow",
+									"deny",
+									"ask"
+								],
+								"description": "Decision applied when the rule matches."
+							},
+							"toolPattern": {
+								"type": "string",
+								"description": "Exact tool name or glob pattern (e.g. read_file, write_*)."
+							},
+							"priority": {
+								"type": "number",
+								"description": "Higher priority rules are evaluated first (default 0)."
+							},
+							"source": {
+								"type": "string",
+								"enum": [
+									"user",
+									"project",
+									"policy",
+									"session",
+									"policySettings"
+								],
+								"description": "Precedence layer (default user)."
+							}
+						},
+						"required": [
+							"id",
+							"action",
+							"toolPattern"
+						]
+					},
+					"default": [],
+					"markdownDescription": "%settings.permissionRules.description%"
+				},
+				"njust-ai.permissionClassifierEnabled": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%settings.permissionClassifierEnabled.description%"
+				},
 				"njust-ai.allowedCommands": {
 					"type": "array",
 					"items": {

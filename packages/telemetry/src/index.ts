@@ -80,6 +80,21 @@ function sanitize(props: Record<string, any> | undefined): Record<string, any> {
 	return out
 }
 
+/**
+ * Off-box consumers only receive this classification, never the raw message:
+ * messages commonly embed prompts, file paths and credentials such as API keys.
+ */
+function errorTypeOf(error: unknown): string {
+	if (typeof error === "string") return "Error"
+	if (error && typeof error === "object") {
+		const name = (error as { name?: unknown }).name
+		if (typeof name === "string" && name.trim().length > 0) {
+			return name.trim()
+		}
+	}
+	return "Error"
+}
+
 export class TelemetryService {
 	private static _instance: TelemetryService | undefined
 
@@ -264,7 +279,7 @@ export class TelemetryService {
 
 	captureError(error: any, properties?: Record<string, any>): void {
 		this.emit("error", {
-			error_type: typeof error === "string" ? error : (error?.message ?? String(error)),
+			error_type: errorTypeOf(error),
 			...properties,
 		})
 	}
@@ -288,7 +303,7 @@ export class TelemetryService {
 	captureException(error: any, context?: string | Record<string, any>): void {
 		const ctx = typeof context === "string" ? { event: context } : context
 		this.emit("exception", {
-			error_type: typeof error === "string" ? error : (error?.message ?? String(error)),
+			error_type: errorTypeOf(error),
 			...ctx,
 		})
 	}
@@ -377,7 +392,7 @@ export class TelemetryService {
 
 	captureShellIntegrationError(error: any): void {
 		this.emit("shell_integration_error", {
-			error_type: typeof error === "string" ? error : (error?.message ?? String(error)),
+			error_type: errorTypeOf(error),
 		})
 	}
 

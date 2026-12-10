@@ -432,6 +432,95 @@ describe("mergeExtensionState", () => {
 	})
 })
 
+describe("globalSeq protection", () => {
+	function base(): ExtensionState {
+		return {
+			version: "",
+			mcpEnabled: false,
+			clineMessages: [],
+			taskHistory: [],
+			shouldShowAnnouncement: false,
+			enableCheckpoints: true,
+			writeDelayMs: 400,
+			mode: "default",
+			experiments: {} as Record<ExperimentId, boolean>,
+			customModes: [],
+			maxOpenTabsContext: 10,
+			maxWorkspaceFiles: 100,
+			apiConfiguration: {},
+			showRooIgnoredFiles: true,
+			enableSubfolderRules: false,
+			renderContext: "sidebar",
+			cloudUserInfo: null,
+			organizationAllowList: { allowAll: true, providers: {} },
+			autoCondenseContext: true,
+			autoCondenseContextPercent: 70,
+			cloudIsAuthenticated: false,
+			sharingEnabled: false,
+			publicSharingEnabled: false,
+			profileThresholds: {},
+			hasOpenedModeSelector: false,
+			maxImageFileSize: 5,
+			maxTotalImageSize: 20,
+			taskSyncEnabled: false,
+			checkpointTimeout: DEFAULT_CHECKPOINT_TIMEOUT_SECONDS,
+			maxReadFileLine: -1,
+			enableWebSearch: false,
+		}
+	}
+
+	it("discards async fields from a stale push and pins the sequence baseline", () => {
+		const prevState: ExtensionState = {
+			...base(),
+			globalSeq: 5,
+			apiConfiguration: { apiModelId: "newer" } as ProviderSettings,
+			taskHistory: [{ id: "newer" }] as ExtensionState["taskHistory"],
+			currentApiConfigName: "newer-profile",
+			listApiConfigMeta: [{ name: "newer-profile" }] as ExtensionState["listApiConfigMeta"],
+		}
+
+		const result = mergeExtensionState(prevState, {
+			globalSeq: 3,
+			apiConfiguration: { apiModelId: "older" } as ProviderSettings,
+			taskHistory: [{ id: "older" }] as ExtensionState["taskHistory"],
+			currentApiConfigName: "older-profile",
+			listApiConfigMeta: [{ name: "older-profile" }] as ExtensionState["listApiConfigMeta"],
+		} as Partial<ExtensionState>)
+
+		expect(result.globalSeq).toBe(5)
+		expect(result.apiConfiguration).toEqual({ apiModelId: "newer" })
+		expect(result.taskHistory).toEqual([{ id: "newer" }])
+		expect(result.currentApiConfigName).toBe("newer-profile")
+		expect(result.listApiConfigMeta).toEqual([{ name: "newer-profile" }])
+	})
+
+	it("still rejects a mid-age push after a stale one was discarded", () => {
+		const afterStale = mergeExtensionState(
+			{ ...base(), globalSeq: 5, apiConfiguration: { apiModelId: "newer" } as ProviderSettings },
+			{ globalSeq: 3, apiConfiguration: { apiModelId: "oldest" } as ProviderSettings },
+		)
+		expect(afterStale.globalSeq).toBe(5)
+
+		const result = mergeExtensionState(afterStale, {
+			globalSeq: 4,
+			apiConfiguration: { apiModelId: "older-than-newer" } as ProviderSettings,
+		})
+
+		expect(result.globalSeq).toBe(5)
+		expect(result.apiConfiguration).toEqual({ apiModelId: "newer" })
+	})
+
+	it("applies a newer push normally", () => {
+		const result = mergeExtensionState(
+			{ ...base(), globalSeq: 5, apiConfiguration: { apiModelId: "old" } as ProviderSettings },
+			{ globalSeq: 6, apiConfiguration: { apiModelId: "new" } as ProviderSettings },
+		)
+
+		expect(result.globalSeq).toBe(6)
+		expect(result.apiConfiguration).toEqual({ apiModelId: "new" })
+	})
+})
+
 describe("ExtensionStateContext message validation", () => {
 	it("ignores invalid workspaceUpdated messages", () => {
 		const WorkspaceComponent = () => {

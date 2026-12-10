@@ -13,6 +13,13 @@ interface RetryApiRequest {
 	(retryAttempt?: number, options?: { skipProviderRateLimit?: boolean }): ApiStream
 }
 
+/**
+ * Defensive hard cap on mid-stream retry attempts, aligned with PersistentRetry's
+ * maxTotalRetries. Backoff alone is budget-bounded, but this guards the stack
+ * retryAttempt from growing without bound if the persistent budget is reset.
+ */
+const MAX_MID_STREAM_RETRY_ATTEMPTS = 30
+
 export async function* handleAttemptApiRequestError(options: {
 	host: TaskExecutorHost
 	error: unknown
@@ -187,7 +194,8 @@ export async function handleMidStreamFailure(options: {
 		error instanceof TaskAbortedError
 	)
 		throw error
-	if (!analyzeErrorForRetry(error).shouldRetry) {
+	const retryAnalysis = analyzeErrorForRetry(error)
+	if (!retryAnalysis.shouldRetry) {
 		const { response } = await task.ask("api_req_failed", getErrorMessage(error))
 		if (response !== "yesButtonClicked") throw new TaskApiRequestError("API request failed", error)
 		if (task.abort || task.abandoned) throw new TaskAbortedError(task.taskId, task.instanceId)
@@ -199,8 +207,18 @@ export async function handleMidStreamFailure(options: {
 		`Stream failed for task ${task.taskId}.${task.instanceId}, will retry: ${streamingFailedMessage}`,
 	)
 
-	const stateForBackoff = await task.hostRef.deref()?.getState()
-	if (stateForBackoff?.autoApprovalEnabled && analyzeErrorForRetry(error).shouldRetry) {
+	// Backoff must not depend on auto-approval: a retryable mid-stream failure
+	// without backoff becomes a hot retry loop. The persistent retry budget
+	// (TaskStreamProcessor) supplies the hard bound.
+	if (retryAnalysis.shouldRetry) {
+		if (currentRetryAttempt >= MAX_MID_STREAM_RETRY_ATTEMPTS) {
+			logger.error(
+				"TaskExecutor",
+				`Mid-stream retry cap reached for task ${task.taskId}.${task.instanceId} (${currentRetryAttempt} attempts)`,
+			)
+			throw new TaskRetryExhaustedError(task.taskId, currentRetryAttempt + 1)
+		}
+
 		await task.backoffAndAnnounce(currentRetryAttempt, error)
 		if (task.abort) {
 			logger.info(

@@ -1575,6 +1575,101 @@ describe("attemptCompletionTool", () => {
 			expect(mockTask.consecutiveMistakeCount).toBe(1)
 		})
 
+		it("completes after an explicit manual override when verification could not run", async () => {
+			const summary = {
+				overall: "incomplete",
+				acceptance: "pending",
+				build: { state: "not_run" },
+				test: { state: "not_run" },
+			}
+			;(mockTask as any).cangjieVerification = {
+				verifyForCompletion: vi.fn().mockResolvedValue({
+					action: "block",
+					reason: "System verification could not run: record is corrupt",
+					manualOverride: {
+						summary,
+						facts: "System verification:\n- System verification could not run: record is corrupt",
+					},
+				}),
+			}
+			mockTask.ask = vi.fn().mockResolvedValueOnce({ response: "yesButtonClicked" })
+
+			await attemptCompletionTool.handle(mockTask as Task, block, callbacks())
+
+			expect(mockTask.ask).toHaveBeenCalledWith("tool", expect.stringContaining("record is corrupt"))
+			expect(mockTask.say).toHaveBeenCalledWith(
+				"completion_result",
+				expect.any(String),
+				undefined,
+				false,
+				undefined,
+				undefined,
+				{ verification: summary },
+			)
+			expect(mockTask.consecutiveMistakeCount).toBe(0)
+		})
+
+		it("never prompts for a manual override in an unattended run", async () => {
+			;(mockTask as any).cangjieVerification = {
+				verifyForCompletion: vi.fn().mockResolvedValue({
+					action: "block",
+					reason: "System verification could not run: record is corrupt",
+					manualOverride: {
+						summary: {
+							overall: "incomplete",
+							acceptance: "pending",
+							build: { state: "not_run" },
+							test: { state: "not_run" },
+						},
+						facts: "facts",
+					},
+				}),
+			}
+			;(mockTask as any).permissionRuleEngine = {
+				evaluate: vi.fn().mockReturnValue("allow"),
+				getMode: vi.fn().mockReturnValue("default"),
+				isUnattended: () => true,
+			}
+			mockTask.ask = vi.fn()
+
+			await attemptCompletionTool.handle(mockTask as Task, block, callbacks())
+
+			expect(mockTask.ask).not.toHaveBeenCalled()
+			expect(mockPushToolResult).toHaveBeenCalledWith(
+				expect.stringContaining("System verification could not run"),
+				undefined,
+			)
+			expect(mockTask.consecutiveMistakeCount).toBe(1)
+		})
+
+		it("stays blocked when the manual override is declined", async () => {
+			;(mockTask as any).cangjieVerification = {
+				verifyForCompletion: vi.fn().mockResolvedValue({
+					action: "block",
+					reason: "System verification could not run: record is corrupt",
+					manualOverride: {
+						summary: {
+							overall: "incomplete",
+							acceptance: "pending",
+							build: { state: "not_run" },
+							test: { state: "not_run" },
+						},
+						facts: "facts",
+					},
+				}),
+			}
+			mockTask.ask = vi.fn().mockResolvedValueOnce({ response: "noButtonClicked" })
+
+			await attemptCompletionTool.handle(mockTask as Task, block, callbacks())
+
+			expect(mockPushToolResult).toHaveBeenCalledWith(
+				expect.stringContaining("System verification could not run"),
+				undefined,
+			)
+			expect(mockTask.say).not.toHaveBeenCalledWith("completion_result", expect.anything(), undefined, false)
+			expect(mockTask.consecutiveMistakeCount).toBe(1)
+		})
+
 		it("releases the stream finalizer when the task was cancelled during verification", async () => {
 			// A silent return used to leave userMessageContentReady false, so
 			// finalizeStreamResponse waited until the external cancel with no

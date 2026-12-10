@@ -40,6 +40,31 @@ describe("handleProviderError", () => {
 			expect((result as any).status).toBe(500)
 		})
 
+		it("should preserve statusCode when the SDK exposes no status field", () => {
+			const error = new Error("Ollama request failed") as any
+			error.statusCode = 429
+
+			const result = handleProviderError(error, providerName)
+
+			expect((result as any).status).toBe(429)
+		})
+
+		it("should preserve statusCode from a non-Error exception", () => {
+			const result = handleProviderError({ statusCode: 503, message: "unavailable" }, providerName)
+
+			expect((result as any).status).toBe(503)
+		})
+
+		it("should prefer status over statusCode when both are present", () => {
+			const error = new Error("conflict") as any
+			error.status = 409
+			error.statusCode = 500
+
+			const result = handleProviderError(error, providerName)
+
+			expect((result as any).status).toBe(409)
+		})
+
 		it("should not add status field if original error lacks it", () => {
 			const error = new Error("Generic error")
 

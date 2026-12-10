@@ -89,6 +89,14 @@ export class ConcurrentToolExecutor {
 			}
 		}
 
+		const recordItemFailure = (failedIndex: number, error: unknown): void => {
+			errors.push({ index: failedIndex, error })
+			recordDependencyAbort(failedIndex)
+			if (shouldAbortOnError && !siblingAbortController.signal.aborted) {
+				siblingAbortController.abort(error)
+			}
+		}
+
 		const runItem = async (idx: number): Promise<void> => {
 			if (useTransitiveAbort && abortedIndices.has(idx)) {
 				errors.push({ index: idx, error: new Error("Skipped: dependency failed (transitive abort)") })
@@ -98,41 +106,47 @@ export class ConcurrentToolExecutor {
 			const category = itemCategories?.get(idx)
 			let schedulerAcquired = false
 			let concurrencyAcquired = false
-			if (category && this.scheduler) {
-				await this.scheduler.acquire(category)
-				schedulerAcquired = true
-			}
-			// Lock ordering invariant (scheduler → concurrency → scheduler):
-			//   1. Acquire scheduler first
-			//   2. Release scheduler before blocking on concurrency controller
-			//   3. Acquire concurrency controller
-			//   4. Re-acquire scheduler
-			//   5. Release in reverse: scheduler → concurrency
-			// This order prevents deadlock: no code path holds concurrency
-			// while waiting for scheduler, and vice versa never overlaps.
-			// DO NOT alter without auditing all callers for circular wait.
-			if (schedulerAcquired && category && this.concurrencyController) {
-				this.scheduler?.release(category)
-				schedulerAcquired = false
-			}
-			if (category && this.concurrencyController) {
-				await this.concurrencyController.acquire(category)
-				concurrencyAcquired = true
-			}
-			// Re-acquire scheduler after concurrency slot is secured.
-			if (concurrencyAcquired && category && this.scheduler) {
-				await this.scheduler.acquire(category)
-				schedulerAcquired = true
+			try {
+				if (category && this.scheduler) {
+					await this.scheduler.acquire(category)
+					schedulerAcquired = true
+				}
+				// Lock ordering invariant (scheduler → concurrency → scheduler):
+				//   1. Acquire scheduler first
+				//   2. Release scheduler before blocking on concurrency controller
+				//   3. Acquire concurrency controller
+				//   4. Re-acquire scheduler
+				//   5. Release in reverse: scheduler → concurrency
+				// This order prevents deadlock: no code path holds concurrency
+				// while waiting for scheduler, and vice versa never overlaps.
+				// DO NOT alter without auditing all callers for circular wait.
+				if (schedulerAcquired && category && this.concurrencyController) {
+					this.scheduler?.release(category)
+					schedulerAcquired = false
+				}
+				if (category && this.concurrencyController) {
+					await this.concurrencyController.acquire(category)
+					concurrencyAcquired = true
+				}
+				// Re-acquire scheduler after concurrency slot is secured.
+				if (concurrencyAcquired && category && this.scheduler) {
+					await this.scheduler.acquire(category)
+					schedulerAcquired = true
+				}
+			} catch (error) {
+				// A cleared queue (task disposal) rejects pending acquires. Record the
+				// failure so the batch reports the dropped item instead of silently
+				// swallowing it via Promise.allSettled.
+				if (schedulerAcquired && category) this.scheduler?.release(category)
+				if (concurrencyAcquired && category) this.concurrencyController?.release(category)
+				recordItemFailure(idx, error)
+				return
 			}
 
 			try {
 				await fn(items[idx]!, idx, { siblingAbortController, signal: siblingAbortController.signal })
 			} catch (err) {
-				errors.push({ index: idx, error: err })
-				recordDependencyAbort(idx)
-				if (shouldAbortOnError && !siblingAbortController.signal.aborted) {
-					siblingAbortController.abort(err)
-				}
+				recordItemFailure(idx, err)
 			} finally {
 				if (schedulerAcquired) this.scheduler!.release(category!)
 				if (concurrencyAcquired) this.concurrencyController!.release(category!)

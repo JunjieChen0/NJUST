@@ -721,6 +721,20 @@ describe("ExtensionHost", () => {
 			expect(initialSettings.alwaysAllowExecute).toBe(true)
 		})
 
+		it("should deny protected-file writes in non-interactive mode by default", () => {
+			const host = createTestHost({ nonInteractive: true })
+
+			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
+			expect(initialSettings.alwaysAllowWriteProtected).toBe(false)
+		})
+
+		it("should allow protected-file writes in non-interactive mode when explicitly enabled", () => {
+			const host = createTestHost({ nonInteractive: true, allowProtectedWrite: true })
+
+			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
+			expect(initialSettings.alwaysAllowWriteProtected).toBe(true)
+		})
+
 		it("should disable auto-approval in interactive mode", () => {
 			const host = createTestHost({ nonInteractive: false })
 

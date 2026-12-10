@@ -43,7 +43,11 @@ describe("patternRules", () => {
 	it("commands exceeding max length skip regex but not prefix rules", () => {
 		const longCommand = "a".repeat(501)
 		const regexRules = [{ type: "regex" as const, pattern: "^a+$", effect: "deny" as const }]
-		expect(matchPatternRules(longCommand, regexRules)).toBe("none")
+		// Deny rules are fail-closed even for overlong commands: padding must not bypass them.
+		expect(matchPatternRules(longCommand, regexRules)).toBe("deny")
+
+		const allowRules = [{ type: "regex" as const, pattern: "^a+$", effect: "allow" as const }]
+		expect(matchPatternRules(longCommand, allowRules)).toBe("none")
 
 		const prefixRules = [{ type: "prefix" as const, pattern: "a", effect: "deny" as const }]
 		expect(matchPatternRules(longCommand, prefixRules)).toBe("deny")

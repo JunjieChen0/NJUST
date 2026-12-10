@@ -132,7 +132,7 @@ jobs:
           CHANGED_FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
           echo "$CHANGED_FILES"
           
-          UNEXPECTED=$(echo "$CHANGED_FILES" | grep -vE '^(CHANGELOG\.md|(.+/)?package\.json|(.+/)?package-lock\.json|\.changeset/)$' || true)
+          UNEXPECTED=$(echo "$CHANGED_FILES" | grep -vE '^(CHANGELOG\.md|(.+/)?package\.json|(.+/)?package-lock\.json|\.changeset/.+)$' || true)
           if [ -n "$UNEXPECTED" ]; then
             echo "ERROR: PR contains unexpected files:"
             echo "$UNEXPECTED"

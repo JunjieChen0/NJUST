@@ -565,6 +565,16 @@ describe("ClineProvider", () => {
 		expect(ClineProvider.getVisibleInstance()).toBe(provider)
 	})
 
+	it("assigns strictly increasing state sequence numbers", async () => {
+		const first = await provider.getStateToPostToWebview()
+		const second = await provider.getStateToPostToWebview()
+
+		expect(first.globalSeq).toBeTypeOf("number")
+		expect(first.clineMessagesSeq).toBeTypeOf("number")
+		expect(second.globalSeq!).toBeGreaterThan(first.globalSeq!)
+		expect(second.clineMessagesSeq!).toBeGreaterThan(first.clineMessagesSeq!)
+	})
+
 	it("resolveWebviewView sets up webview correctly", async () => {
 		await provider.resolveWebviewView(mockWebviewView)
 
@@ -2070,6 +2080,68 @@ describe("ClineProvider", () => {
 				{ name: "test-config", id: "test-id", apiProvider: "anthropic" },
 			])
 			expect(mockContext.globalState.update).toHaveBeenCalledWith("currentApiConfigName", "test-config")
+		})
+
+		it("creates a new profile from the persisted active profile when no configuration is sent", async () => {
+			await provider.resolveWebviewView(mockWebviewView)
+			const messageHandler = (mockWebviewView.webview.onDidReceiveMessage as any).mock.calls[0][0]
+
+			const getProfile = vi.fn().mockResolvedValue({
+				id: "existing-id",
+				name: "active",
+				apiProvider: "anthropic",
+				apiKey: "persisted-key",
+			})
+			const saveConfig = vi.fn().mockResolvedValue("new-id")
+			;(provider as any).providerSettingsManager = {
+				setModeConfig: vi.fn(),
+				saveConfig,
+				getProfile,
+				listConfig: vi.fn().mockResolvedValue([{ name: "fresh", id: "new-id", apiProvider: "anthropic" }]),
+			} as any
+			vi.spyOn(provider, "getProviderProfile").mockResolvedValue("active")
+			vi.spyOn(provider, "getState").mockResolvedValue({
+				mode: "code",
+				currentApiConfigName: "active",
+			} as any)
+
+			await messageHandler({ type: "upsertApiConfiguration", text: "fresh" })
+
+			expect(getProfile).toHaveBeenCalledWith({ name: "active" })
+			// Identity fields must be stripped so the new profile gets a fresh id.
+			expect(saveConfig).toHaveBeenCalledWith("fresh", { apiProvider: "anthropic", apiKey: "persisted-key" })
+		})
+
+		it("renames from the persisted profile instead of the webview edit buffer", async () => {
+			await provider.resolveWebviewView(mockWebviewView)
+			const messageHandler = (mockWebviewView.webview.onDidReceiveMessage as any).mock.calls[0][0]
+
+			const getProfile = vi.fn().mockResolvedValue({
+				id: "profile-id",
+				name: "old",
+				apiProvider: "anthropic",
+				apiKey: "persisted-key",
+			})
+			const saveConfig = vi.fn().mockResolvedValue("profile-id")
+			const deleteConfig = vi.fn().mockResolvedValue(undefined)
+			;(provider as any).providerSettingsManager = { getProfile, saveConfig, deleteConfig } as any
+			const activateSpy = vi.spyOn(provider, "activateProviderProfile").mockResolvedValue(undefined)
+
+			await messageHandler({
+				type: "renameApiConfiguration",
+				values: { oldName: "old", newName: "new" },
+			})
+
+			expect(saveConfig).toHaveBeenCalledWith(
+				"new",
+				expect.objectContaining({ id: "profile-id", apiProvider: "anthropic", apiKey: "persisted-key" }),
+			)
+			expect(saveConfig).not.toHaveBeenCalledWith(
+				"new",
+				expect.objectContaining({ apiKey: "unsaved-edited-key" }),
+			)
+			expect(deleteConfig).toHaveBeenCalledWith("old")
+			expect(activateSpy).toHaveBeenCalledWith({ name: "new" })
 		})
 
 		it("handles successful saveApiConfiguration", async () => {

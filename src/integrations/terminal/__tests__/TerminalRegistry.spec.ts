@@ -154,4 +154,39 @@ describe("TerminalRegistry", () => {
 			expect(terminal.getCurrentWorkingDirectory()).toBe("/test/workspace")
 		})
 	})
+
+	describe("terminal close handling", () => {
+		it("settles a running process when the terminal is closed", () => {
+			let closeHandler: ((terminal: unknown) => void) | undefined
+			vi.spyOn(vscode.window, "onDidCloseTerminal").mockImplementation(((
+				handler: (terminal: unknown) => void,
+			) => {
+				closeHandler = handler
+				return { dispose: vi.fn() }
+			}) as any)
+			;(TerminalRegistry as any).isInitialized = false
+			;(TerminalRegistry as any).disposables = []
+			TerminalRegistry.initialize()
+
+			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
+			terminal.busy = true
+			const emit = vi.fn()
+			const process = {
+				command: "npm run build",
+				hasUnretrievedOutput: () => false,
+				emit,
+			} as any
+			;(terminal as any).running = true
+			;(terminal as any).process = process
+
+			closeHandler!(terminal.terminal)
+
+			expect(emit).toHaveBeenCalledWith(
+				"shell_execution_complete",
+				expect.objectContaining({ exitCode: undefined }),
+			)
+			expect(terminal.busy).toBe(false)
+			expect((TerminalRegistry as any).terminals).toHaveLength(0)
+		})
+	})
 })

@@ -90,6 +90,15 @@ describe("MemoryManager integration", () => {
 		expect(result.ltmRules).toBe("")
 	})
 
+	it("keeps the same service instances across updateDependencies calls", () => {
+		const episodic = asMock<{ episodic: EpisodicMemoryService }>(mgr).episodic
+		const ltm = asMock<{ ltm: unknown }>(mgr).ltm
+		mgr.updateDependencies(makeApi(), makeEmbedder())
+		mgr.updateDependencies(makeApi(), makeEmbedder())
+		expect(asMock<{ episodic: EpisodicMemoryService }>(mgr).episodic).toBe(episodic)
+		expect(asMock<{ ltm: unknown }>(mgr).ltm).toBe(ltm)
+	})
+
 	it("full flow: write then retrieve produces formatted hints", async () => {
 		// Write a high-reward episode
 		await mgr.afterRun("task-1", "implement login feature", "user: implement\nassistant: done", {

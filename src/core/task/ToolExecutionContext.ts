@@ -66,11 +66,6 @@ export class ToolExecutionContext {
 		this.concurrencyController.enableAutoTuning(this.stats)
 	}
 
-	recordToolErrorMetric(toolName: string): void {
-		this.stats.record(toolName, 2500, true)
-		this.concurrencyController.enableAutoTuning(this.stats)
-	}
-
 	/** Clean up all tool execution state. Called from Task.dispose. */
 	dispose(): void {
 		this.concurrencyController.disableAutoTuning()

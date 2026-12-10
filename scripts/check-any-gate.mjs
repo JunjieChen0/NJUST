@@ -78,40 +78,58 @@ const EXCLUDE_FILES = new Set([
 // ── Helpers ────────────────────────────────────────────────────────
 
 function getAllFiles(dir) {
+	let output
 	try {
-		const entries = execSync(`git ls-files --cached --others --exclude-standard -- "${dir}"`, {
+		output = execSync(`git ls-files --cached --others --exclude-standard -- "${dir}"`, {
 			cwd: rootDir,
 			encoding: "utf-8",
 			maxBuffer: 10 * 1024 * 1024,
 		})
-			.trim()
-			.split("\n")
-			.filter((f) => EXTENSIONS.some((ext) => f.endsWith(ext)))
-			.filter((f) => !EXCLUDE_FILES.has(f.replace(/\\/g, "/")))
-		return entries
-	} catch {
-		// Fallback: caller will see a 0 count; CI environments without git are rare.
-		return []
+	} catch (error) {
+		// Fail closed: an enumeration failure must not look like "zero hits".
+		console.error(`❌ Failed to enumerate files under "${dir}": ${error.message}`)
+		process.exit(2)
 	}
+	return output
+		.trim()
+		.split("\n")
+		.filter((f) => EXTENSIONS.some((ext) => f.endsWith(ext)))
+		.filter((f) => !EXCLUDE_FILES.has(f.replace(/\\/g, "/")))
 }
 
 function countMatchesInFile(filePath, regex) {
+	let content
 	try {
-		const content = readFileSync(join(rootDir, filePath), "utf-8")
-		// `regex` may have global flag; reset lastIndex defensively.
-		const matches = content.match(regex)
-		return matches ? matches.length : 0
-	} catch {
-		return 0
+		content = readFileSync(join(rootDir, filePath), "utf-8")
+	} catch (error) {
+		// A path can disappear between git enumeration and this read (staged
+		// deletion); that is benign. Anything else must fail the gate.
+		if (error.code === "ENOENT") return 0
+		console.error(`❌ Failed to read "${filePath}": ${error.message}`)
+		process.exit(2)
 	}
+	// `regex` may have global flag; reset lastIndex defensively.
+	const matches = content.match(regex)
+	return matches ? matches.length : 0
 }
 
 function readBaseline(baselineFile) {
+	let raw
 	try {
-		return parseInt(readFileSync(baselineFile, "utf-8").trim(), 10)
-	} catch {
-		return null
+		raw = readFileSync(baselineFile, "utf-8")
+	} catch (error) {
+		if (error.code === "ENOENT") return null
+		console.error(`❌ Failed to read baseline "${baselineFile}": ${error.message}`)
+		process.exit(2)
 	}
+	const value = Number.parseInt(raw.trim(), 10)
+	if (!Number.isInteger(value) || value < 0) {
+		console.error(
+			`❌ Invalid baseline "${baselineFile}": expected a non-negative integer, got ${JSON.stringify(raw)}`,
+		)
+		process.exit(2)
+	}
+	return value
 }
 
 function writeBaseline(baselineFile, count) {
@@ -154,6 +172,14 @@ for (const pattern of PATTERNS) {
 
 	let baseline = readBaseline(pattern.baselineFile)
 	if (baseline === null) {
+		if (!updateBaseline) {
+			console.error(
+				`   ❌ FAIL: missing baseline ${relative(rootDir, pattern.baselineFile)}. ` +
+					`Restore it, or run with --update-baseline locally and commit the updated file.`,
+			)
+			anyFailed = true
+			continue
+		}
 		baseline = totalCount
 		writeBaseline(pattern.baselineFile, baseline)
 		console.log(`   📝 No baseline found. Initialized ${relative(rootDir, pattern.baselineFile)} to ${totalCount}.`)

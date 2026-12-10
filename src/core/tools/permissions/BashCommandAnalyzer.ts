@@ -95,6 +95,35 @@ const SENSITIVE_FILE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
 	{ pattern: /~\/\.kube\/config\b/, reason: "Access to Kubernetes config" },
 	{ pattern: /~\/\.npmrc\b/, reason: "Access to npm config (may contain auth tokens)" },
 	{ pattern: /~\/\.pypirc\b/, reason: "Access to PyPI credentials" },
+	// Workspace-relative forms. The `~/` rules above never match paths inside the
+	// workspace, which is exactly where `cat .env` / `type .env` operate — both
+	// locally and via the deferred Cloud Agent protocol.
+	// The trailing lookahead requires a path boundary (or end of command) so
+	// `.envrc` / `foo.env` stay unflagged while `cp .env /tmp/`, `type .env > out`
+	// and `cat .env 2>/dev/null` are caught.
+	{
+		pattern: /(^|[\s"'`=:(/*?])\.env(\.(?!example|sample|template|dist|default)[\w.-]*)?(?=$|[\s"'`;|&<>)\]/\\])/i,
+		reason: "Access to dotenv file",
+	},
+	{
+		pattern: /(^|[\s"'`=:(/*?])\.(npmrc|pypirc|netrc|git-credentials)(?=$|[\s"'`;|&<>)\]/\\])/i,
+		reason: "Access to credential/config file",
+	},
+	{
+		pattern: /(^|[\s"'`=:(/*?])id_(rsa|dsa|ecdsa|ed25519)(\.[\w-]+)?(?=$|[\s"'`;|&<>)\]/\\])/i,
+		reason: "Access to SSH private key",
+	},
+	{ pattern: /(^|[\s"'`=:(/*?])\.ssh\//i, reason: "Access to .ssh directory" },
+	{ pattern: /(^|[\s"'`=:(/*?])\.aws\//i, reason: "Access to .aws directory" },
+	{ pattern: /(^|[\s"'`=:(/*?])\.gnupg\//i, reason: "Access to GnuPG directory" },
+	{
+		pattern: /(^|[\s"'`=:(/*?])\.kube\/config(?=$|[\s"'`;|&<>)\]/\\])/i,
+		reason: "Access to Kubernetes config",
+	},
+	{
+		pattern: /(^|[\s"'`=:(/*?])\.docker\/config\.json(?=$|[\s"'`;|&<>)\]/\\])/i,
+		reason: "Access to Docker credentials",
+	},
 ]
 
 // ── Command substitution / subshell patterns ─────────────────────────

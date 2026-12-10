@@ -17,6 +17,8 @@ import { redactApiSecrets } from "../../../utils/redactApiSecrets"
 type ProviderErrorLike = Error & {
 	error?: { metadata?: { raw?: unknown } }
 	status?: number
+	/** Some SDKs (e.g. the Ollama client) expose the HTTP status only as `statusCode`. */
+	statusCode?: number
 	errorDetails?: unknown
 	code?: string
 	$metadata?: unknown
@@ -24,14 +26,10 @@ type ProviderErrorLike = Error & {
 	retryAfter?: number
 }
 
-function hasNumericStatus(value: unknown): value is { status: number } {
-	return typeof value === "object" && value !== null && typeof (value as { status?: unknown }).status === "number"
-}
-
 /**
  * Extract an HTTP status code from a caught error value.
  *
- * Works with SDK error objects that carry `.status`, `.code`, or
+ * Works with SDK error objects that carry `.status`, `.statusCode`, `.code`, or
  * `.$metadata.httpStatusCode` (AWS SDK / Bedrock).  Returns `undefined`
  * when no numeric status can be found.
  */
@@ -39,6 +37,7 @@ export function extractHttpStatus(error: unknown): number | undefined {
 	if (typeof error !== "object" || error === null) return undefined
 	const e = error as Record<string, unknown>
 	if (typeof e.status === "number") return e.status
+	if (typeof e.statusCode === "number") return e.statusCode
 	if (typeof e.code === "number") return e.code as number
 	const meta = e.$metadata as Record<string, unknown> | undefined
 	if (meta && typeof meta.httpStatusCode === "number") return meta.httpStatusCode
@@ -111,8 +110,9 @@ export function handleProviderError(
 		// Preserve HTTP status and structured details for retry/backoff + UI
 		// These fields are used by Task.backoffAndAnnounce() and ChatRow/ErrorRow
 		// to provide status-aware error messages and handling
-		if (anyErr.status !== undefined) {
-			wrapped.status = anyErr.status
+		const status = anyErr.status ?? (typeof anyErr.statusCode === "number" ? anyErr.statusCode : undefined)
+		if (status !== undefined) {
+			wrapped.status = status
 		}
 		if (anyErr.errorDetails !== undefined) {
 			wrapped.errorDetails = anyErr.errorDetails
@@ -140,8 +140,9 @@ export function handleProviderError(
 	const wrapped = new ApiProviderError(redactApiSecrets(`${providerName} ${messagePrefix} error: ${String(error)}`))
 
 	// Also try to preserve status for non-Error exceptions (e.g., plain objects with status)
-	if (hasNumericStatus(error)) {
-		wrapped.status = error.status
+	const nonErrorStatus = extractHttpStatus(error)
+	if (nonErrorStatus !== undefined) {
+		wrapped.status = nonErrorStatus
 	}
 
 	return wrapped

@@ -152,7 +152,7 @@ jobs:
                 token: ${{ secrets.CODECOV_TOKEN }}
                 files: ${{ matrix.files }}
                 flags: ${{ matrix.flags }}
-                fail_ci_if_error: false
+                fail_ci_if_error: true
                 verbose: true
 
     check-secrets:

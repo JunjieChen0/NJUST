@@ -134,31 +134,6 @@ describe("ToolExecutionContext", () => {
 		})
 	})
 
-	describe("recordToolErrorMetric", () => {
-		it("records an error in stats with duration 2500 and failed=true", () => {
-			const recordSpy = vi.spyOn(ctx.stats, "record")
-			const _tuningSpy = vi.spyOn(ctx.concurrencyController, "enableAutoTuning")
-
-			ctx.recordToolErrorMetric("bash")
-
-			expect(recordSpy).toHaveBeenCalledOnce()
-			expect(recordSpy).toHaveBeenCalledWith("bash", 2500, true)
-		})
-
-		it("enables auto tuning on the concurrency controller", () => {
-			const tuningSpy = vi.spyOn(ctx.concurrencyController, "enableAutoTuning")
-			ctx.recordToolErrorMetric("write_to_file")
-			expect(tuningSpy).toHaveBeenCalledOnce()
-			expect(tuningSpy).toHaveBeenCalledWith(ctx.stats)
-		})
-
-		it("updates stats so the error is reflected in failure rate", () => {
-			ctx.recordToolErrorMetric("bash")
-			expect(ctx.stats.getFailureRate("bash")).toBe(1)
-			expect(ctx.stats.getAverageDuration("bash")).toBe(2500)
-		})
-	})
-
 	describe("dispose", () => {
 		it("disables auto tuning on the concurrency controller", () => {
 			const spy = vi.spyOn(ctx.concurrencyController, "disableAutoTuning")

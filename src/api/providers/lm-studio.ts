@@ -3,7 +3,7 @@ import OpenAI from "openai"
 import axios from "axios"
 import { z } from "zod"
 
-import { type ModelInfo } from "@njust-ai/types"
+import { ApiProviderError, type ModelInfo } from "@njust-ai/types"
 import { openAiModelInfoSaneDefaults, LMSTUDIO_DEFAULT_TEMPERATURE } from "@njust-ai/core/providers"
 
 import type { ApiHandlerOptions } from "../../shared/api"
@@ -191,10 +191,12 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 				outputTokens,
 			} as const
 		} catch (err) {
+			// Preserve status/retryAfter/cause so context-window and rate-limit
+			// errors are classified correctly instead of collapsing to a generic
+			// "check LM Studio logs" message (which loses the retry decision).
+			if (err instanceof ApiProviderError) throw err
 			logger.error("LmStudioProvider", "Stream creation failed:", err)
-			throw new Error(
-				"Please check the LM Studio developer logs to debug what went wrong. You may need to load the model with a larger context length to work with NJUST_AI's prompts.",
-			)
+			throw handleProviderError(err, this.providerName, { messagePrefix: "streaming" })
 		}
 	}
 

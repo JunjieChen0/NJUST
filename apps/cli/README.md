@@ -118,6 +118,15 @@ njust-ai --print "Summarize this repository"
 njust-ai --print --create-with-session-id 018f7fc8-7c96-7f7c-98aa-2ec4ff7f6d87 "Summarize this repository"
 ```
 
+In non-interactive runs (print/stream modes), writes to protected configuration files
+(`.rooignore`, `.njust_ai/*`, and other sensitive config files) are **denied by default**.
+The run continues; only that tool call is rejected. To allow such writes, pass
+`--allow-protected-write` explicitly:
+
+```bash
+njust-ai --print --allow-protected-write "Update the ignore rules"
+```
+
 ### Stdin Stream Mode (`--stdin-prompt-stream`)
 
 For programmatic control (one process, multiple prompts), use `--stdin-prompt-stream` with `--print`.
@@ -187,6 +196,7 @@ Tokens are valid for 90 days. The CLI will prompt you to re-authenticate when yo
 | `-e, --extension <path>`                | Path to the extension bundle directory                                                  | Auto-detected                                 |
 | `-d, --debug`                           | Enable debug output (includes detailed debug information, prompts, paths, etc)          | `false`                                       |
 | `-a, --require-approval`                | Require manual approval before actions execute                                          | `false`                                       |
+| `--allow-protected-write`               | Allow non-interactive runs to modify protected config files                             | `false`                                       |
 | `-k, --api-key <key>`                   | API key for the LLM provider                                                            | From env var                                  |
 | `--provider <provider>`                 | API provider (njust-ai, anthropic, openai, openrouter, etc.)                            | `openrouter` (or `njust-ai` if authenticated) |
 | `-m, --model <model>`                   | Model to use                                                                            | `anthropic/claude-opus-4.6`                   |

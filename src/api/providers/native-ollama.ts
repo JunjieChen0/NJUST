@@ -13,6 +13,7 @@ import { getOllamaModels } from "./fetchers/ollama"
 import { TagMatcher } from "../../utils/tag-matcher"
 import { redactApiSecrets } from "../../utils/redactApiSecrets"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../types"
+import { handleProviderError } from "./utils/error-handler"
 
 interface OllamaChatOptions {
 	temperature: number
@@ -361,7 +362,9 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			}
 
 			logger.error("Ollama", redactApiSecrets(`Ollama API error (${statusCode || "unknown"}): ${message}`))
-			throw new Error(redactApiSecrets(`Ollama API error (${statusCode || "unknown"}): ${message}`))
+			// Re-wrap instead of a bare Error so `status` / `retryAfter` survive and
+			// the retry classifier can distinguish 4xx from transient failures.
+			throw handleProviderError(error, "Ollama", { messagePrefix: "streaming" })
 		}
 	}
 

@@ -79,6 +79,7 @@ import { WebviewContentProvider } from "./WebviewContentProvider"
 import { SettingsManager } from "./SettingsManager"
 import { TaskCoordinator } from "./TaskCoordinator"
 import { WebviewRouter } from "./WebviewRouter"
+import { StateSequence } from "./StateSequence"
 import { ClineProviderTaskManagement } from "./ClineProviderTaskManagement"
 import { ClineProviderWebviewLifecycle } from "./ClineProviderWebviewLifecycle"
 import {
@@ -172,12 +173,7 @@ export class ClineProvider
 	private readonly bypassStatusBar: IBypassStatusBar
 	private readonly taskManagement: ClineProviderTaskManagement
 	private readonly webviewLifecycle: ClineProviderWebviewLifecycle
-
-	/**
-	 * Monotonically increasing sequence number for clineMessages state pushes.
-	 * Used by the frontend to reject stale state that arrives out-of-order.
-	 */
-	private clineMessagesSeq = 0
+	private readonly stateSequence = new StateSequence()
 
 	public isViewLaunched = false
 	public settingsImportedAt?: number
@@ -723,9 +719,11 @@ export class ClineProvider
 	}
 
 	async getStateToPostToWebview(): Promise<ExtensionState> {
+		const sequences = this.stateSequence.next()
 		const providerState = await this.getState()
 		const commandLists = getMergedCommandLists(providerState.allowedCommands, providerState.deniedCommands)
-		return await buildWebviewState(this, providerState, commandLists)
+		const state = await buildWebviewState(this, providerState, commandLists)
+		return { ...state, ...sequences }
 	}
 
 	/**

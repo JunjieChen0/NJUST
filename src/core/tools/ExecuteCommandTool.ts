@@ -51,12 +51,7 @@ import {
 	type CommandAuditContext,
 	type CommandExecutionRequest,
 } from "../../services/sandbox"
-
-/** Uses {@link checkCommandSafety} so high-risk detection stays aligned with permission classifiers. */
-function _isHighRiskShellCommand(command: string): boolean {
-	const { riskLevel } = checkCommandSafety(command)
-	return riskLevel === "forbidden" || riskLevel === "dangerous"
-}
+import { assertCommandSecurity } from "../../services/sandbox/commandSecurity"
 
 /**
  * Patterns for commands whose effects are effectively irreversible (destroying
@@ -920,6 +915,10 @@ async function executeCommandAtCwd(
 	}
 
 	// ── Guarded-host backend: use existing terminal pipeline ───────────────
+	// Apply the same command-security policy as GuardedHostRunner before the
+	// terminal pipeline runs. The interactive path must not be a weaker route
+	// around substitution / remote chaining / redirection checks.
+	assertCommandSecurity(resolvedCommand, "local", executionId)
 	// Apply sandbox timeout cap to terminal timeouts.
 	// Agent timeout 0 stays 0 (no background transition).
 	// Command timeout 0 stays 0 (no user-configured hard kill).

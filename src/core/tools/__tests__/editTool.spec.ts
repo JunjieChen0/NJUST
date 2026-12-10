@@ -149,6 +149,12 @@ describe("editTool", () => {
 		mockTask.recordToolUsage = vi.fn()
 		mockTask.processQueuedMessages = vi.fn()
 		mockTask.sayAndCreateMissingParamError = vi.fn().mockResolvedValue("Missing param error")
+		// Production Tasks always carry a PermissionRuleEngine. Allow evaluations
+		// here so these tests exercise the edit-specific approval flow.
+		mockTask.permissionRuleEngine = {
+			evaluate: vi.fn().mockReturnValue("allow"),
+			getMode: vi.fn().mockReturnValue("default"),
+		}
 		mockTask.cangjieRuntimePolicy = {
 			hasCjpmProject: vi.fn().mockResolvedValue(false),
 			noteWriteApplied: vi.fn(),

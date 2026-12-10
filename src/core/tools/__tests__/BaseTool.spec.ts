@@ -450,6 +450,26 @@ describe("BaseTool", () => {
 				expect.objectContaining({ tool: "read_file" }),
 			)
 		})
+
+		it("records real duration and success in task.toolExecution.stats", async () => {
+			const record = vi.fn()
+			const tool = new SimpleTool()
+			const task = makeTask({ toolExecution: { stats: { record } } })
+
+			await tool.handle(task, makeBlock("read_file", { nativeArgs: {} }), makeCallbacks())
+
+			expect(record).toHaveBeenCalledWith("read_file", expect.any(Number), false)
+		})
+
+		it("does not record stats for calls rejected before execution", async () => {
+			const record = vi.fn()
+			const tool = new ValidatingTool()
+			const task = makeTask({ toolExecution: { stats: { record } } })
+
+			await tool.handle(task, makeBlock("write_to_file", { nativeArgs: { path: "/forbidden" } }), makeCallbacks())
+
+			expect(record).not.toHaveBeenCalled()
+		})
 	})
 
 	describe("handle() - error and retry", () => {
@@ -461,6 +481,18 @@ describe("BaseTool", () => {
 
 			await expect(tool.handle(task, block, callbacks)).rejects.toThrow("execution failed")
 			expect(tool.callCount).toBe(1) // No retry for non-readonly
+		})
+
+		it("records a failed execution in task.toolExecution.stats", async () => {
+			const record = vi.fn()
+			const tool = new FailingTool()
+			const task = makeTask({ toolExecution: { stats: { record } } })
+
+			await expect(
+				tool.handle(task, makeBlock("execute_command", { nativeArgs: {} }), makeCallbacks()),
+			).rejects.toThrow("execution failed")
+
+			expect(record).toHaveBeenCalledWith("execute_command", expect.any(Number), true)
 		})
 
 		it("retries up to 3 times for readonly tools with retryable errors", async () => {
@@ -517,11 +549,21 @@ describe("BaseTool", () => {
 	})
 
 	describe("checkPermissions", () => {
-		it("returns true when no rule engine is configured", async () => {
+		it("requires approval when no rule engine is configured (fail-closed)", async () => {
 			const tool = new SimpleTool()
-			const callbacks = makeCallbacks()
+			const askApproval = vi.fn().mockResolvedValue(true)
+			const callbacks = makeCallbacks({ askApproval })
 			const result = await tool.checkPermissions({}, callbacks)
+			expect(askApproval).toHaveBeenCalledWith("tool")
 			expect(result).toBe(true)
+		})
+
+		it("blocks when approval is rejected and no rule engine is configured", async () => {
+			const tool = new SimpleTool()
+			const askApproval = vi.fn().mockResolvedValue(false)
+			const callbacks = makeCallbacks({ askApproval })
+			const result = await tool.checkPermissions({}, callbacks)
+			expect(result).toBe(false)
 		})
 
 		it("returns true when rule engine allows", async () => {

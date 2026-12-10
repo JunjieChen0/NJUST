@@ -552,6 +552,32 @@ describe("ProviderSettingsManager", () => {
 			expect(storedConfig).toEqual(expectedConfig)
 		})
 
+		it("should persist the fallback profile and config in the saved profile", async () => {
+			mockSecrets.get.mockResolvedValue(
+				JSON.stringify({
+					currentApiConfigName: "default",
+					apiConfigs: { default: {} },
+					migrations: { rateLimitSecondsMigrated: true },
+				}),
+			)
+
+			const newConfig: ProviderSettings = {
+				apiProvider: "anthropic",
+				apiKey: "sk-test-primary",
+				fallbackProvider: { apiProvider: "openai", openAiApiKey: "sk-test-fallback" },
+				fallbackConfig: { maxFailuresBeforeFallback: 2, notifyUser: false },
+			}
+
+			await providerSettingsManager.saveConfig("test", newConfig)
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[mockSecrets.store.mock.calls.length - 1][1])
+			const saved = storedConfig.apiConfigs.test
+
+			expect(saved.id).toEqual(expect.any(String))
+			expect(saved.fallbackProvider).toEqual({ apiProvider: "openai", openAiApiKey: "sk-test-fallback" })
+			expect(saved.fallbackConfig).toEqual({ maxFailuresBeforeFallback: 2, notifyUser: false })
+		})
+
 		it("should throw error if secrets storage fails", async () => {
 			mockSecrets.get.mockResolvedValue(
 				JSON.stringify({

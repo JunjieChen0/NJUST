@@ -214,7 +214,7 @@ flowchart TB
 - **TaskStackManager**（`src/core/webview/TaskStackManager.ts`）：维护任务栈，协调任务切换和清除。
 - **CloudAgentOrchestrator**（`src/core/task/CloudAgentOrchestrator.ts`）：Cloud Agent 模式的完整编排器。通过 `ICloudAgentHost` 接口与 Task 解耦，管理 deferred 延期协议的全部循环（health check → start → tool execution → resume → … → done/abort）、compile 反馈闭环、workspace_ops 应用。
 - **ApiRequestHandler**（`src/core/task/ApiRequestHandler.ts`）：API 请求的构造、发送、错误分类与重试策略。
-- **ModelFallback**（`src/core/task/ModelFallback.ts`）：模型回退机制——主模型失败时自动尝试备用模型。
+- **ModelFallback**（`src/core/task/ModelFallback.ts`）：模型回退状态机（失败计数、切换、回退状态），由 `src/api/fallbackApiHandler.ts` 的 `FallbackApiHandler` 驱动；Task 通过 `buildTaskApiHandler`（`src/core/task/taskApiHandler.ts`）从当前 Provider Profile 的 `fallbackProvider` / `fallbackConfig`（`@njust-ai/types` 递归 schema）自动接线。
 - **ErrorRecoveryHandler**（`src/core/task/ErrorRecoveryHandler.ts`）：任务级错误恢复策略（上下文过长自动压缩、连续错误计数与熔断等）。
 - **SubTaskContextBuilder**（`src/core/task/SubTaskContextBuilder.ts`）与 **TaskResultAggregator**：Orchestrator 模式下子任务的上下文构建与结果汇总。
 - **CangjieRuntimePolicy**（`src/core/task/CangjieRuntimePolicy.ts`）：Cangjie Dev 模式专项策略（工程检测、编译流程等）。
@@ -247,7 +247,7 @@ flowchart TB
 - **流处理**：`ApiStream` 为统一的 AsyncGenerator 流，各 Provider 的 `src/api/transform/` 下格式转换器（如 `anthropic-format.ts`、`openai-format.ts`、`gemini-format.ts` 等）将原生响应转为统一流事件。
 - **已实现 Provider**：Anthropic（含 Vertex）、OpenAI（原生 + Responses API）、Google Gemini、AWS Bedrock、DeepSeek、Mistral、Ollama、LM Studio、OpenRouter、Fireworks、xAI、SambaNova、Vertex AI、Baseten、Moonshot、LiteLLM、Requesty、Unbound、VSCode LM API、Vercel AI Gateway、Z.AI、Minimax、[百炼（Alibaba Cloud Model Studio）](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、Qwen Code、[火山引擎（Volcengine）](https://docs.volcengine.com/docs/ark/compatible-with-openai-sdk)、GLM（智谱）、OpenAI Codex。
 - **重试机制**（`src/api/retry/`、`src/core/task/TaskRetryHandler.ts`）：模型准备与推理错误分类处理，支持取消和有界重试；鉴权错误或预算耗尽会停止自动重试，人工重试确认不会被自动批准绕过。
-- **模型回退**（`src/api/index.ts` 中 `FallbackApiHandler`）：主模型失败时自动尝试备用模型列表。
+- **模型回退**（`src/api/fallbackApiHandler.ts` 中 `FallbackApiHandler`）：仅首个流式 chunk 之前的数据错误计入连续失败；达到阈值后下一次 `createMessage` 切换到该 Profile 的 `fallbackProvider`，成功后不自动回切；Task 新建或切换配置时重建 handler 即重置回退状态，链耗尽通过 `task.say` 通知用户。备用 Provider 自身嵌套的 fallback 在接线时被移除，防止无限递归。
 - **索引嵌入独立 Provider**：代码索引模块使用独立的嵌入模型与端点配置（`src/services/code-index/embedders/`），可与对话模型完全分离。
 - **Token 计数**：默认使用 tiktoken，部分 Provider 提供原生 token 计数实现（`src/shared/cost.ts` 等）。
 
@@ -256,8 +256,8 @@ flowchart TB
 - **ToolRegistry**（`src/core/tools/ToolRegistry.ts`）：集中式工具注册表，基于 Map 实现。支持别名解析（从 `TOOL_ALIASES` 常量 + 各工具自定义别名）、条件注册（`registerConditional`，按运行时条件决定可用性）、缓存查询（并发安全工具集、检查点工具集等）。
 - **BaseTool**（`src/core/tools/BaseTool.ts`）：所有工具的抽象基类，定义 `name`、`aliases`、`schema`、`handle()`、`isConcurrencySafe()`、`isCheckpoint()` 等标准接口。
 - **ToolDependencyGraph**（`src/core/tools/ToolDependencyGraph.ts`）：工具依赖图，支持传递中止——当某个工具失败时自动中止依赖它的后续工具。
-- **AdaptiveConcurrencyController**（`src/core/tools/AdaptiveConcurrencyController.ts`）：自适应并发控制，根据系统资源与历史执行时间动态调整并发数。
-- **StreamingToolExecutor**（`src/core/tools/StreamingToolExecutor.ts`）：流式工具提前执行（eager streaming execution），对自动批准的并发安全工具在流未结束时即开始执行。
+- **AdaptiveConcurrencyController**（`src/core/tools/AdaptiveConcurrencyController.ts`）：自适应并发控制，按 `BaseTool.handle` 上报的真实执行时长与失败率自调并发；record/release 对称，取消或失败不会泄漏槽位。
+- **StreamingToolExecutor**（`src/core/tools/StreamingToolExecutor.ts`）：流式工具提前执行（eager streaming execution），对自动批准的并发安全工具在流未结束时即开始执行。每个 Task 通过 `task.toolExecution.streamingExecutor` 持有独立实例（由 `ToolExecutionOrchestrator` 组装）。
 - **ConcurrentToolExecutor**（`src/core/tools/ConcurrentToolExecutor.ts`）：工具批量并发执行器。
 - **ToolHookManager**（`src/core/tools/ToolHookManager.ts`）：工具前后置钩子（pre/post hooks）。
 - **ToolRepetitionDetector**（`src/core/tools/ToolRepetitionDetector.ts`）：检测模型是否陷入工具调用死循环。
@@ -265,14 +265,14 @@ flowchart TB
 - **工具列表（60+ 个工具文件）**：
     - **文件操作**：`ReadFileTool`、`WriteToFileTool`、`EditFileTool`、`EditTool`（search/replace）、`SearchAndReplaceTool`、`ApplyDiffTool`、`ApplyPatchTool`、`ListFilesTool`、`GlobTool`
     - **搜索**：`GrepTool`（ripgrep 正则搜索）、`SearchFilesTool`（含语义搜索参数）、`CodebaseSearchTool`（向量语义搜索）、`ToolSearchTool`（工具描述检索）
-    - **终端**：`ExecuteCommandTool`（含超时、allowed/denied 命令白名单黑名单）、`PowerShellTool`、`ReadCommandOutputTool`
+    - **终端**：`ExecuteCommandTool`（含超时、allowed/denied 命令白名单黑名单；终端与 guarded-host 两条路径统一走 `assertCommandSecurity`——命令替换 `$( )`/反引号/`${}` 对所有来源一律拒绝，远程来源（mcp/cloud-agent）额外拒绝管道/重定向）、`PowerShellTool`、`ReadCommandOutputTool`
     - **任务管理**：`TaskCreateTool`、`TaskGetTool`、`TaskUpdateTool`、`TaskListTool`、`TaskOutputTool`、`TaskStopTool`、`NewTaskTool`（子任务委派）
     - **Web**：`WebFetchTool`（抓取网页转 markdown）、`WebSearchTool`（Tavily API 联网搜索）、`GenerateImageTool`
     - **交互**：`AskFollowupQuestionTool`、`AttemptCompletionTool`、`SwitchModeTool`、`SendMessageTool`
     - **MCP 与 Agent**：`UseMcpToolTool`、`accessMcpResourceTool`、`AgentTool`
     - **Skill**：`SkillTool`（按名称加载 SKILL.md 到上下文）
     - **杂项**：`LSPTool`（LSP 查询）、`RunSlashCommandTool`、`BriefTool`、`SleepTool`、`ConfigTool`、`NotebookEditTool`、`WorktreeTool`、`UpdateTodoListTool`
-- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链，支持 `allow` / `deny` / `ask` / `bypass` 四种模式。
+- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链，支持 `allow` / `deny` / `ask` / `bypass` 四种模式。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
 - **自动批准**（`src/core/auto-approval/`）：`njust-ai.autoApproval.*` 设置控制哪些工具可跳过审批，快捷键 `Ctrl+Alt+A`（macOS `Cmd+Alt+A`）快速切换策略。
 
 ### 6. MCP 子系统

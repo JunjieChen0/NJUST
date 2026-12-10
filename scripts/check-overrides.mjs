@@ -25,25 +25,47 @@ const updateBaseline = process.argv.includes("--update-baseline")
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"))
 const overrides = pkg.pnpm?.overrides ?? {}
 const entries = Object.entries(overrides)
-const ranged = entries.filter(([, value]) => /^[<>]=?/.test(String(value)))
 
-const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : null
+const baselineExists = existsSync(baselinePath)
+let baseline = null
+if (baselineExists) {
+	try {
+		baseline = JSON.parse(readFileSync(baselinePath, "utf8"))
+	} catch (error) {
+		console.error(`❌ scripts/overrides-baseline.json is not valid JSON: ${error.message}`)
+		process.exit(1)
+	}
+}
 const count = entries.length
+const ranged = entries.filter(([, value]) => /^[<>]=?/.test(String(value))).length
 const failures = []
 
 if (!existsSync(policyPath)) {
 	failures.push(`missing ${policyPath}; every override must be documented in the policy file`)
 }
 
-if (baseline) {
+if (!baselineExists) {
+	if (!updateBaseline) {
+		failures.push(
+			`missing scripts/overrides-baseline.json; run with --update-baseline locally and commit the result, or restore the file`,
+		)
+	}
+} else if (
+	typeof baseline?.count !== "number" ||
+	typeof baseline?.ranged !== "number" ||
+	!Number.isInteger(baseline.count) ||
+	!Number.isInteger(baseline.ranged)
+) {
+	failures.push(`invalid scripts/overrides-baseline.json: expected { count, ranged } integers`)
+} else {
 	if (count > baseline.count) {
 		failures.push(
 			`overrides grew from ${baseline.count} to ${count}; document the new entry in security/overrides-policy.md, then rerun with --update-baseline`,
 		)
 	}
-	if (ranged.length > baseline.ranged) {
+	if (ranged > baseline.ranged) {
 		failures.push(
-			`floating (>=) overrides grew from ${baseline.ranged} to ${ranged.length}; prefer exact minimums or ^ ranges`,
+			`floating (>=) overrides grew from ${baseline.ranged} to ${ranged}; prefer exact minimums or ^ ranges`,
 		)
 	}
 }
@@ -53,11 +75,11 @@ if (updateBaseline) {
 		console.error("Cannot update overrides baseline:\n" + failures.join("\n"))
 		process.exit(1)
 	}
-	writeFileSync(baselinePath, JSON.stringify({ count, ranged: ranged.length }, null, 2) + "\n", "utf8")
-	console.log(`Updated overrides baseline: ${count} overrides (${ranged.length} floating).`)
+	writeFileSync(baselinePath, JSON.stringify({ count, ranged }, null, 2) + "\n", "utf8")
+	console.log(`Updated overrides baseline: ${count} overrides (${ranged} floating).`)
 } else if (failures.length > 0) {
 	console.error("Overrides policy gate failed:\n" + failures.join("\n"))
 	process.exit(1)
 } else {
-	console.log(`Overrides policy gate passed: ${count} overrides (${ranged.length} floating), baseline respected.`)
+	console.log(`Overrides policy gate passed: ${count} overrides (${ranged} floating), baseline respected.`)
 }

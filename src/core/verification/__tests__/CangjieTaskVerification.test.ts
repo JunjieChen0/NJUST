@@ -751,10 +751,12 @@ describe("CangjieTaskVerification", () => {
 		const outcome = await create(makePolicy()).verifyForCompletion(approveAll)
 
 		expect(exec).not.toHaveBeenCalled()
-		expect(outcome.action).toBe("allow")
-		if (outcome.action === "allow") {
-			expect(outcome.facts).toMatch(/could not run/i)
-			expect(outcome.facts).not.toContain("verified")
+		expect(outcome.action).toBe("block")
+		if (outcome.action === "block") {
+			expect(outcome.manualOverride).toBeDefined()
+			expect(outcome.manualOverride!.facts).toMatch(/could not run/i)
+			expect(outcome.manualOverride!.facts).not.toContain("verified")
+			expect(outcome.manualOverride!.summary.overall).not.toBe("verified")
 		}
 	})
 })

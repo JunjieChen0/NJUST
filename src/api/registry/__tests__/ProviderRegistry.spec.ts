@@ -1,10 +1,28 @@
 import { describe, expect, it } from "vitest"
 
+import type { ModelInfo } from "@njust-ai/types"
+
 import type { ApiHandler } from "../../types"
+import type { ApiStream } from "../../transform/stream"
+import { BaseProvider } from "../../providers/base-provider"
+import { estimatePromptTokens } from "../../../core/prompts/tokenBudget"
 import { ProviderRegistry, createProviderRegistry, type ProviderFactory } from "../ProviderRegistry"
 
 const fakeHandler = {} as ApiHandler
 const fakeFactory: ProviderFactory = () => fakeHandler
+
+class StubProvider extends BaseProvider {
+	createMessage(): ApiStream {
+		throw new Error("not implemented")
+	}
+
+	getModel(): { id: string; info: ModelInfo } {
+		return {
+			id: "stub-model",
+			info: { maxTokens: 4096, contextWindow: 4096, supportsPromptCache: false },
+		}
+	}
+}
 
 describe("ProviderRegistry", () => {
 	it("creates handlers only through registered factories", () => {
@@ -58,6 +76,22 @@ describe("ProviderRegistry", () => {
 		expect(registry.get("anthropic")?.tokenCountingStrategy).toBe("estimated")
 		expect(registry.has("anthropic")).toBe(true)
 		expect(registry.size()).toBe(1)
+	})
+
+	it("propagates the registered token counting strategy to BaseProvider handlers", async () => {
+		const registry = new ProviderRegistry()
+		registry.register("lmstudio", () => new StubProvider(), "estimated")
+
+		const handler = registry.createHandler({ apiProvider: "lmstudio" })
+		expect(handler).toBeInstanceOf(BaseProvider)
+		if (!(handler instanceof BaseProvider)) {
+			throw new Error("expected a BaseProvider handler")
+		}
+
+		const result = await handler.countTokensDetailed([{ type: "text", text: "hello world" }])
+
+		expect(result.strategy).toBe("estimated")
+		expect(result.total).toBe(estimatePromptTokens("hello world"))
 	})
 
 	it("creates isolated registries for tests and custom wiring", () => {

@@ -175,6 +175,61 @@ describe("analyzeBashCommand", () => {
 			expect(result.riskLevel).toBe("medium")
 			expect(result.reasons.some((r) => r.includes("AWS credentials"))).toBe(true)
 		})
+
+		it("detects workspace-relative dotenv access", () => {
+			const result = analyzeBashCommand("cat .env")
+			expect(result.riskLevel).toBe("medium")
+			expect(result.reasons.some((r) => r.includes("dotenv"))).toBe(true)
+		})
+
+		it("detects workspace-relative dotenv access with a path prefix", () => {
+			const result = analyzeBashCommand("type src/.env.local")
+			expect(result.riskLevel).toBe("medium")
+		})
+
+		it("detects workspace-relative npmrc access", () => {
+			const result = analyzeBashCommand("cat ./config/.npmrc")
+			expect(result.riskLevel).toBe("medium")
+		})
+
+		it("detects workspace-relative SSH key access", () => {
+			const result = analyzeBashCommand("type id_rsa")
+			expect(result.riskLevel).toBe("medium")
+		})
+
+		it("does not flag the dotenv template", () => {
+			const result = analyzeBashCommand("cat .env.example")
+			expect(result.riskLevel).toBe("safe")
+		})
+
+		it.each([
+			"type .env > out.txt",
+			"cp .env /tmp/",
+			"cat .env 2>/dev/null",
+			"tar czf archive.tgz .env",
+			'git commit -m "see .env"',
+			"cat .env)",
+		])("detects workspace-relative dotenv access with trailing arguments (%s)", (command) => {
+			const result = analyzeBashCommand(command)
+			expect(result.riskLevel).toBe("medium")
+			expect(result.reasons.some((r) => r.includes("dotenv"))).toBe(true)
+		})
+
+		it.each(["cp .npmrc /tmp/", "cat .npmrc > copy", "cat config/.pypirc 2>/dev/null"])(
+			"detects workspace-relative credential file access with trailing arguments (%s)",
+			(command) => {
+				const result = analyzeBashCommand(command)
+				expect(result.riskLevel).toBe("medium")
+				expect(result.reasons.some((r) => r.includes("credential/config file"))).toBe(true)
+			},
+		)
+
+		it.each(["cat .envrc", "cat .environment", "cat foo.env", "printenv"])(
+			"does not flag names that merely start with .env (%s)",
+			(command) => {
+				expect(analyzeBashCommand(command).riskLevel).toBe("safe")
+			},
+		)
 	})
 
 	// 7. Medium — subshell / command substitution

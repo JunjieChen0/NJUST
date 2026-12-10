@@ -10,10 +10,11 @@ const REPORT_TIMEOUT_MS = 5_000
  * Off-box error reporting, strictly opt-in.
  *
  * Only events that already passed TelemetryService's allowlist reach this
- * client, so no raw messages, paths, prompts or credentials are sent. The
- * endpoint goes through guardedFetch (SSRF and DNS-pinning checks) and every
- * failure is swallowed after a debug log: reporting must never break the
- * extension host.
+ * client. `error_type` is the error's class name, never its message, so
+ * prompts, file paths and credentials embedded in error text cannot leave the
+ * process through this channel. The endpoint goes through guardedFetch (SSRF
+ * and DNS-pinning checks) and every failure is swallowed after a debug log:
+ * reporting must never break the extension host.
  */
 export class ErrorReportingClient implements TelemetryClient {
 	constructor(private readonly endpoint: string) {}

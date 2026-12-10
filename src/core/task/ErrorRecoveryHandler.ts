@@ -12,6 +12,7 @@ import { logger } from "../../shared/logger"
 
 import type { Task } from "./Task"
 import { getErrorMessage } from "../../shared/error-utils"
+import { redactApiSecrets } from "../../utils/redactApiSecrets"
 
 /**
  * Structured result from error recovery handling.
@@ -69,7 +70,7 @@ export class ErrorRecoveryHandler {
 			taskId: this.task.taskId,
 			retryAttempt,
 			errorKind: classified,
-			errorMessage: getErrorMessage(error),
+			errorMessage: redactApiSecrets(getErrorMessage(error)),
 			timestamp: Date.now(),
 		}).catch((writeErr) => {
 			logger.warn(

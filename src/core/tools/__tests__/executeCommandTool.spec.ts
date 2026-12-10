@@ -245,6 +245,12 @@ describe("executeCommandTool", () => {
 				noteBuildResult: vitest.fn(),
 			},
 			supersedePendingAsk: vitest.fn(),
+			// Production Tasks always carry a PermissionRuleEngine; without one
+			// BaseTool.checkPermissions fails closed to an explicit approval.
+			permissionRuleEngine: {
+				evaluate: vitest.fn().mockReturnValue("allow"),
+				getMode: vitest.fn().mockReturnValue("default"),
+			},
 		}
 		cline = asMock<Task>(mockCline)
 
@@ -776,6 +782,31 @@ describe("executeCommandTool", () => {
 			expect(String(response)).toContain("sandbox hard timeout")
 			expect(service.run).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 5_000 }))
 			expect(mockCline.didToolFailInCurrentTurn).toBe(true)
+			getInstance.mockRestore()
+		})
+
+		it("rejects command substitution before the terminal is created", async () => {
+			const service = {
+				evaluatePolicyOnly: vitest.fn().mockResolvedValue("guarded-host"),
+				evaluateAndAuditExecution: vitest.fn(),
+				getEffectiveTimeout: vitest.fn().mockImplementation((requestedMs: number) => requestedMs || 120_000),
+				recordExecutionComplete: vitest.fn(),
+				registerExternalProcess: vitest.fn().mockReturnValue(vitest.fn()),
+			}
+			const getInstance = vitest
+				.spyOn(SandboxExecutionService, "getInstance")
+				.mockReturnValue(asSandboxService(service))
+			const getOrCreateTerminal = TerminalRegistry.getOrCreateTerminal as Mock
+			getOrCreateTerminal.mockClear()
+
+			await expect(
+				executeCommandModule.executeCommandInTerminal(cline, {
+					executionId: "substitution-block",
+					command: "echo $(whoami)",
+				}),
+			).rejects.toThrow("command substitution")
+
+			expect(getOrCreateTerminal).not.toHaveBeenCalled()
 			getInstance.mockRestore()
 		})
 

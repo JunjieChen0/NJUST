@@ -1,26 +1,18 @@
-import { Anthropic } from "@anthropic-ai/sdk"
+import type { ProviderSettings } from "@njust-ai/types"
 
-import { type ProviderSettings, type ModelInfo } from "@njust-ai/types"
-
-import { ApiStream } from "./transform/stream"
-import { ModelFallbackManager, type FallbackConfig } from "@njust-ai/core/task"
+import { ModelFallbackManager } from "@njust-ai/core/task"
 import type { IToolCallParser } from "./interfaces/IToolCallParser"
 
 import { providerRegistry } from "./registry/ProviderRegistry"
-import type { ApiHandler, ApiHandlerCreateMessageMetadata } from "./types"
+import { FallbackApiHandler, withoutNestedFallback, type FallbackProviderConfig } from "./fallbackApiHandler"
+import type { ApiHandler } from "./types"
 
 // Auto-register all built-in providers (side-effect import)
 import "./providers/register-all"
 
 export type { ApiHandler, ApiHandlerCreateMessageMetadata, SingleCompletionHandler } from "./types"
-
-export interface FallbackProviderConfig {
-	/** Fallback provider settings (used when primary provider fails) */
-	fallbackProvider?: ProviderSettings
-	/** Fallback behavior configuration */
-	fallbackConfig?: Partial<FallbackConfig>
-}
-
+export type { FallbackProviderConfig, ModelFallbackEvent } from "./fallbackApiHandler"
+export { FallbackApiHandler } from "./fallbackApiHandler"
 export interface ApiHandlerDependencies {
 	/** Callback to persist secrets to VS Code SecretStorage. */
 	storeSecret?: (key: string, value: string) => Promise<void>
@@ -41,16 +33,19 @@ export function buildApiHandler(
 	const handler = createHandler(configuration, dependencies)
 
 	if (fallbackOptions?.fallbackProvider) {
-		const fallbackHandler = createHandler(fallbackOptions.fallbackProvider, dependencies)
+		const fallbackHandler = createHandler(withoutNestedFallback(fallbackOptions.fallbackProvider), dependencies)
 		const primaryModelId = handler.getModel().id
 		const fallbackModelId = fallbackHandler.getModel().id
 
+		// Exactly one fallback handler exists, so the chain is [primary, fallback].
 		const fallbackManager = new ModelFallbackManager(primaryModelId, {
 			...fallbackOptions.fallbackConfig,
-			fallbackModels: [fallbackModelId, ...(fallbackOptions.fallbackConfig?.fallbackModels ?? [])],
+			fallbackModels: [fallbackModelId],
 		})
 
-		return new FallbackApiHandler(handler, fallbackHandler, fallbackManager)
+		return new FallbackApiHandler(handler, fallbackHandler, fallbackManager, {
+			onFallbackEvent: fallbackOptions.onFallbackEvent,
+		})
 	}
 
 	return handler
@@ -61,44 +56,4 @@ function createHandler(configuration: ProviderSettings, dependencies?: ApiHandle
 		toolCallParser: dependencies?.toolCallParser,
 		storeSecret: dependencies?.storeSecret,
 	})
-}
-
-/**
- * Wrapper handler that delegates to a fallback handler when the primary handler
- * is in fallback mode. The fallback manager tracks failure/success state.
- */
-class FallbackApiHandler implements ApiHandler {
-	public readonly fallbackManager: ModelFallbackManager
-
-	constructor(
-		private primaryHandler: ApiHandler,
-		private fallbackHandler: ApiHandler,
-		fallbackManager: ModelFallbackManager,
-	) {
-		this.fallbackManager = fallbackManager
-	}
-
-	private get activeHandler(): ApiHandler {
-		return this.fallbackManager.isInFallbackMode() ? this.fallbackHandler : this.primaryHandler
-	}
-
-	createMessage(
-		systemPrompt: string,
-		messages: Anthropic.Messages.MessageParam[],
-		metadata?: ApiHandlerCreateMessageMetadata,
-	): ApiStream {
-		return this.activeHandler.createMessage(systemPrompt, messages, metadata)
-	}
-
-	getModel(): { id: string; info: ModelInfo } {
-		return this.activeHandler.getModel()
-	}
-
-	async prepareModel(signal?: AbortSignal): Promise<void> {
-		await this.activeHandler.prepareModel?.(signal)
-	}
-
-	countTokens(content: Array<Anthropic.Messages.ContentBlockParam>): Promise<number> {
-		return this.activeHandler.countTokens(content)
-	}
 }

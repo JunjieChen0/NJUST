@@ -67,6 +67,22 @@ describe("Task.updateApiConfiguration", () => {
 		}
 	})
 
+	it("refreshes the permission mode and unattended flag from live host state", async () => {
+		mockProvider.getState.mockResolvedValue({
+			mode: "code",
+			autoApprovalEnabled: true,
+			alwaysAllowAll: true,
+			unattendedMode: true,
+		})
+
+		task.updateApiConfiguration({ apiProvider: "openrouter", apiKey: "b" } as ProviderSettings)
+
+		await vi.waitFor(() => {
+			expect(task.permissionRuleEngine.getMode()).toBe("bypass")
+			expect(task.permissionRuleEngine.isUnattended()).toBe(true)
+		})
+	})
+
 	it("aborts in-flight work, clears parser-related state, invalidates token cache, and rebuilds API handler", () => {
 		const clearSpy = vi.spyOn(tokenCountCache, "clear")
 		const clearToolsSpy = vi.spyOn(task.toolCallParser, "clearAllStreamingToolCalls")

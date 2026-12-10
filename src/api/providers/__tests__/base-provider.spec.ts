@@ -5,6 +5,7 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import type { ModelInfo } from "@njust-ai/types"
 
 import { BaseProvider } from "../base-provider"
+import { estimatePromptTokens } from "../../../core/prompts/tokenBudget"
 import type { ApiStream } from "../../transform/stream"
 
 // Create a concrete implementation for testing
@@ -40,6 +41,40 @@ describe("BaseProvider", () => {
 
 	beforeEach(() => {
 		provider = new TestProvider()
+	})
+
+	describe("countTokensDetailed", () => {
+		it("uses the estimated strategy when assigned by the registry", async () => {
+			provider.setTokenCountingStrategy("estimated")
+
+			const result = await provider.countTokensDetailed([{ type: "text", text: "hello world" }])
+
+			expect(result.strategy).toBe("estimated")
+			expect(result.total).toBe(estimatePromptTokens("hello world"))
+		})
+
+		it("estimates CJK text with the shared prompt-token heuristic", async () => {
+			provider.setTokenCountingStrategy("estimated")
+
+			const result = await provider.countTokensDetailed([{ type: "text", text: "你好世界" }])
+
+			expect(result.strategy).toBe("estimated")
+			expect(result.total).toBe(estimatePromptTokens("你好世界"))
+		})
+
+		it("estimates nested tool_result text and tool_use payloads", async () => {
+			provider.setTokenCountingStrategy("estimated")
+
+			const result = await provider.countTokensDetailed([
+				{ type: "text", text: "hello" },
+				{ type: "tool_result", tool_use_id: "t1", content: "world" },
+				{ type: "tool_use", id: "t2", name: "read_file", input: { path: "a.cj" } },
+			])
+
+			const expected = estimatePromptTokens(`hello\nworld\nread_file\n${JSON.stringify({ path: "a.cj" })}`)
+			expect(result.strategy).toBe("estimated")
+			expect(result.total).toBe(expected)
+		})
 	})
 
 	describe("convertToolSchemaForOpenAI", () => {

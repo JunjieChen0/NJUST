@@ -3,9 +3,11 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import type { ModelInfo } from "@njust-ai/types"
 
 import type { ApiHandler, ApiHandlerCreateMessageMetadata } from "../types"
+import type { TokenCountingStrategy } from "../registry/ProviderRegistry"
 
 import { ApiStream } from "../transform/stream"
 import { countTokensDetailed, type TokenCountResult } from "../../utils/countTokens"
+import { estimatePromptTokens } from "../../core/prompts/tokenBudget"
 import { isMcpTool } from "../../utils/mcp-name"
 import { computeBackoffMs, delayMs, DEFAULT_API_RETRY_OPTIONS, type ApiRetryOptions } from "../retry/ApiRetryStrategy"
 import { analyzeErrorForRetry } from "../retry/ApiErrorClassifier"
@@ -48,10 +50,45 @@ function isJsonSchemaObject(value: unknown): value is JsonSchemaObject {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
+function collectTextForEstimation(content: Anthropic.Messages.ContentBlockParam[]): string {
+	const parts: string[] = []
+	for (const block of content) {
+		switch (block.type) {
+			case "text":
+				parts.push(block.text)
+				break
+			case "tool_result":
+				if (typeof block.content === "string") {
+					parts.push(block.content)
+				} else if (Array.isArray(block.content)) {
+					parts.push(collectTextForEstimation(block.content))
+				}
+				break
+			case "tool_use":
+				parts.push(block.name)
+				parts.push(JSON.stringify(block.input) ?? "")
+				break
+			default:
+				break
+		}
+	}
+	return parts.join("\n")
+}
+
 /**
  * Base class for API providers that implements common functionality.
  */
 export abstract class BaseProvider implements ApiHandler {
+	private tokenCountingStrategy: TokenCountingStrategy = "tiktoken"
+
+	/**
+	 * Set by {@link ProviderRegistry.createHandler} from the provider registration.
+	 * Directly constructed handlers keep the tiktoken default.
+	 */
+	setTokenCountingStrategy(strategy: TokenCountingStrategy): void {
+		this.tokenCountingStrategy = strategy
+	}
+
 	abstract createMessage(
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
@@ -197,6 +234,10 @@ export abstract class BaseProvider implements ApiHandler {
 	async countTokensDetailed(content: Anthropic.Messages.ContentBlockParam[]): Promise<TokenCountResult> {
 		if (content.length === 0) {
 			return { total: 0, strategy: "tiktoken" }
+		}
+
+		if (this.tokenCountingStrategy === "estimated") {
+			return { total: estimatePromptTokens(collectTextForEstimation(content)), strategy: "estimated" }
 		}
 
 		if (this.hasNativeTokenCounting()) {

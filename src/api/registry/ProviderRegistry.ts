@@ -3,6 +3,7 @@ import { isRetiredProvider, type ProviderSettings } from "@njust-ai/types"
 import type { ApiHandler } from "../types"
 import type { ApiHandlerOptions } from "../../shared/api"
 import type { IToolCallParser } from "../interfaces/IToolCallParser"
+import { BaseProvider } from "../providers/base-provider"
 import { wrapApiHandler } from "../retry/ApiRetryWrapper"
 import { logger } from "../../shared/logger"
 import { resolveProviderCatalog } from "../providers/fetchers/modelCache"
@@ -119,7 +120,11 @@ export class ProviderRegistry {
 			logger.warn("ProviderRegistry", `API provider "${id}" is not registered`)
 			throw new Error(`API provider "${id}" is not registered`)
 		}
-		const handler = factory(options)
+		const factoryHandler = factory(options)
+		if (factoryHandler instanceof BaseProvider) {
+			factoryHandler.setTokenCountingStrategy(this.getTokenCountingStrategy(id))
+		}
+		const handler: ApiHandler = factoryHandler
 		const kind = providerFetcherMap[id]
 		if (kind && kind !== "existing" && kind !== "fallback-only") {
 			handler.prepareModel = async (signal) => {

@@ -75,6 +75,11 @@ export interface ExtensionHostOptions {
 	extensionPath: string
 	nonInteractive?: boolean
 	/**
+	 * Whether non-interactive mode may write protected configuration files
+	 * (.rooignore, .njust_ai/*, etc.). Defaults to false.
+	 */
+	allowProtectedWrite?: boolean
+	/**
 	 * When true, uses a temporary storage directory that is cleaned up on exit.
 	 */
 	ephemeral: boolean
@@ -211,6 +216,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			promptManager: this.promptManager,
 			sendMessage: (msg) => this.sendToExtension(msg),
 			nonInteractive: options.nonInteractive,
+			allowProtectedWrite: options.allowProtectedWrite,
 			exitOnError: options.exitOnError,
 			disabled: options.disableOutput, // TUI mode handles asks directly.
 		})
@@ -233,11 +239,14 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		this.initialSettings = this.options.nonInteractive
 			? {
 					autoApprovalEnabled: true,
+					// No human answers approval prompts in print/stream mode: prompts that
+					// require a person must fail closed instead of waiting forever.
+					unattendedMode: true,
 					alwaysAllowReadOnly: true,
 					alwaysAllowReadOnlyOutsideWorkspace: true,
 					alwaysAllowWrite: true,
 					alwaysAllowWriteOutsideWorkspace: true,
-					alwaysAllowWriteProtected: true,
+					alwaysAllowWriteProtected: this.options.allowProtectedWrite === true,
 					alwaysAllowMcp: true,
 					alwaysAllowModeSwitch: true,
 					alwaysAllowSubtasks: true,

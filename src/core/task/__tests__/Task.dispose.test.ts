@@ -95,6 +95,63 @@ describe("Task dispose method", () => {
 		expect(task.isDisposed).toBe(true)
 	})
 
+	it("exposes a permission rule engine synced with auto-approval settings", async () => {
+		expect(task.permissionRuleEngine).toBeDefined()
+		expect(task.permissionRuleEngine.getDefaultUnmatchedAction()).toBe("allow")
+		await vi.waitFor(() => {
+			expect(task.permissionRuleEngine.getMode()).toBe("default")
+		})
+	})
+
+	it("fails closed to 'ask' when host state cannot be read", async () => {
+		const failingProvider = {
+			...mockProvider,
+			getState: vi.fn().mockRejectedValue(new Error("state unavailable")),
+		}
+		const failingTask = new Task({
+			provider: failingProvider as ITaskHost,
+			apiConfiguration: mockApiConfiguration,
+			startTask: false,
+		})
+
+		try {
+			await vi.waitFor(() => {
+				expect(failingTask.permissionRuleEngine.getMode()).toBe("ask")
+			})
+		} finally {
+			failingTask.dispose()
+		}
+	})
+
+	it("applies workspace permission rules on a real Task", async () => {
+		const vscode = await import("vscode")
+		const getConfigurationSpy = vi.spyOn(vscode.workspace, "getConfiguration").mockReturnValue({
+			get: (key: string, defaultValue?: unknown) =>
+				key === "permissionRules"
+					? [{ id: "deny-write", action: "deny", toolPattern: "write_*" }]
+					: defaultValue,
+		} as ReturnType<typeof vscode.workspace.getConfiguration>)
+
+		try {
+			const ruledTask = new Task({
+				provider: mockProvider as ITaskHost,
+				apiConfiguration: mockApiConfiguration,
+				startTask: false,
+			})
+
+			try {
+				const engine = ruledTask.permissionRuleEngine
+				expect(engine.getRules().map((rule) => rule.id)).toContain("deny-write")
+				expect(engine.evaluate("write_to_file", {}, { isReadOnly: false, isDestructive: false })).toBe("deny")
+				expect(engine.evaluate("read_file", {}, { isReadOnly: true, isDestructive: false })).toBe("allow")
+			} finally {
+				ruledTask.dispose()
+			}
+		} finally {
+			getConfigurationSpy.mockRestore()
+		}
+	})
+
 	it("clears queued message timer through public dispose", () => {
 		vi.useFakeTimers()
 		const callback = vi.fn()

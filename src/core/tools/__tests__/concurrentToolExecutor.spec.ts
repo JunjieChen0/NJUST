@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { ConcurrentToolExecutor } from "../ConcurrentToolExecutor"
 import { ToolDependencyGraph } from "../ToolDependencyGraph"
+import { AdaptiveConcurrencyController } from "../AdaptiveConcurrencyController"
 
 describe("ConcurrentToolExecutor", () => {
 	it("runs all tasks", async () => {
@@ -145,5 +146,25 @@ describe("ConcurrentToolExecutor", () => {
 		).rejects.toThrow("Skipped: dependency failed")
 
 		expect(seen).toEqual([0])
+	})
+	it("reports items whose slot acquisition was rejected when the queue is cleared", async () => {
+		const controller = new AdaptiveConcurrencyController({ bash: 1 })
+		const ex = new ConcurrentToolExecutor({ maxConcurrency: 2, concurrencyController: controller })
+
+		// Occupy the only bash slot so the item below has to queue.
+		await controller.acquire("bash")
+
+		const runPromise = ex.run([1], async () => {}, {
+			abortStrategy: "continueOnError",
+			itemCategories: new Map([[0, "bash"]]),
+		})
+
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(controller.getStatus().bash.waiting).toBe(1)
+
+		// What ToolExecutionContext.dispose() does while a batch is in flight.
+		controller.reset()
+
+		await expect(runPromise).rejects.toThrow("Concurrency queue was cleared")
 	})
 })

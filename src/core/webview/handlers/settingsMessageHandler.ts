@@ -32,6 +32,7 @@ import { importSettingsWithFeedback, exportSettings } from "../../config/importE
 import { debugLog } from "../../../utils/debugLog"
 
 import { MessageRouter, type MessageHandlerContext } from "./MessageRouter"
+import { handleRenameApiConfiguration, handleUpsertApiConfiguration } from "./providerProfileMessageHandlers"
 import { logger } from "../../../shared/logger"
 import { getErrorMessage } from "../../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
@@ -394,34 +395,6 @@ async function handleSaveApiConfiguration(context: MessageHandlerContext, messag
 		} catch (error) {
 			provider.log(`Error save api configuration: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`)
 			vscode.window.showErrorMessage(t("common:errors.save_api_config"))
-		}
-	}
-}
-
-async function handleUpsertApiConfiguration(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	const { provider } = context
-	if (message.text && message.apiConfiguration) {
-		await provider.upsertProviderProfile(message.text, message.apiConfiguration)
-	}
-}
-
-async function handleRenameApiConfiguration(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	const { provider } = context
-	if (message.values && message.apiConfiguration) {
-		try {
-			const oldName = typeof message.values.oldName === "string" ? message.values.oldName : undefined
-			const newName = typeof message.values.newName === "string" ? message.values.newName : undefined
-			if (!oldName || !newName) return
-			if (oldName === newName) return
-			const { id } = await provider.providerSettingsManager.getProfile({ name: oldName })
-			await provider.providerSettingsManager.saveConfig(newName, { ...message.apiConfiguration, id })
-			await provider.providerSettingsManager.deleteConfig(oldName)
-			await provider.activateProviderProfile({ name: newName })
-		} catch (error) {
-			provider.log(
-				`Error rename api configuration: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`,
-			)
-			vscode.window.showErrorMessage(t("common:errors.rename_api_config"))
 		}
 	}
 }

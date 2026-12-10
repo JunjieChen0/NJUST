@@ -345,6 +345,26 @@ describe("ContextProxy", () => {
 			expect(proxy.getGlobalState("modelTemperature")).toBeUndefined()
 		})
 
+		it("stores the fallback profile in SecretStorage and never in global state", async () => {
+			const fallbackProvider = {
+				apiProvider: "openai" as const,
+				openAiApiKey: "sk-test-fallback",
+			}
+
+			await proxy.setProviderSettings({ apiProvider: "anthropic", apiKey: "sk-test-primary", fallbackProvider })
+
+			expect(mockSecrets.store).toHaveBeenCalledWith("fallbackProviderSecrets", JSON.stringify(fallbackProvider))
+			// Legacy plaintext copies are purged.
+			expect(mockGlobalState.update).toHaveBeenCalledWith("fallbackProvider", undefined)
+			expect(proxy.getGlobalState("fallbackProvider")).toBeUndefined()
+		})
+
+		it("clears the fallback secret when the new profile has no fallback", async () => {
+			await proxy.setProviderSettings({ apiProvider: "anthropic", apiKey: "sk-test-primary" })
+
+			expect(mockSecrets.delete).toHaveBeenCalledWith("fallbackProviderSecrets")
+		})
+
 		it("should handle empty API configuration", async () => {
 			// Set up initial API configuration values
 			await proxy.updateGlobalState("apiModelId", "old-model")
@@ -495,6 +515,31 @@ describe("ContextProxy", () => {
 			const updateCalls = mockGlobalState.update.mock.calls
 			const apiProviderUpdateCalls = updateCalls.filter((call: unknown[]) => call[0] === "apiProvider")
 			expect(apiProviderUpdateCalls.length).toBe(0)
+		})
+	})
+
+	describe("getProviderSettings fallback merge", () => {
+		it("merges the fallback profile back from SecretStorage", async () => {
+			await proxy.storeSecret(
+				"fallbackProviderSecrets",
+				JSON.stringify({ apiProvider: "openai", openAiApiKey: "sk-test-fallback" }),
+			)
+
+			const settings = proxy.getProviderSettings()
+
+			expect(settings.fallbackProvider).toEqual({
+				apiProvider: "openai",
+				openAiApiKey: "sk-test-fallback",
+			})
+		})
+
+		it("ignores a corrupt fallback blob instead of throwing", async () => {
+			await proxy.storeSecret("fallbackProviderSecrets", "{not-json")
+
+			const settings = proxy.getProviderSettings()
+
+			expect(settings).toBeDefined()
+			expect(settings.fallbackProvider).toBeUndefined()
 		})
 	})
 

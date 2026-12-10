@@ -45,7 +45,7 @@ import {
 import { TelemetryService } from "@njust-ai/telemetry"
 
 // api
-import { ApiHandler, buildApiHandler } from "../../api"
+import { ApiHandler, type ModelFallbackEvent } from "../../api"
 import { ApiStream } from "../../api/transform/stream"
 import { defaultToolCallParser } from "../assistant-message/ToolCallParserImpl"
 
@@ -74,6 +74,12 @@ import { type SystemPromptParts } from "../prompts/system"
 
 // core modules
 import { ToolRepetitionDetector } from "../tools/ToolRepetitionDetector"
+import {
+	createTaskPermissionEngine,
+	refreshTaskPermissionEngine,
+	type PermissionRuleEngine,
+} from "../tools/permissions/permissionEngineConfig"
+import { buildTaskApiHandler } from "./taskApiHandler"
 
 import { FileContextTracker } from "../context-tracking/FileContextTracker"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
@@ -285,7 +291,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	toolRepetitionDetector: ToolRepetitionDetector
 	rooIgnoreController?: RooIgnoreController
 	rooProtectedController?: RooProtectedController
-	// compactFailureCount lives at line 319 (ErrorRecoveryHandler uses it)
 	toolCallParser = new NativeToolCallParser()
 	fileContextTracker: FileContextTracker
 	terminalProcess?: RooTerminalProcess
@@ -342,26 +347,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	userMessageContent: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam | Anthropic.ToolResultBlockParam)[] = []
 	userMessageContentReady = false
 
-	/**
-	 * Flag indicating whether the assistant message for the current streaming session
-	 * has been saved to API conversation history.
-	 *
-	 * This is critical for parallel tool calling: tools should NOT execute until
-	 * the assistant message is saved. Otherwise, if a tool like `new_task` triggers
-	 * `flushPendingToolResultsToHistory()`, the user message with tool_results would
-	 * appear BEFORE the assistant message with tool_uses, causing API errors.
-	 *
-	 * Reset to `false` at the start of each API request.
-	 * Set to `true` after the assistant message is saved in `recursivelyMakeClineRequests`.
-	 */
+	/** Tools must not run before this is saved, or tool_results precede tool_use in API history. */
 	assistantMessageSavedToHistory = false
 
 	/**
-	 * Push a tool_result block to userMessageContent, preventing duplicates.
-	 * Duplicate tool_use_ids cause API errors.
-	 *
-	 * @param toolResult - The tool_result block to add
-	 * @returns true if added, false if duplicate was skipped
+	 * Push a tool_result block to userMessageContent, preventing duplicate
+	 * tool_use_ids (which cause API errors).
 	 */
 	public pushToolResultToUserContent(toolResult: Anthropic.ToolResultBlockParam): boolean {
 		const existingResult = this.userMessageContent.find(
@@ -390,6 +381,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	readonly toolExecution = new ToolExecutionContext(
 		Math.min(50, Math.max(1, Number(process.env.NJUST_AI_MAX_TOOL_CONCURRENCY ?? 10) || 10)),
 	)
+	readonly permissionRuleEngine: PermissionRuleEngine
 	private requestCacheReadWindow: number[] = []
 	private requestInputTokensWindow: number[] = []
 	private readonly tokenGrowthTracker = new TokenGrowthTracker({ maxWindowSize: 6, emaAlpha: 0.4 })
@@ -433,30 +425,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	private _lifecycleHandler?: TaskLifecycleHandler
 
 	// ── Host delegation (lazy init) ──────────────────────────────────────────
-	//
-	// TaskMessageManager gets plain `this`, so the compiler checks Task against
-	// TaskMessageContext. The other hosts still use a `this` double-cast because
-	// Task's actual shape differs from what their interfaces declare:
-	//
-	//   TaskExecutorHost    — requires public `stateMachine` (Task: private readonly).
-	//                           `getTaskMode()` is sync in interface but Task's impl
-	//                           is `async → Promise<string>`.
-	//   TaskLifecycleHost    — requires public `modeHandler` (Task: private readonly)
-	//                           and public `persistentRetryHandler` (Task: private).
-	//   TaskAskSayHost       — see that interface for the remaining differences.
-	//   TaskSubtaskHost     — requires public `getSavedApiConversationHistory()`
-	//                           (Task: private async).
-	//
-	// Refactoring path (tracked in architecture backlog):
-	//   1. Make the private members listed above public (or narrow the interfaces).
-	//   2. Add `implements TaskAskSayHost, TaskExecutorHost, TaskLifecycleHost,
-	//      TaskSubtaskHost` to the class declaration.
-	//   3. Remove the remaining double casts (replace with plain `this`).
-	//
-	// The `unknown` in the cast chain eliminates the `any`-poisoning that the
-	// original `any` cast chain caused. The cast hides real mismatches: a member
-	// the interface names but Task lacks reads as `undefined` at runtime (this
-	// once made task history save the default mode instead of the task's own).
+	// TaskMessageManager takes plain `this`; the other façades double-cast to
+	// hide the private-vs-public and sync-vs-async mismatches listed in their
+	// host interfaces, where unexposed members read as `undefined`.
 
 	/** @internal Persistence/CRUD operations on messages — delegates to TaskMessageManager. */
 	private get msgMgr(): TaskMessageManager {
@@ -622,15 +593,21 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		})
 
 		this.apiConfiguration = apiConfiguration
-		this.api = buildApiHandler(this.apiConfiguration, undefined, {
-			toolCallParser: defaultToolCallParser,
-			storeSecret: (key, value) =>
-				Promise.resolve(host.contextProxy.storeSecret(key as keyof SecretState, value)),
+		this.api = buildTaskApiHandler({
+			configuration: this.apiConfiguration,
+			dependencies: {
+				toolCallParser: defaultToolCallParser,
+				storeSecret: (key, value) =>
+					Promise.resolve(host.contextProxy.storeSecret(key as keyof SecretState, value)),
+			},
+			onFallbackEvent: (event) => this.reportModelFallbackEvent(event),
 		})
 		this.autoApprovalHandler = new AutoApprovalHandler()
 
 		this.consecutiveMistakeLimit = consecutiveMistakeLimit ?? DEFAULT_CONSECUTIVE_MISTAKE_LIMIT
 		this.hostRef = new WeakRef(host)
+		this.permissionRuleEngine = createTaskPermissionEngine(this.hostRef)
+
 		this.globalStoragePath = host.context.globalStorageUri.fsPath
 		this.cangjieVerification = createCangjieTaskVerification(this)
 		this.cangjieVerification.onDidProgress?.((cangjieProgress) => {
@@ -898,13 +875,28 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		this.debouncedEmitTokenUsage.cancel()
 		this.resetStreamingState()
 		this.apiConfiguration = newApiConfiguration
+		void refreshTaskPermissionEngine(this.permissionRuleEngine, this.hostRef)
 		const host = this.hostRef.deref()
-		this.api = buildApiHandler(this.apiConfiguration, undefined, {
-			toolCallParser: defaultToolCallParser,
-			storeSecret: host
-				? (key, value) => Promise.resolve(host.contextProxy.storeSecret(key as keyof SecretState, value))
-				: undefined,
+		this.api = buildTaskApiHandler({
+			configuration: this.apiConfiguration,
+			dependencies: {
+				toolCallParser: defaultToolCallParser,
+				storeSecret: host
+					? (key, value) => Promise.resolve(host.contextProxy.storeSecret(key as keyof SecretState, value))
+					: undefined,
+			},
+			onFallbackEvent: (event) => this.reportModelFallbackEvent(event),
 		})
+	}
+
+	/**
+	 * Surfaces model switches and fallback exhaustion in the chat. A failed
+	 * report must not mask the original model error, so it is only logged.
+	 */
+	private reportModelFallbackEvent(event: ModelFallbackEvent): void {
+		void this.say("text", event.reason).catch((error) =>
+			logger.debug("Task", "Failed to report model fallback event", error),
+		)
 	}
 
 	private resetStreamingState(): void {
@@ -936,6 +928,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		mode?: string,
 		providerProfile?: string,
 	): Promise<void> {
+		// Auto-approval settings can change between turns; refresh before the
+		// turn so the engine's mode and unattended flag are current.
+		await refreshTaskPermissionEngine(this.permissionRuleEngine, this.hostRef)
 		return this.askSayHandler.submitUserMessage(text, images, mode, providerProfile)
 	}
 
@@ -1370,7 +1365,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				this.memrlLtmRules = ltmRules
 				this.requestBuilder["systemPromptPartsCache"] = undefined
 			} catch (error) {
-				logger.debug("Task", "memrl beforeRun failed", error)
+				logger.warn("Task", "memrl beforeRun failed", error)
 			}
 		}
 	}
@@ -1594,7 +1589,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 
 		this.toolUsage[toolName].failures++
-		this.toolExecution.recordToolErrorMetric(toolName)
 
 		if (error) {
 			this.emit(NJUST_AIEventName.TaskToolFailed, this.taskId, toolName, error)

@@ -440,18 +440,17 @@ export class CangjieCompileGuard implements vscode.Disposable {
 		buildOutput: string,
 		_success: boolean,
 	): void {
+		if (!this.compileDiagnostics) return
+
 		// Clear only diagnostics under this project root (multi-project safe).
-		if (this.compileDiagnostics) {
-			for (const [uri] of this.compileDiagnostics) {
-				if (uri.fsPath.startsWith(cwd)) {
-					this.compileDiagnostics.delete(uri)
-				}
+		// `startsWith` would confuse sibling roots like /proj and /project2.
+		for (const [uri] of this.compileDiagnostics) {
+			if (this.isPathWithinCwd(uri.fsPath, cwd)) {
+				this.compileDiagnostics.delete(uri)
 			}
 		}
 
-		if (!this.compileDiagnostics) return
 		if (locations.length === 0) {
-			this.compileDiagnostics.clear()
 			return
 		}
 		const byFile = new Map<string, vscode.Diagnostic[]>()
@@ -478,10 +477,18 @@ export class CangjieCompileGuard implements vscode.Disposable {
 			if (!byFile.has(abs)) byFile.set(abs, [])
 			byFile.get(abs)!.push(diag)
 		}
-		this.compileDiagnostics.clear()
 		for (const [filePath, diags] of byFile) {
 			this.compileDiagnostics.set(vscode.Uri.file(filePath), diags)
 		}
+	}
+
+	/** True when `filePath` is `cwd` itself or lies inside it. */
+	private isPathWithinCwd(filePath: string, cwd: string): boolean {
+		const relativePath = path.relative(cwd, filePath)
+		return (
+			relativePath === "" ||
+			(!path.isAbsolute(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`))
+		)
 	}
 
 	private async execBuild(cjpmPath: string, args: string[], cwd: string): Promise<CompileResult> {

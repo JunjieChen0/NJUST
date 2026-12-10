@@ -67,6 +67,8 @@ export const extensionSettingSchemas = {
 	"memrl.embeddingBaseUrl": z.string().default(""),
 	"memrl.embeddingModel": z.string().default(""),
 	newTaskRequireTodos: z.boolean().default(false),
+	permissionClassifierEnabled: z.boolean().default(false),
+	permissionRules: z.array(z.unknown()).default([]),
 	preventCompletionWithOpenTodos: z.boolean().default(false),
 	"sandbox.backend": z.enum(["guarded-host", "docker"]).default("guarded-host"),
 	"sandbox.cpuLimit": z.number().min(0.1).max(8).default(1),

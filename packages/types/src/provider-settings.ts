@@ -440,7 +440,16 @@ export const providerSettingsSchemaDiscriminated = z.union([
 	defaultSchema,
 ])
 
-export const providerSettingsSchema = z.object({
+export const providerFallbackConfigSchema = z.object({
+	/** Consecutive pre-stream failures before switching to the fallback profile (default 3). */
+	maxFailuresBeforeFallback: z.number().int().min(1).max(10).optional(),
+	/** Whether to surface a chat message when the model switches or the chain is exhausted. */
+	notifyUser: z.boolean().optional(),
+})
+
+export type ProviderFallbackConfig = z.infer<typeof providerFallbackConfigSchema>
+
+const providerSettingsBaseSchema = z.object({
 	apiProvider: providerNamesWithRetiredSchema.optional(),
 	...anthropicSchema.shape,
 	...openRouterSchema.shape,
@@ -478,6 +487,20 @@ export const providerSettingsSchema = z.object({
 	...codebaseIndexProviderSchema.shape,
 	/** When true, requests parallel native tool calls from OpenAI-compatible APIs (default off). */
 	parallelToolCalls: z.boolean().optional(),
+})
+
+// The lazy callback cannot actually run before providerSettingsSchema is
+// initialised (z.lazy defers it to parse time), so the self-reference is safe.
+// Typed against the base shape: consumers see one fallback hop, while parsing
+// still accepts arbitrary depth; buildApiHandler strips nesting when wiring.
+const providerFallbackProviderSchema: z.ZodType<z.infer<typeof providerSettingsBaseSchema>> = z.lazy(
+	() => providerSettingsSchema,
+)
+
+export const providerSettingsSchema = providerSettingsBaseSchema.extend({
+	/** Optional fallback profile used after consecutive pre-stream failures. */
+	fallbackProvider: providerFallbackProviderSchema.optional(),
+	fallbackConfig: providerFallbackConfigSchema.optional(),
 })
 
 export type ProviderSettings = z.infer<typeof providerSettingsSchema>
@@ -525,7 +548,11 @@ export function modelCatalogConnectionSettings(settings: ProviderSettings): Prov
 export const providerSettingsWithIdSchema = providerSettingsSchema.extend({ id: z.string().optional() })
 
 export const discriminatedProviderSettingsWithIdSchema = providerSettingsSchemaDiscriminated.and(
-	z.object({ id: z.string().optional() }),
+	z.object({
+		id: z.string().optional(),
+		fallbackProvider: providerFallbackProviderSchema.optional(),
+		fallbackConfig: providerFallbackConfigSchema.optional(),
+	}),
 )
 
 export type ProviderSettingsWithId = z.infer<typeof providerSettingsWithIdSchema>

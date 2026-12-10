@@ -29,7 +29,7 @@ import { BaseTerminal } from "../../integrations/terminal/BaseTerminal"
 import type { CommandRunner, CommandExecutionRequest, CommandExecutionHandle, ExecutionBackend } from "./CommandRunner"
 import { CommandFailedError, CommandTimeoutError, CommandCancelledError } from "./SandboxErrors"
 import { BoundedOutput } from "./BoundedOutput"
-import { containsShellIoRedirection } from "./commandSecurity"
+import { assertCommandSecurity } from "./commandSecurity"
 import { prepareTrustedReadOnlyGitCommand } from "./trustedGitCommand"
 
 /** Tracks an active execution for cancellation support. */
@@ -42,17 +42,6 @@ interface ActiveExecution {
 	settled: Promise<void>
 }
 
-/**
- * Command substitution operators — always blocked regardless of source.
- * These allow arbitrary nested command execution that bypasses approval.
- */
-const COMMAND_SUBSTITUTION = /\$\(|`|\$\{/
-
-/**
- * Shell chaining operators — blocked only for untrusted remote sources (mcp, cloud-agent).
- * Local/user-approved commands may use &&, ||, |, ; for normal workflow.
- */
-const SHELL_CHAINING = /[;&|]/
 const execFileAsync = promisify(execFile)
 
 async function terminateProcessTree(pid: number): Promise<void> {
@@ -112,43 +101,10 @@ export class GuardedHostRunner implements CommandRunner {
 			timeoutMs,
 		})
 
-		// Phase 1: Command substitution is always dangerous — allows arbitrary
-		// nested command execution that bypasses the approval gate.
-		if (COMMAND_SUBSTITUTION.test(command)) {
-			logger.error("GuardedHostRunner", "Command blocked: command substitution", {
-				executionId,
-				command: command.slice(0, 200),
-			})
-			throw new CommandFailedError(
-				1,
-				"Command blocked for security: contains command substitution operators ($(), ``, ${}).",
-			)
-		}
-
-		// Phase 2: Shell chaining blocked for remote/untrusted sources only.
-		// Local commands have been explicitly approved by the user.
-		const isRemoteSource = request.source === "mcp" || request.source === "cloud-agent"
-		if (isRemoteSource && SHELL_CHAINING.test(command)) {
-			logger.error("GuardedHostRunner", "Remote command blocked: shell chaining", {
-				executionId,
-				command: command.slice(0, 200),
-			})
-			throw new CommandFailedError(
-				1,
-				"Command blocked for security: remote commands cannot use shell chaining operators (;, &, |).",
-			)
-		}
-
-		if ((request.source === "mcp" || request.source === "cloud-agent") && containsShellIoRedirection(command)) {
-			logger.error("GuardedHostRunner", "Remote command blocked: shell I/O redirection", {
-				executionId,
-				command: command.slice(0, 200),
-			})
-			throw new CommandFailedError(
-				1,
-				"Command blocked for security: shell I/O redirection is not allowed for remote commands.",
-			)
-		}
+		// Phase 1-3: Shared execution-security policy (identical to the
+		// interactive ExecuteCommandTool path). Substitution is always blocked;
+		// chaining and I/O redirection are blocked for remote-selected commands.
+		assertCommandSecurity(command, request.source, executionId)
 
 		const abortController = new AbortController()
 		let resolveSettled!: () => void

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import * as vscode from "vscode"
 import * as fs from "fs"
+import * as path from "path"
 
 // Use vi.hoisted so the mock is available when vi.mock factories run
 const { mockExecFile } = vi.hoisted(() => ({ mockExecFile: vi.fn() }))
@@ -206,6 +207,53 @@ describe("CangjieCompileGuard", () => {
 			// Internal maps should be cleared
 			expect((guard as any).compileDebounceByCwd.size).toBe(0)
 			expect((guard as any).lintReportUriByCwd.size).toBe(0)
+		})
+	})
+
+	describe("publishCompileDiagnostics (multi-project)", () => {
+		function makeCollection() {
+			const map = new Map<any, any[]>()
+			return {
+				map,
+				set: vi.fn((uri: any, diags: any[]) => map.set(uri, diags)),
+				delete: vi.fn((uri: any) => map.delete(uri)),
+				clear: vi.fn(() => map.clear()),
+				dispose: vi.fn(),
+				[Symbol.iterator]: () => map[Symbol.iterator](),
+			}
+		}
+
+		it("keeps sibling project diagnostics when publishing an empty result", () => {
+			const collection = makeCollection()
+			const diagnosticGuard = new CangjieCompileGuard(mockOutput, undefined, collection as any)
+			collection.map.set(vscode.Uri.file("/ws/proj/src/a.cj"), [{}])
+			collection.map.set(vscode.Uri.file("/ws/projectB/src/b.cj"), [{}])
+			;(diagnosticGuard as any).publishCompileDiagnostics("/ws/proj", [], "", true)
+
+			const deleted = collection.delete.mock.calls.map(([uri]: [any]) => uri.fsPath)
+			expect(deleted).toEqual(["/ws/proj/src/a.cj"])
+			expect(collection.clear).not.toHaveBeenCalled()
+			expect([...collection.map.keys()].map((uri) => uri.fsPath)).toEqual(["/ws/projectB/src/b.cj"])
+		})
+
+		it("replaces only the current project's diagnostics", () => {
+			const collection = makeCollection()
+			const diagnosticGuard = new CangjieCompileGuard(mockOutput, undefined, collection as any)
+			collection.map.set(vscode.Uri.file("/ws/proj/src/a.cj"), [{}])
+			collection.map.set(vscode.Uri.file("/ws/projectB/src/b.cj"), [{}])
+			;(diagnosticGuard as any).publishCompileDiagnostics(
+				"/ws/proj",
+				[{ file: "src/a.cj", line: 2, col: 3 }],
+				"error: boom",
+				false,
+			)
+
+			expect(collection.clear).not.toHaveBeenCalled()
+			const expectedA = path.resolve("/ws/proj", "src/a.cj")
+			const paths = [...collection.map.keys()].map((uri) => uri.fsPath)
+			expect(paths).toHaveLength(2)
+			expect(paths).toContain("/ws/projectB/src/b.cj")
+			expect(paths).toContain(expectedA)
 		})
 	})
 
@@ -553,19 +601,22 @@ describe("CangjieCompileGuard", () => {
 			}).not.toThrow()
 		})
 
-		it("clears diagnostics when locations array is empty", () => {
+		it("keeps diagnostics outside the project when locations array is empty", () => {
+			const otherUri = { fsPath: "/other/x.cj" }
 			const mockDiagCollection = {
 				set: vi.fn(),
 				delete: vi.fn(),
 				clear: vi.fn(),
 				dispose: vi.fn(),
 				[Symbol.iterator]: function* () {
-					yield* []
+					yield [otherUri]
 				},
 			}
 			const guard2 = new CangjieCompileGuard(mockOutput, undefined, mockDiagCollection as any)
 			;(guard2 as any).publishCompileDiagnostics("/ws", [], "output", true)
-			expect(mockDiagCollection.clear).toHaveBeenCalled()
+			// Never wipes the whole collection: sibling projects keep their markers.
+			expect(mockDiagCollection.clear).not.toHaveBeenCalled()
+			expect(mockDiagCollection.delete).not.toHaveBeenCalled()
 		})
 
 		it("creates diagnostics for each error location", () => {

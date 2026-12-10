@@ -110,4 +110,44 @@ describe("StreamingToolExecutor", () => {
 		})
 		expect(seenReject).toEqual([])
 	})
+
+	it("keeps sibling abort scoped to the failing batch", async () => {
+		const ex = new StreamingToolExecutor(1)
+		const task = { abort: false, didRejectTool: false } as any
+
+		let releaseB!: () => void
+		const bGate = new Promise<void>((resolve) => {
+			releaseB = resolve
+		})
+		const bSeen: string[] = []
+		const bSignals: AbortSignal[] = []
+		const batchB = [
+			{ name: "read_file", partial: false, id: "b1" },
+			{ name: "list_files", partial: false, id: "b2" },
+		] as any[]
+		const bRun = ex.runEagerBatch(task, batchB, async (toolUse, signal) => {
+			bSeen.push(toolUse.id!)
+			bSignals.push(signal)
+			if (toolUse.id === "b1") await bGate
+		})
+		await new Promise((resolve) => setTimeout(resolve, 0))
+
+		await ex.runEagerBatch(
+			task,
+			[
+				{ name: "execute_command", partial: false, id: "a1" },
+				{ name: "read_file", partial: false, id: "a2" },
+			] as any[],
+			async () => {
+				throw new Error("bash failed")
+			},
+		)
+
+		releaseB()
+		await bRun
+
+		expect(bSeen).toEqual(["b1", "b2"])
+		expect(bSignals).toHaveLength(2)
+		expect(bSignals.every((signal) => !signal.aborted)).toBe(true)
+	})
 })

@@ -30,6 +30,7 @@ export type FlagOptions = {
 	extension?: string
 	debug: boolean
 	requireApproval: boolean
+	allowProtectedWrite?: boolean
 	exitOnError: boolean
 	apiKey?: string
 	provider?: SupportedProvider

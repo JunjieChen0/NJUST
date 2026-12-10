@@ -16,7 +16,7 @@ export type ConcurrencyTuningEvent = {
 	reason: "increase" | "decrease"
 }
 
-type Waiter = { resolve: () => void }
+type Waiter = { resolve: () => void; reject: (error: Error) => void }
 
 type WaitQueue = {
 	items: Waiter[]
@@ -54,13 +54,20 @@ export class AdaptiveConcurrencyController {
 			this.active[category]++
 			return
 		}
-		await new Promise<void>((resolve) => this.enqueue(category, { resolve }))
-		this.active[category]++
+		await new Promise<void>((resolve, reject) => this.enqueue(category, { resolve, reject }))
+		// drain() already reserved this slot before resolving the waiter — do NOT
+		// increment again, or one release would overshoot the limit.
 	}
 
 	release(category: ToolCategory): void {
 		this.active[category] = Math.max(0, this.active[category] - 1)
 		this.drain(category)
+		if (!this.autoTuningEnabled || !this.autoTuningStats) return
+		this.operationsSinceTune++
+		if (this.operationsSinceTune >= this.autoTuneInterval) {
+			this.operationsSinceTune = 0
+			this.tune(this.autoTuningStats)
+		}
 	}
 
 	getAvailableSlots(category: ToolCategory): number {
@@ -160,11 +167,15 @@ export class AdaptiveConcurrencyController {
 	}
 
 	private clearQueue(category: ToolCategory): void {
-		// Clear without resolving — prevents active[category] overcount
-		// from concurrent resolves after reset().
+		// Reject every dropped waiter so its acquire() settles instead of hanging
+		// forever. No slots are reserved here, so active stays untouched.
 		const queue = this.queues[category]
+		const dropped = queue.items.slice(queue.head)
 		queue.items = []
 		queue.head = 0
+		for (const waiter of dropped) {
+			waiter.reject(new Error("Concurrency queue was cleared"))
+		}
 	}
 
 	private getQueueLength(category: ToolCategory): number {
@@ -177,6 +188,9 @@ export class AdaptiveConcurrencyController {
 		while (queue.head < queue.items.length && this.active[category] < this.limits[category]) {
 			const waiter = queue.items[queue.head++]
 			if (!waiter) continue
+			// Reserve the slot BEFORE resolving: the waiter's continuation runs in a
+			// later microtask and must not increment active itself.
+			this.active[category]++
 			waiter.resolve()
 		}
 

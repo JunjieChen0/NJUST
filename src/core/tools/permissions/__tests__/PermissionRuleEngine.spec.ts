@@ -84,6 +84,94 @@ describe("PermissionRuleEngine - Extended", () => {
 		})
 	})
 
+	// ── 1b. Configurable unmatched default ──────────────────────────
+
+	describe("defaultUnmatchedAction", () => {
+		it("defaults to ask", () => {
+			expect(engineWithoutClassifiers().getDefaultUnmatchedAction()).toBe("ask")
+		})
+
+		it("allows unmatched write tools when set to allow", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setDefaultUnmatchedAction("allow")
+			expect(engine.evaluate("write_to_file", {}, writeTool)).toBe("allow")
+		})
+
+		it("denies unmatched write tools when set to deny", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setDefaultUnmatchedAction("deny")
+			expect(engine.evaluate("unknown_tool", {}, writeTool)).toBe("deny")
+		})
+
+		it("keeps read-only tools allowed regardless of the unmatched action", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setDefaultUnmatchedAction("deny")
+			expect(engine.evaluate("read_file", {}, readOnly)).toBe("allow")
+		})
+
+		it("is honoured by evaluateAsync as well", async () => {
+			const engine = engineWithoutClassifiers()
+			engine.setDefaultUnmatchedAction("allow")
+			await expect(engine.evaluateAsync("write_to_file", {}, writeTool)).resolves.toBe("allow")
+		})
+
+		it("never overrides explicit deny rules", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setDefaultUnmatchedAction("allow")
+			engine.addRule(rule({ id: "deny-write", action: "deny", toolPattern: "write_*" }))
+			expect(engine.evaluate("write_to_file", {}, writeTool)).toBe("deny")
+		})
+	})
+
+	// ── 1c. Explicit rules apply in bypass mode ─────────────────────
+
+	describe("explicit rules in bypass mode", () => {
+		it("enforces deny rules even in bypass", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setDefaultUnmatchedAction("allow")
+			engine.setMode("bypass")
+			engine.addRule(rule({ id: "deny-exec", action: "deny", toolPattern: "execute_command" }))
+
+			expect(engine.evaluate("execute_command", { command: "ls" }, destructive)).toBe("deny")
+			expect(recordSecurityMetric).toHaveBeenCalledWith(
+				"permission_bypass_rule_deny",
+				expect.objectContaining({ tool: "execute_command" }),
+			)
+		})
+
+		it("honours ask rules in bypass", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setMode("bypass")
+			engine.addRule(rule({ id: "ask-write", action: "ask", toolPattern: "write_*" }))
+
+			expect(engine.evaluate("write_to_file", {}, writeTool)).toBe("ask")
+			expect(recordSecurityMetric).toHaveBeenCalledWith(
+				"permission_bypass_rule_ask",
+				expect.objectContaining({ tool: "write_to_file" }),
+			)
+		})
+
+		it("auto-allows tools matched only by allow rules", () => {
+			const engine = engineWithoutClassifiers()
+			engine.setMode("bypass")
+			engine.addRule(rule({ id: "allow-write", action: "allow", toolPattern: "write_*" }))
+
+			expect(engine.evaluate("write_to_file", {}, writeTool)).toBe("allow")
+			expect(recordSecurityMetric).toHaveBeenCalledWith(
+				"permission_bypass_allow",
+				expect.objectContaining({ tool: "write_to_file" }),
+			)
+		})
+
+		it("enforces deny rules in bypass through evaluateAsync", async () => {
+			const engine = engineWithoutClassifiers()
+			engine.setMode("bypass")
+			engine.addRule(rule({ id: "deny-exec", action: "deny", toolPattern: "execute_command" }))
+
+			await expect(engine.evaluateAsync("execute_command", { command: "ls" }, destructive)).resolves.toBe("deny")
+		})
+	})
+
 	// ── 2. Async evaluation path (evaluateAsync) ───────────────────
 
 	describe("async evaluation path (evaluateAsync)", () => {

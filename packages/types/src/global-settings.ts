@@ -196,6 +196,11 @@ export const globalSettingsSchema = z.object({
 	diagnosticsEnabled: z.boolean().optional(),
 
 	rateLimitSeconds: z.number().optional(),
+	/**
+	 * Set programmatically by unattended runners (CLI print/stream mode, evals).
+	 * Approval prompts that need a human must fail closed instead of waiting.
+	 */
+	unattendedMode: z.boolean().optional(),
 	unattendedRetryEnabled: z.boolean().optional(),
 	unattendedMaxRetryAttempts: z.number().int().min(0).optional(),
 	unattendedMaxBackoffSeconds: z.number().int().min(1).optional(),
@@ -322,6 +327,9 @@ export const SECRET_STATE_KEYS = [
 export const GLOBAL_SECRET_KEYS = [
 	"openRouterImageApiKey", // For image generation
 	"webSearchApiKey",
+	// JSON-serialized fallback provider profile. It carries the same API keys as
+	// a normal provider profile, so it must never live in plaintext global state.
+	"fallbackProviderSecrets",
 ] as const
 
 // Type for the actual secret storage keys
@@ -400,6 +408,7 @@ export const EVALS_SETTINGS: NJUST_AISettings = {
 
 	rateLimitSeconds: 0,
 	enableTurnAwarePromptPruning: true,
+	unattendedMode: true,
 	unattendedRetryEnabled: false,
 	unattendedMaxRetryAttempts: 5,
 	unattendedMaxBackoffSeconds: 300,

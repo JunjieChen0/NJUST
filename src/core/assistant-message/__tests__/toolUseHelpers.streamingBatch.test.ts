@@ -3,6 +3,7 @@ import type { Task } from "../../task/Task"
 import type { ToolUse } from "../../../shared/tools"
 import { toolRegistry, ToolRegistryImpl } from "../../tools/ToolRegistry"
 import { readFileTool } from "../../tools/ReadFileTool"
+import { StreamingToolExecutor } from "../../tools/StreamingToolExecutor"
 import { asMock } from "../../../__tests__/helpers/asMock"
 
 vi.mock("@njust-ai/telemetry", () => ({ TelemetryService: { reportError: vi.fn() } }))
@@ -41,6 +42,7 @@ describe("streaming batch dispatch", () => {
 			currentStreamingContentIndex: 0,
 			didCompleteReadingStream: true,
 			userMessageContentReady: false,
+			toolExecution: { streamingExecutor: new StreamingToolExecutor(4) },
 		})
 		return { task, blocks, results, handle }
 	}

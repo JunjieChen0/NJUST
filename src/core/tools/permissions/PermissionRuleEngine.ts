@@ -103,6 +103,26 @@ export class PermissionRuleEngine {
 		autoDowngradeAfterDenials: 5,
 	}
 
+	/**
+	 * Action returned when no explicit rule and no classifier decides.
+	 * Read-only tools are always allowed; this applies to everything else.
+	 * Defaults to "ask" (fail-closed for unrecognised tools).
+	 */
+	private defaultUnmatchedAction: PermissionAction = "ask"
+
+	/**
+	 * When true, every tool that is not explicitly denied requires approval.
+	 * Installed when the workspace permission configuration is malformed so an
+	 * allow rule from another source cannot weaken the fail-closed guarantee.
+	 */
+	private forceAsk = false
+
+	/**
+	 * True when no human can answer approval prompts (CLI print/stream mode,
+	 * evals). Callers must fail closed instead of waiting for a response.
+	 */
+	private unattended = false
+
 	// ── Denial tracking ──────────────────────────────────────────────
 	private denialTracker: Map<string, DenialRecord> = new Map()
 	/** Reset window: denial counts reset after 10 minutes of no denials. */
@@ -126,6 +146,41 @@ export class PermissionRuleEngine {
 
 	getMode(): PermissionMode {
 		return this.mode
+	}
+
+	setForceAskAll(enabled: boolean): void {
+		this.forceAsk = enabled
+	}
+
+	isForceAskAll(): boolean {
+		return this.forceAsk
+	}
+
+	setUnattended(unattended: boolean): void {
+		this.unattended = unattended
+	}
+
+	isUnattended(): boolean {
+		return this.unattended
+	}
+
+	/** Fail-closed decision used while the configuration is invalid: deny stays deny, everything else asks. */
+	private evaluateForcedAsk(toolName: string, params: Record<string, unknown>): PermissionAction {
+		return this.evaluateRuleActions(toolName, params) === "deny" ? "deny" : "ask"
+	}
+
+	// ── Default unmatched action ────────────────────────────────────
+
+	/**
+	 * Set the fallback action for tool invocations that no rule/classifier matches.
+	 * Task wiring sets "allow" to preserve Roo's historical auto-approval behavior.
+	 */
+	setDefaultUnmatchedAction(action: PermissionAction): void {
+		this.defaultUnmatchedAction = action
+	}
+
+	getDefaultUnmatchedAction(): PermissionAction {
+		return this.defaultUnmatchedAction
 	}
 
 	// ── Classifier management ────────────────────────────────────────
@@ -248,13 +303,27 @@ export class PermissionRuleEngine {
 	 *  5. Default behavior based on tool metadata
 	 */
 	evaluate(toolName: string, params: Record<string, unknown>, toolMeta: ToolMetadata): PermissionAction {
+		if (this.forceAsk) {
+			return this.evaluateForcedAsk(toolName, params)
+		}
+
 		// Mode short-circuits
 		switch (this.mode) {
 			case "bypass": {
 				const audit = summarizeParamsForAudit(toolName, params)
-				// In bypass mode we skip user-confirmation pop-ups, but we still run
-				// the classifier chain so that dangerous commands / network ops /
-				// secrets are blocked automatically.
+				// Bypass skips routine confirmations, but it must not override
+				// explicit policy: deny rules still deny, ask rules still ask.
+				const ruleAction = this.evaluateRuleActions(toolName, params)
+				if (ruleAction === "deny") {
+					logger.warn(
+						"PermissionRuleEngine",
+						`Permission mode is "bypass" but explicit rule denies tool=${toolName}. params=${audit}`,
+					)
+					recordSecurityMetric("permission_bypass_rule_deny", { tool: toolName, paramSummary: audit })
+					return "deny"
+				}
+				// Still run the classifier chain so that dangerous commands /
+				// network ops / secrets are blocked automatically.
 				const classifierAction = this.runClassifierChainSync(toolName, params, toolMeta)
 				if (classifierAction === "deny" || classifierAction === "ask") {
 					logger.warn(
@@ -263,6 +332,14 @@ export class PermissionRuleEngine {
 					)
 					recordSecurityMetric("permission_bypass_deny", { tool: toolName, paramSummary: audit })
 					return "deny"
+				}
+				if (ruleAction === "ask") {
+					logger.warn(
+						"PermissionRuleEngine",
+						`Permission mode is "bypass" but explicit rule requires confirmation for tool=${toolName}. params=${audit}`,
+					)
+					recordSecurityMetric("permission_bypass_rule_ask", { tool: toolName, paramSummary: audit })
+					return "ask"
 				}
 				logger.warn(
 					"PermissionRuleEngine",
@@ -281,36 +358,9 @@ export class PermissionRuleEngine {
 		}
 
 		// ── Phase 1: Rule evaluation ─────────────────────────────────
-		let sawAllow = false
-		let sawAsk = false
-
-		for (const rule of this.rules) {
-			if (!matchToolPattern(rule.toolPattern, toolName)) {
-				continue
-			}
-			if (rule.condition && !rule.condition(toolName, params)) {
-				continue
-			}
-			if (rule.action === "deny") {
-				logger.info("PermissionRuleEngine", `deny tool=${toolName} rule=${rule.id}`)
-				recordSecurityMetric("permission_deny", { tool: toolName, rule: rule.id })
-				this.recordDenial(toolName)
-				return "deny"
-			}
-			if (rule.action === "allow") {
-				sawAllow = true
-				continue
-			}
-			if (rule.action === "ask") {
-				sawAsk = true
-			}
-		}
-
-		if (sawAllow) {
-			return "allow"
-		}
-		if (sawAsk) {
-			return "ask"
+		const ruleAction = this.evaluateRuleActions(toolName, params)
+		if (ruleAction !== null) {
+			return ruleAction
 		}
 
 		// ── Phase 2: Classifier chain ────────────────────────────────
@@ -344,10 +394,7 @@ export class PermissionRuleEngine {
 		if (toolMeta.isReadOnly) {
 			return "allow"
 		}
-		if (toolMeta.isDestructive) {
-			return "ask"
-		}
-		return "ask"
+		return this.defaultUnmatchedAction
 	}
 
 	/**
@@ -360,6 +407,10 @@ export class PermissionRuleEngine {
 		toolMeta: ToolMetadata,
 		context?: Partial<ClassifierContext>,
 	): Promise<PermissionAction> {
+		if (this.forceAsk) {
+			return this.evaluateForcedAsk(toolName, params)
+		}
+
 		// Mode and rule evaluation (same as sync)
 		const syncResult = this.evaluateRulesOnly(toolName, params, toolMeta)
 		if (syncResult !== null) {
@@ -393,11 +444,21 @@ export class PermissionRuleEngine {
 		switch (this.mode) {
 			case "bypass": {
 				const audit = summarizeParamsForAudit(toolName, params)
+				// Explicit policy is enforced even in bypass mode.
+				const ruleAction = this.evaluateRuleActions(toolName, params)
+				if (ruleAction === "deny") {
+					recordSecurityMetric("permission_bypass_rule_deny", { tool: toolName, paramSummary: audit })
+					return "deny"
+				}
 				// Run classifier chain even in bypass mode (dangerous command / network / secrets checks).
 				const classifierAction = this.runClassifierChainSync(toolName, params, toolMeta)
 				if (classifierAction === "deny" || classifierAction === "ask") {
 					recordSecurityMetric("permission_bypass_deny", { tool: toolName, paramSummary: audit })
 					return "deny"
+				}
+				if (ruleAction === "ask") {
+					recordSecurityMetric("permission_bypass_rule_ask", { tool: toolName, paramSummary: audit })
+					return "ask"
 				}
 				recordSecurityMetric("permission_bypass_allow", { tool: toolName, paramSummary: audit })
 				return "allow"
@@ -410,6 +471,16 @@ export class PermissionRuleEngine {
 				break
 		}
 
+		return this.evaluateRuleActions(toolName, params)
+	}
+
+	/**
+	 * Evaluate the sorted rule list. A matching deny short-circuits (and is
+	 * recorded as a denial); a matching allow wins over ask when both match,
+	 * preserving the engine's historical precedence. Returns null if no rule
+	 * matched.
+	 */
+	private evaluateRuleActions(toolName: string, params: Record<string, unknown>): PermissionAction | null {
 		let sawAllow = false
 		let sawAsk = false
 
@@ -417,6 +488,7 @@ export class PermissionRuleEngine {
 			if (!matchToolPattern(rule.toolPattern, toolName)) continue
 			if (rule.condition && !rule.condition(toolName, params)) continue
 			if (rule.action === "deny") {
+				logger.info("PermissionRuleEngine", `deny tool=${toolName} rule=${rule.id}`)
 				recordSecurityMetric("permission_deny", { tool: toolName, rule: rule.id })
 				this.recordDenial(toolName)
 				return "deny"
@@ -444,8 +516,7 @@ export class PermissionRuleEngine {
 			return "ask"
 		}
 		if (toolMeta.isReadOnly) return "allow"
-		if (toolMeta.isDestructive) return "ask"
-		return "ask"
+		return this.defaultUnmatchedAction
 	}
 
 	/**

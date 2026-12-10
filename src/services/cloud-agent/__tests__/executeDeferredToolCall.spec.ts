@@ -120,6 +120,38 @@ describe("executeDeferredToolCall security", () => {
 			expect(result.is_error).toBe(false)
 		})
 
+		it.each(["cat .env", "type .env", "cat ./.npmrc", "cat /etc/passwd", "cat src/../.env"])(
+			"rejects sensitive-file access via execute_command: %s",
+			async (command) => {
+				asMock(execCommand).mockClear()
+				const call: DeferredToolCall = {
+					call_id: "test-sensitive",
+					tool: "execute_command",
+					arguments: { command },
+				}
+
+				const result = await executeDeferredToolCall(cwd, call, authCtx, { taskId: "test-task" })
+
+				expect(result.is_error).toBe(true)
+				expect(result.content).toContain("sensitive-file policy")
+				expect(execCommand).not.toHaveBeenCalled()
+			},
+		)
+
+		it("still allows commands that do not reference sensitive paths", async () => {
+			asMock(execCommand).mockClear()
+			const call: DeferredToolCall = {
+				call_id: "test-benign",
+				tool: "execute_command",
+				arguments: { command: "cat src/main.ts" },
+			}
+
+			const result = await executeDeferredToolCall(cwd, call, authCtx, { taskId: "test-task" })
+
+			expect(result.is_error).toBe(false)
+			expect(execCommand).toHaveBeenCalledOnce()
+		})
+
 		it("forwards the task instance resource scope", async () => {
 			const call: DeferredToolCall = {
 				call_id: "test-scope",

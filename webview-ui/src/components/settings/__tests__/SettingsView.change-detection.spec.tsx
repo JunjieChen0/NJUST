@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import React from "react"
 
 // Mock vscode API
-const mockPostMessage = vi.fn()
+const { mockPostMessage } = vi.hoisted(() => ({ mockPostMessage: vi.fn() }))
+vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: mockPostMessage } }))
 const mockVscode = {
 	postMessage: mockPostMessage,
 }
@@ -183,11 +184,21 @@ vi.mock("../common/Tab", () => ({
 
 // Mock all child components to isolate the test
 vi.mock("../ApiConfigManager", () => ({
-	default: () => null,
+	default: ({ onRenameConfig, onUpsertConfig }: any) => (
+		<div>
+			<button onClick={() => onRenameConfig("old-profile", "new-profile")}>rename-profile</button>
+			<button onClick={() => onUpsertConfig("fresh-profile")}>create-profile</button>
+		</div>
+	),
 }))
 
 vi.mock("../ApiOptions", () => ({
-	default: () => null,
+	default: ({ apiConfiguration, setApiConfigurationField }: any) => (
+		<div>
+			<span data-testid="probe-api-key">{apiConfiguration?.apiKey ?? ""}</span>
+			<button onClick={() => setApiConfigurationField("apiKey", "edited-key")}>edit-api-key</button>
+		</div>
+	),
 }))
 
 vi.mock("../AutoApproveSettings", () => ({
@@ -275,7 +286,7 @@ describe("SettingsView - Change Detection Fix", () => {
 		ttsEnabled: false,
 		ttsSpeed: 1.0,
 		soundVolume: 0.5,
-	terminalOutputLineLimit: 500,
+		terminalOutputLineLimit: 500,
 		terminalOutputCharacterLimit: 50000,
 		terminalShellIntegrationTimeout: 3000,
 		terminalShellIntegrationDisabled: false,
@@ -344,24 +355,101 @@ describe("SettingsView - Change Detection Fix", () => {
 		expect(onDone).toHaveBeenCalled()
 	})
 
-	// These tests are passing for the basic case but failing due to vi.doMock limitations
-	// The core fix has been verified - when no actual changes are made, no unsaved changes dialog appears
+	it("asks before creating a profile when there are unsaved edits", async () => {
+		;(useExtensionState as any).mockReturnValue(
+			createExtensionState({
+				currentApiConfigName: "current",
+				apiConfiguration: { apiProvider: "openai", apiKey: "saved-key" },
+			}),
+		)
 
-	it("verifies the fix: empty string should not be treated as a change", () => {
-		// This test verifies the core logic of our fix
-		// When a field is initialized from empty string to a value with isUserAction=false
-		// it should NOT trigger change detection
+		render(
+			<QueryClientProvider client={queryClient}>
+				<SettingsView onDone={vi.fn()} />
+			</QueryClientProvider>,
+		)
 
-		// Our fix in SettingsView.tsx lines 245-247:
-		// const isInitialSync = !isUserAction &&
-		//     (previousValue === undefined || previousValue === "" || previousValue === null) &&
-		//     value !== undefined && value !== "" && value !== null
+		await waitFor(() => expect(screen.getByTestId("save-button")).toBeInTheDocument())
+		fireEvent.click(screen.getByText("edit-api-key"))
+		await waitFor(() => expect(screen.getByTestId("save-button")).not.toBeDisabled())
 
-		// This logic correctly handles:
-		// - undefined -> value (initialization)
-		// - "" -> value (initialization from empty string)
-		// - null -> value (initialization from null)
+		fireEvent.click(screen.getByText("create-profile"))
 
-		expect(true).toBe(true) // Placeholder - the real test is the running system
+		// Unsaved edits must not be silently dropped nor written into the new profile.
+		expect(screen.getByTestId("alert-dialog")).toBeInTheDocument()
+		expect(mockPostMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "upsertApiConfiguration" }))
+
+		fireEvent.click(screen.getByText("settings:unsavedChangesDialog.discardButton"))
+
+		expect(mockPostMessage).toHaveBeenCalledWith({ type: "upsertApiConfiguration", text: "fresh-profile" })
+		expect(mockPostMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: "upsertApiConfiguration", apiConfiguration: expect.anything() }),
+		)
+	})
+
+	it("creates a profile immediately when there are no unsaved edits", async () => {
+		;(useExtensionState as any).mockReturnValue(
+			createExtensionState({
+				currentApiConfigName: "current",
+				apiConfiguration: { apiProvider: "openai", apiKey: "saved-key" },
+			}),
+		)
+
+		render(
+			<QueryClientProvider client={queryClient}>
+				<SettingsView onDone={vi.fn()} />
+			</QueryClientProvider>,
+		)
+
+		await waitFor(() => expect(screen.getByTestId("save-button")).toBeInTheDocument())
+		fireEvent.click(screen.getByText("create-profile"))
+
+		expect(screen.queryByTestId("alert-dialog")).not.toBeInTheDocument()
+		expect(mockPostMessage).toHaveBeenCalledWith({ type: "upsertApiConfiguration", text: "fresh-profile" })
+	})
+
+	it("renames from the persisted profile and resyncs the buffer after the host responds", async () => {
+		;(useExtensionState as any).mockReturnValue(
+			createExtensionState({
+				currentApiConfigName: "old-profile",
+				apiConfiguration: { apiProvider: "openai", apiKey: "saved-old" },
+			}),
+		)
+
+		const { rerender } = render(
+			<QueryClientProvider client={queryClient}>
+				<SettingsView onDone={vi.fn()} />
+			</QueryClientProvider>,
+		)
+
+		await waitFor(() => expect(screen.getByTestId("save-button")).toBeInTheDocument())
+		fireEvent.click(screen.getByText("edit-api-key"))
+		await waitFor(() => expect(screen.getByTestId("save-button")).not.toBeDisabled())
+
+		fireEvent.click(screen.getByText("rename-profile"))
+
+		expect(mockPostMessage).toHaveBeenCalledWith({
+			type: "renameApiConfiguration",
+			values: { oldName: "old-profile", newName: "new-profile" },
+		})
+		expect(mockPostMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: "renameApiConfiguration", apiConfiguration: expect.anything() }),
+		)
+
+		// The host confirms the rename with the persisted settings under the new name.
+		;(useExtensionState as any).mockReturnValue(
+			createExtensionState({
+				currentApiConfigName: "new-profile",
+				apiConfiguration: { apiProvider: "openai", apiKey: "saved-new" },
+			}),
+		)
+		rerender(
+			<QueryClientProvider client={queryClient}>
+				<SettingsView onDone={vi.fn()} />
+			</QueryClientProvider>,
+		)
+
+		await waitFor(() => expect(screen.getByTestId("probe-api-key").textContent).toBe("saved-new"))
+		expect(screen.getByTestId("save-button")).toBeDisabled()
 	})
 })

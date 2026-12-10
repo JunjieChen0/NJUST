@@ -368,7 +368,13 @@ export abstract class BaseTool<TName extends ToolName> {
 		context?: { ruleEngine?: PermissionRuleEngine },
 	): Promise<boolean> {
 		if (!context?.ruleEngine) {
-			return true
+			// Fail-closed: a tool without a permission engine must not bypass
+			// approval silently. Every production Task provides an engine.
+			logger.warn(
+				"BaseTool",
+				`No permission rule engine for tool '${this.name}'; requiring explicit approval (fail-closed).`,
+			)
+			return callbacks.askApproval("tool")
 		}
 
 		const action = context.ruleEngine.evaluate(this.name, params, {
@@ -402,6 +408,9 @@ export abstract class BaseTool<TName extends ToolName> {
 	async handle(task: Task, block: ToolUse<TName>, callbacks: ToolCallbacks): Promise<void> {
 		const toolStartAt = Date.now()
 		const memStart = process.memoryUsage()
+		let executionAttempted = false
+		let executionSucceeded = false
+		let lastError: unknown
 		const toolSpan = startTraceSpan(
 			"tool.handle",
 			{
@@ -663,7 +672,7 @@ export abstract class BaseTool<TName extends ToolName> {
 			const retryable = this.isReadOnly(params as Record<string, unknown>)
 			const maxAttempts = retryable ? 3 : 1
 			let attempt = 0
-			let lastError: unknown
+			executionAttempted = true
 			while (attempt < maxAttempts) {
 				attempt++
 				try {
@@ -692,6 +701,7 @@ export abstract class BaseTool<TName extends ToolName> {
 					} catch (hookErr) {
 						logger.error("BaseTool", "Post-hook error (logged but not blocking):", hookErr)
 					}
+					executionSucceeded = true
 					toolSpan.end("ok", { stage: "execute", attempts: attempt })
 					return
 				} catch (error) {
@@ -731,6 +741,9 @@ export abstract class BaseTool<TName extends ToolName> {
 			recordSecurityMetric("tool_exec_duration_ms", { tool: this.name, durationMs })
 			recordSecurityMetric("tool_memory_rss_mb", { tool: this.name, rssMb })
 			recordSecurityMetric("tool_memory_delta_mb", { tool: this.name, heapDeltaMb })
+			if (executionAttempted) {
+				task.toolExecution?.stats.record(this.name, durationMs, !executionSucceeded)
+			}
 		}
 	}
 }

@@ -1,4 +1,53 @@
-import { getApiProtocol } from "../provider-settings.js"
+import {
+	discriminatedProviderSettingsWithIdSchema,
+	getApiProtocol,
+	PROVIDER_SETTINGS_KEYS,
+	providerFallbackConfigSchema,
+	providerSettingsSchema,
+} from "../provider-settings.js"
+
+describe("provider fallback settings", () => {
+	it("parses a fallback profile, its config, and the fallback model of the fallback", () => {
+		const parsed = providerSettingsSchema.parse({
+			apiProvider: "anthropic",
+			apiKey: "sk-test-primary",
+			fallbackProvider: {
+				apiProvider: "openai",
+				openAiApiKey: "sk-test-fallback",
+				fallbackProvider: { apiProvider: "gemini" },
+			},
+			fallbackConfig: { maxFailuresBeforeFallback: 2, notifyUser: false },
+		})
+
+		expect(parsed.fallbackProvider?.apiProvider).toBe("openai")
+		const nested = (parsed.fallbackProvider as { fallbackProvider?: { apiProvider?: string } } | undefined)
+			?.fallbackProvider
+		expect(nested?.apiProvider).toBe("gemini")
+		expect(parsed.fallbackConfig).toEqual({ maxFailuresBeforeFallback: 2, notifyUser: false })
+	})
+
+	it.each([0, 11, 2.5])("rejects an out-of-range maxFailuresBeforeFallback (%s)", (value) => {
+		expect(providerFallbackConfigSchema.safeParse({ maxFailuresBeforeFallback: value }).success).toBe(false)
+	})
+
+	it("keeps the fallback fields in the discriminated schema so profiles persist them", () => {
+		const parsed = discriminatedProviderSettingsWithIdSchema.parse({
+			id: "profile-a",
+			apiProvider: "openai",
+			openAiApiKey: "sk-test",
+			fallbackProvider: { apiProvider: "anthropic", apiKey: "sk-test-2" },
+			fallbackConfig: { notifyUser: true },
+		})
+
+		expect(parsed.fallbackProvider?.apiProvider).toBe("anthropic")
+		expect(parsed.fallbackConfig?.notifyUser).toBe(true)
+	})
+
+	it("exposes the fallback keys for context/global-state persistence", () => {
+		expect(PROVIDER_SETTINGS_KEYS).toContain("fallbackProvider")
+		expect(PROVIDER_SETTINGS_KEYS).toContain("fallbackConfig")
+	})
+})
 
 describe("getApiProtocol", () => {
 	describe("Anthropic-style providers", () => {

@@ -5,6 +5,10 @@ import { resolveVerbosity } from "./utils/vitest-verbosity"
 const { silent, reporters } = resolveVerbosity()
 
 export default defineConfig({
+	// Pin the root to src/ so coverage paths are identical whether vitest is
+	// launched from the repo root (`pnpm test:coverage --config src/...`) or
+	// from this package (turbo `vitest run`).
+	root: __dirname,
 	test: {
 		globals: true,
 		setupFiles: [path.resolve(__dirname, "./vitest.setup.ts")],
@@ -39,24 +43,26 @@ export default defineConfig({
 			reportsDirectory: "../coverage/src",
 			include: [
 				// Include both esbuild entry points; activation and token workers were
-				// previously invisible to the coverage gate.
-				"src/extension.ts",
-				"src/workers/**",
-				"src/core/**",
-				"src/api/**",
-				"src/services/**",
-				"src/chat/**",
-				"src/utils/**",
-				"src/integrations/**",
-				"src/activate/**",
-				"src/shared/**",
-				"src/i18n/**",
+				// previously invisible to the coverage gate. Paths are relative to the
+				// pinned root (src/).
+				"extension.ts",
+				"extension/**",
+				"workers/**",
+				"core/**",
+				"api/**",
+				"services/**",
+				"chat/**",
+				"utils/**",
+				"integrations/**",
+				"activate/**",
+				"shared/**",
+				"i18n/**",
 			],
 			exclude: [
 				"**/__tests__/**",
 				"**/__mocks__/**",
-				"src/services/cangjie-corpus/**",
-				"src/core/task/interfaces/**",
+				"services/cangjie-corpus/**",
+				"core/task/interfaces/**",
 				"**/ClassifierStrategy.ts",
 			],
 			thresholds: {

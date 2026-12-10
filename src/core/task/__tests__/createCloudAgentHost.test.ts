@@ -88,4 +88,75 @@ describe("createCloudAgentHost.markCompleted", () => {
 		})
 		expect(task.cangjieVerification.currentSummary).not.toHaveBeenCalled()
 	})
+
+	it("requires a manual override when local verification could not run", async () => {
+		const overrideSummary = {
+			overall: "incomplete",
+			acceptance: "pending",
+			build: { state: "not_run" },
+			test: { state: "not_run" },
+		}
+		const task = Object.assign(makeTask(), {
+			cangjieVerification: {
+				verifyForCompletion: vi.fn().mockResolvedValue({
+					action: "block",
+					reason: "System verification could not run: record is corrupt",
+					manualOverride: { summary: overrideSummary, facts: "facts" },
+				}),
+				currentSummary: vi.fn().mockResolvedValue(overrideSummary),
+			},
+		})
+		task.ask.mockResolvedValue({ response: "yesButtonClicked" })
+
+		await expect(createCloudAgentHost(task as any).verifyLocally?.(["/ws/a.cj"])).resolves.toEqual(overrideSummary)
+		expect(task.ask).toHaveBeenCalledWith("tool", expect.stringContaining("could not run"))
+		expect(task.cangjieVerification.currentSummary).not.toHaveBeenCalled()
+	})
+
+	it("refuses the override without prompting when the run is unattended", async () => {
+		const fallbackSummary = {
+			overall: "incomplete",
+			acceptance: "pending",
+			build: { state: "not_run" },
+			test: { state: "not_run" },
+		}
+		const task = Object.assign(makeTask(), {
+			permissionRuleEngine: { getMode: () => "bypass", isUnattended: () => true },
+			cangjieVerification: {
+				verifyForCompletion: vi.fn().mockResolvedValue({
+					action: "block",
+					reason: "System verification could not run: record is corrupt",
+					manualOverride: { summary: fallbackSummary, facts: "facts" },
+				}),
+				currentSummary: vi.fn().mockResolvedValue(fallbackSummary),
+			},
+		})
+
+		await expect(createCloudAgentHost(task as any).verifyLocally?.(["/ws/a.cj"])).resolves.toEqual(fallbackSummary)
+		expect(task.ask).not.toHaveBeenCalled()
+		expect(task.cangjieVerification.currentSummary).toHaveBeenCalled()
+	})
+
+	it("falls back to the recorded summary when the override is declined", async () => {
+		const fallbackSummary = {
+			overall: "incomplete",
+			acceptance: "pending",
+			build: { state: "not_run" },
+			test: { state: "not_run" },
+		}
+		const task = Object.assign(makeTask(), {
+			cangjieVerification: {
+				verifyForCompletion: vi.fn().mockResolvedValue({
+					action: "block",
+					reason: "System verification could not run: record is corrupt",
+					manualOverride: { summary: { ...fallbackSummary, overall: "failed" }, facts: "facts" },
+				}),
+				currentSummary: vi.fn().mockResolvedValue(fallbackSummary),
+			},
+		})
+		task.ask.mockResolvedValue({ response: "noButtonClicked" })
+
+		await expect(createCloudAgentHost(task as any).verifyLocally?.(["/ws/a.cj"])).resolves.toEqual(fallbackSummary)
+		expect(task.cangjieVerification.currentSummary).toHaveBeenCalled()
+	})
 })

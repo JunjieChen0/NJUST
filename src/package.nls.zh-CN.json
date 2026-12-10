@@ -50,6 +50,8 @@
 	"settings.debugProxy.enabled.description": "**启用 Debug Proxy** — 通过代理转发所有出站网络请求，用于 MITM 调试。只在调试模式 (F5) 运行时生效。",
 	"settings.debugProxy.serverUrl.description": "代理 URL（例如 `http://127.0.0.1:8888`）。仅在启用 **Debug Proxy** 时使用。",
 	"settings.debugProxy.tlsInsecure.description": "接受来自代理的 self-signed 证书。**MITM 检查所必需。** ⚠️ 不安全——只在本地调试时使用。",
+	"settings.permissionRules.description": "在每次工具调用前评估的显式权限规则。`deny` 会阻止工具，`ask` 需要用户批准，`allow` 自动批准。即使启用了自动批准绕过模式，规则仍然生效（`deny` 也会覆盖 `alwaysAllowAll`）。只读工具始终允许；未被任何规则匹配的工具保持原有行为。配置无效时按失败关闭处理，要求批准所有工具。规则在任务启动时读取。",
+	"settings.permissionClassifierEnabled.description": "启用内置静态模式分类器，作为权限管线的额外安全网（即使处于绕过模式，也会阻止危险的 Shell 命令、敏感文件访问、网络操作和凭据）。关闭时仅评估显式权限规则。",
 	"command.triggerInlineCompletion.title": "触发内联补全",
 	"command.inlineCompletionDiagnostics.title": "内联补全：检查 API 配置",
 	"settings.inlineCompletion.enabled.description": "启用或禁用内联代码补全（幽灵代码）。",

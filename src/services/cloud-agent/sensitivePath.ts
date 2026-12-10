@@ -13,6 +13,10 @@
  * the workspace by `ensureWithinWorkspace`), not just absolute shell paths.
  */
 
+import * as path from "path"
+
+import { parse } from "shell-quote"
+
 const SENSITIVE_FILE_RULES: Array<{ pattern: RegExp; reason: string }> = [
 	// `.env`, `.env.local`, `.env.production` … but NOT the commonly committed
 	// templates `.env.example` / `.env.sample` / `.env.template`, which contain
@@ -34,6 +38,9 @@ const SENSITIVE_FILE_RULES: Array<{ pattern: RegExp; reason: string }> = [
 	{ pattern: /(^|\/)\.kube\/config$/i, reason: "Kubernetes config" },
 	{ pattern: /(^|\/)\.docker\/config\.json$/i, reason: "Docker credentials" },
 	{ pattern: /(^|\/)(credentials|secrets?)(\.json|\.ya?ml|\.toml)$/i, reason: "credential/secret file" },
+	// Absolute system credential files. Paths are normally confined to the
+	// workspace, but a server-issued command can still name these directly.
+	{ pattern: /^\/etc\/(passwd|shadow|sudoers)$/i, reason: "system credential file" },
 ]
 
 /** Normalize a caller-supplied path so Windows separators and `./` are handled. */
@@ -51,6 +58,62 @@ export function findSensitivePathReason(input: string): string | undefined {
 	for (const { pattern, reason } of SENSITIVE_FILE_RULES) {
 		if (pattern.test(normalized)) {
 			return reason
+		}
+	}
+	return undefined
+}
+
+/** Collapse `./` and `../` segments and strip glob wildcards so `src/../.env`
+ * and `src/*.env` are both matched like `.env`. */
+function normalizeCommandCandidate(input: string): string {
+	const withoutGlobs = input.replace(/\\/g, "/").replace(/[*?[\]]/g, "")
+	const normalized = path.posix.normalize(withoutGlobs)
+	return normalized.replace(/^\.\//, "")
+}
+
+/** `FOO=.env` → `.env`; other tokens are returned unchanged. */
+function stripEnvAssignment(token: string): string {
+	const match = /^[A-Za-z_][A-Za-z0-9_]*=(.*)$/.exec(token)
+	return match?.[1] ?? token
+}
+
+/** shell-quote turns unquoted globs into `{ op: "glob", pattern }` objects. */
+function globPatternOf(token: unknown): string | undefined {
+	if (typeof token !== "object" || token === null) return undefined
+	const candidate = token as { op?: unknown; pattern?: unknown }
+	return candidate.op === "glob" && typeof candidate.pattern === "string" ? candidate.pattern : undefined
+}
+
+/**
+ * Scan a shell command for path arguments that hit the sensitive-file denylist.
+ *
+ * The deferred protocol can ask the client to run an arbitrary command; without
+ * this check `execute_command: cat .env` would be a zero-click way around the
+ * read_file denylist. Returns a human-readable reason for the first hit.
+ *
+ * Paths are taken from the tokenized command (shell-quote), so redirection
+ * targets and quoted paths are included. When tokenization fails we fall back
+ * to whitespace splitting rather than skipping the check.
+ */
+export function findSensitivePathInCommand(command: string): string | undefined {
+	if (!command) return undefined
+
+	let tokens: ReturnType<typeof parse> | string[]
+	try {
+		tokens = parse(command)
+	} catch {
+		// Unparseable syntax must not be treated as "no sensitive path".
+		tokens = command.split(/\s+/)
+	}
+
+	for (const token of tokens) {
+		const raw = typeof token === "string" ? token : globPatternOf(token)
+		if (raw === undefined) continue
+		const candidate = stripEnvAssignment(raw)
+		if (!candidate || candidate.startsWith("-")) continue
+		const reason = findSensitivePathReason(normalizeCommandCandidate(candidate))
+		if (reason) {
+			return `${reason}: ${candidate}`
 		}
 	}
 	return undefined

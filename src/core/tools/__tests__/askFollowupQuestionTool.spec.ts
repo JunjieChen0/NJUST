@@ -18,6 +18,12 @@ describe("askFollowupQuestionTool", () => {
 			sayAndCreateMissingParamError: vi.fn().mockResolvedValue("Missing parameter error"),
 			consecutiveMistakeCount: 0,
 			recordToolError: vi.fn(),
+			// Production Tasks always carry a PermissionRuleEngine; without one
+			// BaseTool.checkPermissions fails closed to an explicit approval.
+			permissionRuleEngine: {
+				evaluate: vi.fn().mockReturnValue("allow"),
+				getMode: vi.fn().mockReturnValue("default"),
+			},
 		}
 
 		mockPushToolResult = vi.fn(function (result) {

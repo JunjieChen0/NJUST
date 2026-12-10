@@ -23,10 +23,35 @@ describe("TelemetryService external clients", () => {
 		})
 
 		expect(client.captureEvent).toHaveBeenCalledWith("exception", {
-			error_type: "boom",
+			error_type: "Error",
 			event: "extension_init_error",
 			taskId: "task-1",
 		})
+	})
+
+	it("classifies errors by class name instead of forwarding the message", () => {
+		const service = TelemetryService.createInstance({ enableOtel: false })
+		const client: TelemetryClient = { captureEvent: vi.fn() }
+		service.register(client)
+
+		const named = new Error("token sk-test-live0123456789abcdef failed at /home/alice/.env")
+		named.name = "ApiProviderError"
+		service.captureError(named)
+
+		expect(client.captureEvent).toHaveBeenCalledWith("error", { error_type: "ApiProviderError" })
+		const forwarded = JSON.stringify(vi.mocked(client.captureEvent).mock.calls)
+		expect(forwarded).not.toContain("sk-test-live")
+		expect(forwarded).not.toContain("/home/alice")
+	})
+
+	it("never puts a raw string error payload into error_type", () => {
+		const service = TelemetryService.createInstance({ enableOtel: false })
+		const client: TelemetryClient = { captureEvent: vi.fn() }
+		service.register(client)
+
+		service.captureShellIntegrationError("Authorization: Bearer sk-test-live0123456789abcdef")
+
+		expect(client.captureEvent).toHaveBeenCalledWith("shell_integration_error", { error_type: "Error" })
 	})
 
 	it("supports unregistering a client", () => {

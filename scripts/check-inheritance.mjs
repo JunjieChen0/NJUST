@@ -34,8 +34,11 @@ function* walkDir(dir) {
 	let entries
 	try {
 		entries = readdirSync(dir, { withFileTypes: true })
-	} catch {
-		return
+	} catch (error) {
+		// A directory can disappear during the walk; anything else is a real
+		// readability failure and must not be skipped.
+		if (error.code === "ENOENT") return
+		throw new Error(`Failed to read directory "${dir}": ${error.message}`, { cause: error })
 	}
 	for (const entry of entries) {
 		if (EXCLUDE_DIRS.has(entry.name)) continue
@@ -53,8 +56,11 @@ function* walkDir(dir) {
 
 // ── 解析 ─────────────────────────────────────────────────────────
 
-// 匹配: class Foo extends Bar
-const CLASS_EXTENDS_RE = /export\s+(?:abstract\s+)?class\s+(\w+)(?:<[^>]*>)?\s+extends\s+(\w+)(?:<[^>]*>)?/g
+// 匹配: [export] [default] [abstract] class Foo extends Bar
+// Non-exported classes participate in inheritance chains too, so `export` is
+// optional here; skipping them silently hid part of the graph.
+const CLASS_EXTENDS_RE =
+	/^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(\w+)(?:<[^>]*>)?\s+extends\s+(\w+)(?:<[^>]*>)?/gm
 
 // 匹配: abstract methodName( 或 override methodName(
 const ABSTRACT_METHOD_RE = /^\s*(?:abstract|override)\s+(?:async\s+)?(\w+)\s*[(<]/gm
@@ -64,8 +70,11 @@ function parseFile(filePath) {
 	let content
 	try {
 		content = readFileSync(filePath, "utf8")
-	} catch {
-		return { classes: [], overrides: [] }
+	} catch (error) {
+		// A path can disappear between enumeration and this read; anything else
+		// must not silently contribute an empty class graph.
+		if (error.code === "ENOENT") return { classes: [], overrides: [] }
+		throw new Error(`Failed to read "${filePath}": ${error.message}`, { cause: error })
 	}
 
 	const classes = []
@@ -154,14 +163,6 @@ function countOverridesPerBase(parentToChildren, allOverrides) {
 	return overrideCounts
 }
 
-function detectDiamondInheritance(childToParent) {
-	// 简化检测：如果同一个类可以通过多条路径到达同一个祖先，则为 diamond
-	// 由于 TS 不支持多继承，真正的 diamond inheritance 不存在
-	// 但可以检测 mixin 模式（通过 implements 多个接口 + extends）
-	// 这里返回空，因为 TS 单继承不会有真正的 diamond
-	return []
-}
-
 // ── 主逻辑 ───────────────────────────────────────────────────────
 
 const outputJson = process.argv.includes("--json")
@@ -216,8 +217,8 @@ for (const [file, methods] of overrideCounts) {
 	}
 }
 
-// 3. Diamond inheritance（TS 单继承下不适用，保留为占位）
-const diamonds = detectDiamondInheritance(childToParent)
+// 3. Diamond inheritance 检测不适用于 TypeScript 单继承图：每个子类只有一个
+// 父类，多路径祖先即意味着继承环，已由 computeDepth 的 cycle 检测覆盖。
 
 // ── 输出 ─────────────────────────────────────────────────────────
 
@@ -235,7 +236,6 @@ const report = {
 	violations: {
 		depth: depthViolations,
 		overrides: overrideViolations,
-		diamonds,
 	},
 	thresholds: {
 		maxDepth: MAX_DEPTH,
@@ -289,19 +289,12 @@ if (outputJson) {
 		console.log(`   ✅ Override 方法数: 全部 ≤ ${MAX_OVERRIDE_METHODS}`)
 	}
 
-	// Diamond
-	if (diamonds.length > 0) {
-		console.log(`\n   ❌ Diamond inheritance (${diamonds.length})`)
-	} else {
-		console.log(`   ✅ Diamond inheritance: 无`)
-	}
-
 	console.log("")
 }
 
 // ── 退出码 ───────────────────────────────────────────────────────
 
-const totalViolations = depthViolations.length + overrideViolations.length + diamonds.length
+const totalViolations = depthViolations.length + overrideViolations.length
 
 if (totalViolations > 0) {
 	console.error(`❌ 检测到 ${totalViolations} 项继承健康违规。请检查并修复。`)

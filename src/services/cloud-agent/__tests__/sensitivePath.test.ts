@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { findSensitivePathReason } from "../sensitivePath"
+import { findSensitivePathInCommand, findSensitivePathReason } from "../sensitivePath"
 
 describe("findSensitivePathReason", () => {
 	it.each([
@@ -48,4 +48,30 @@ describe("findSensitivePathReason", () => {
 	it("normalizes Windows separators", () => {
 		expect(findSensitivePathReason("config\\.aws\\credentials")).toBeDefined()
 	})
+})
+
+describe("findSensitivePathInCommand", () => {
+	it.each([
+		"cat .env",
+		"type .env",
+		"cat ./.npmrc",
+		"cat src/.env.local",
+		"cat src/../.env",
+		"cat /etc/passwd",
+		"type id_rsa",
+		"cat .ssh/id_ed25519",
+		"cat *.env",
+		"cat src/*.env",
+		"echo ok > .env",
+		"FOO=.env node app.js",
+	])("rejects command that references a sensitive path: %s", (cmd) => {
+		expect(findSensitivePathInCommand(cmd)).toBeDefined()
+	})
+
+	it.each(["cat src/main.ts", "echo hello", "ls -la", "git log --oneline", "cat .env.example"])(
+		"allows command without sensitive path: %s",
+		(cmd) => {
+			expect(findSensitivePathInCommand(cmd)).toBeUndefined()
+		},
+	)
 })

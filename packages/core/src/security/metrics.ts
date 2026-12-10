@@ -9,6 +9,8 @@ type SecurityMetricName =
 	| "tool_retry_success"
 	| "permission_deny"
 	| "permission_bypass_allow"
+	| "permission_bypass_rule_ask"
+	| "permission_bypass_rule_deny"
 	| "permission_bypass_hardened_ask"
 	| "permission_bypass_deny"
 	| "permission_auto_downgrade"
