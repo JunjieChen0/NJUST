@@ -835,13 +835,10 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 												values: { oldName, newName },
 											})
 										}}
-										onUpsertConfig={(configName: string) =>
+										onUpsertConfig={(text: string) =>
 											// Host clones the persisted profile; confirm before dropping edits.
 											checkUnsaveChanges(() =>
-												vscode.postMessage({
-													type: "upsertApiConfiguration",
-													text: configName,
-												}),
+												vscode.postMessage({ type: "upsertApiConfiguration", text }),
 											)
 										}
 									/>

@@ -12,10 +12,7 @@ describe("language feature API surface used by the extension", () => {
 
 	beforeEach(() => {
 		storageDir = fs.mkdtempSync(path.join(os.tmpdir(), "shim-language-"))
-		api = createVSCodeAPIMock(storageDir, storageDir, undefined, { storageDir }) as unknown as Record<
-			string,
-			unknown
-		>
+		api = createVSCodeAPIMock(storageDir, storageDir, undefined, { storageDir })
 	})
 
 	afterEach(() => {

@@ -6,9 +6,22 @@
 
 当前共 101 条 override，按用途分三类：
 
-1. **安全修复**：为已知公告强制最低安全版本（如 `tar`、`tar-fs`、`undici`、`dompurify`、`lodash`、`js-yaml`、`form-data`、`ws`、`axios`）。这类必须保留，并应附公告编号。
+1. **安全修复**：为已知公告强制最低安全版本（如 `tar-fs`、`undici`、`dompurify`、`lodash`、`js-yaml`、`form-data`、`ws`、`axios`）。这类必须保留，并应附公告编号。
 2. **兼容性/行为修复**：上游版本与工作区其他依赖冲突时的钉死（如 `@types/react`、`esbuild`、`vite`）。上游修复发布后应移除。
 3. **浮动范围**（22 条，形如 `>=x.y.z`）：用于让传递依赖跟随较新版本，主要出现在 `minimatch` / `brace-expansion` 一线。浮动范围的代价是无法复现历史构建。
+
+### 2026-12-22 变更
+
+总数不变（移除 2 条，新增 2 条），新增条目复核日为 2027-12-22：
+
+| 条目                         | 变更 | 原因                                                                           |
+| ---------------------------- | ---- | ------------------------------------------------------------------------------ |
+| `parse5` `^8.1.1`            | 新增 | GHSA-wp8c-jm64-5g84；`cheerio` 最新版 1.2.0 仍依赖 `parse5 ^7`，上游升级后移除 |
+| `exceljs>unzipper` `^0.12.5` | 新增 | GHSA-2756-j7rr-9464；`exceljs` 最新版 4.4.0 仍依赖 `unzipper ^0.10`            |
+| `tar`                        | 移除 | 修复版 `tar` 8 要求 Node 22；升级 Tailwind 4.3.5 后依赖树不再包含 `tar`        |
+| `@isaacs/brace-expansion`    | 移除 | 依赖树中已不存在                                                               |
+
+同时提高下限：`cross-spawn` `^7.1.1`（GHSA-ghv9-86vm-4v8m、GHSA-m6qr-m48x-3xhh、GHSA-w3gc-668g-rf8f）、`vite` `^6.4.6`（GHSA-p4f5-76q4-ffq7）、`next` `^16.4.5`（GHSA-mfr8-8qww-v76h 等 7 条中危）、`ws` `^8.23.0`（GHSA-37g9-w4hg-h9qr）、`dompurify` `^3.5.0`（GHSA-hrxw-jjj6-2g2j）、`@vscode/vsce>minimatch` `^11.0.8`（GHSA-cf2h-pxjq-68xw）。
 
 ## 规则
 

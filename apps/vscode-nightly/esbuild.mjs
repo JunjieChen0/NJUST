@@ -146,7 +146,8 @@ async function main() {
 		plugins,
 		entryPoints: [path.join(srcDir, "extension.ts")],
 		outfile: path.join(distDir, "extension.js"),
-		external: ["vscode"],
+		// @aws-sdk/client-s3 is only required by unzipper's S3 reader, which exceljs never calls.
+		external: ["vscode", "@aws-sdk/client-s3"],
 	}
 
 	/**
