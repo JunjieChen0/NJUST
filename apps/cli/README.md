@@ -61,6 +61,8 @@ Or run:
 njust-ai upgrade
 ```
 
+`njust-ai upgrade` uses the proxy set in `HTTPS_PROXY` / `HTTP_PROXY` and honours `NO_PROXY`.
+
 ### Uninstalling
 
 ```bash

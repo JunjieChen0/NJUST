@@ -1,6 +1,7 @@
 import { Command } from "commander"
 
 import { DEFAULT_FLAGS } from "@/types/constants.js"
+import { enableProxyFromEnv } from "@/lib/utils/proxy.js"
 import { VERSION } from "@/lib/utils/version.js"
 import {
 	run,
@@ -100,13 +101,15 @@ const runListAction = async (action: () => Promise<void>) => {
 }
 
 const runUpgradeAction = async (action: () => Promise<void>) => {
+	// Let the process end on its own: on Windows, process.exit() right after a fetch crashes Node
+	// (UV_HANDLE_CLOSING assertion) and turns a successful run into a failing exit code.
 	try {
+		enableProxyFromEnv()
 		await action()
-		process.exit(0)
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
 		console.error(`[CLI] Error: ${message}`)
-		process.exit(1)
+		process.exitCode = 1
 	}
 }
 
