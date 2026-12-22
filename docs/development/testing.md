@@ -26,7 +26,7 @@ NJUST_AI (Monorepo - pnpm + turbo)
 ├── webview-ui/                       # React Webview UI
 │   ├── vitest.config.ts              # Vitest 配置 (jsdom)
 │   ├── vitest.setup.ts               # 全局 setup (jest-dom)
-│   ├── src/__mocks__/                # 组件 mock
+│   ├── src/**/__mocks__/             # 就近放置的组件 mock
 │   └── src/**/*.test.tsx             # 新 UI 测试；兼容已有 .spec.tsx
 │
 ├── packages/                         # 共享包
@@ -133,10 +133,10 @@ describe("MyFunction", () => {
 ### Mock VS Code API
 
 ```typescript
-// 使用自动 mock
-import { vscode } from "../__mocks__/vscode"
+// src/vitest.config.ts 已将 "vscode" 指向 src/__mocks__/vscode.js，直接导入即可
+import * as vscode from "vscode"
 
-// 或者手动 mock
+// 需要定制行为时手动 mock
 vi.mock("vscode", () => ({
 	window: {
 		showInformationMessage: vi.fn(),
@@ -150,17 +150,17 @@ vi.mock("vscode", () => ({
 
 ### Mock 文件系统
 
-```typescript
-import { vol } from "memfs"
+仓库没有引入 `memfs`。只需要少量返回值时直接 mock 用到的函数；需要真实文件行为时使用系统临时目录，并在测试后清理。
 
-vi.mock("fs/promises", async () => {
-	const memfs = await vi.importActual("memfs")
-	return memfs.fs.promises
-})
+```typescript
+import * as fs from "fs/promises"
+
+vi.mock("fs/promises", () => ({
+	readFile: vi.fn(),
+}))
 
 beforeEach(() => {
-	vol.reset()
-	vol.writeFileSync("/test/file.txt", "content")
+	vi.mocked(fs.readFile).mockResolvedValue("content")
 })
 ```
 

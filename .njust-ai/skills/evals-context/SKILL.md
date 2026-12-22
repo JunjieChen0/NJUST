@@ -1,6 +1,6 @@
 ---
 name: evals-context
-description: Provides context about the NJUST_AI evals system structure in this monorepo. Use when tasks mention "evals", "evaluation", "eval runs", "eval exercises", or working with the evals infrastructure. Helps distinguish between the evals execution system (packages/evals, apps/web-evals) and the public website evals display page (apps/web-Njust-AI/src/app/evals).
+description: Provides context about the NJUST_AI evals system structure in this monorepo. Use when tasks mention "evals", "evaluation", "eval runs", "eval exercises", or working with the evals infrastructure. Helps distinguish between the evals execution system (packages/evals, apps/web-evals) and the public website evals display page (apps/web-njust-ai/src/app/evals).
 ---
 
 # Evals Codebase Context
@@ -27,11 +27,11 @@ Do NOT use this skill when:
 
 This monorepo has **two distinct evals-related locations** that can cause confusion:
 
-| Component                   | Path                                                           | Purpose                                                        |
-| --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
-| **Evals Execution System**  | `packages/evals/`                                              | Core eval infrastructure: CLI, DB schema, Docker configs       |
-| **Evals Management UI**     | `apps/web-evals/`                                              | Next.js app for creating/monitoring eval runs (localhost:3446) |
-| **Website Evals Page**      | `apps/web-Njust-AI/src/app/evals/`                             | Public njust-ai.local page displaying eval results                |
+| Component                   | Path                                                         | Purpose                                                        |
+| --------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------- |
+| **Evals Execution System**  | `packages/evals/`                                            | Core eval infrastructure: CLI, DB schema, Docker configs       |
+| **Evals Management UI**     | `apps/web-evals/`                                            | Next.js app for creating/monitoring eval runs (localhost:3446) |
+| **Website Evals Page**      | `apps/web-njust-ai/src/app/evals/`                           | Public njust-ai.local page displaying eval results             |
 | **External Exercises Repo** | [NJUST_AI-Evals](https://github.com/NJUST-AI/NJUST_AI-Evals) | Actual coding exercises (NOT in this monorepo)                 |
 
 ## Directory Structure Reference
@@ -51,7 +51,9 @@ packages/evals/
 │   ├── index.ts             # Package exports
 │   ├── cli/                 # CLI commands for running evals
 │   │   ├── runEvals.ts      # Orchestrates complete eval runs
-│   │   ├── runTask.ts       # Executes individual tasks in containers
+│   │   ├── processTask.ts   # Processes one task and picks the execution method
+│   │   ├── runTaskInVscode.ts # Runs a task in VS Code (default)
+│   │   ├── runTaskInCli.ts  # Runs a task with the NJUST_AI CLI
 │   │   ├── runUnitTest.ts   # Validates task completion via tests
 │   │   └── redis.ts         # Redis pub/sub integration
 │   ├── db/
@@ -84,10 +86,10 @@ apps/web-evals/
 │   └── lib/                 # Utilities and schemas
 ```
 
-### `apps/web-Njust-AI/src/app/evals/` - Public Website Evals Page
+### `apps/web-njust-ai/src/app/evals/` - Public Website Evals Page
 
 ```
-apps/web-Njust-AI/src/app/evals/
+apps/web-njust-ai/src/app/evals/
 ├── page.tsx      # Fetches and displays public eval results
 ├── evals.tsx     # Main evals display component
 ├── plot.tsx      # Visualization component
@@ -124,33 +126,34 @@ The evals system is a distributed evaluation platform that runs AI coding tasks 
 ### Adding a New Eval Exercise
 
 1. Add exercise to [NJUST_AI-Evals](https://github.com/NJUST-AI/NJUST_AI-Evals) repo (external)
-2. See [`packages/evals/ADDING-EVALS.md`](packages/evals/ADDING-EVALS.md) for structure
+2. See [`packages/evals/ADDING-EVALS.md`](../../../packages/evals/ADDING-EVALS.md) for structure
 
 ### Modifying Eval CLI Behavior
 
-Edit files in [`packages/evals/src/cli/`](packages/evals/src/cli/):
+Edit files in [`packages/evals/src/cli/`](../../../packages/evals/src/cli/):
 
-- [`runEvals.ts`](packages/evals/src/cli/runEvals.ts) - Run orchestration
-- [`runTask.ts`](packages/evals/src/cli/runTask.ts) - Task execution
-- [`runUnitTest.ts`](packages/evals/src/cli/runUnitTest.ts) - Test validation
+- [`runEvals.ts`](../../../packages/evals/src/cli/runEvals.ts) - Run orchestration
+- [`processTask.ts`](../../../packages/evals/src/cli/processTask.ts) - Task processing and execution method
+- [`runTaskInVscode.ts`](../../../packages/evals/src/cli/runTaskInVscode.ts) / [`runTaskInCli.ts`](../../../packages/evals/src/cli/runTaskInCli.ts) - Task execution
+- [`runUnitTest.ts`](../../../packages/evals/src/cli/runUnitTest.ts) - Test validation
 
 ### Modifying the Evals Web Interface
 
-Edit files in [`apps/web-evals/src/`](apps/web-evals/src/):
+Edit files in [`apps/web-evals/src/`](../../../apps/web-evals/src/):
 
-- [`app/runs/new/new-run.tsx`](apps/web-evals/src/app/runs/new/new-run.tsx) - New run form
-- [`actions/runs.ts`](apps/web-evals/src/actions/runs.ts) - Run server actions
+- [`app/runs/new/new-run.tsx`](../../../apps/web-evals/src/app/runs/new/new-run.tsx) - New run form
+- [`actions/runs.ts`](../../../apps/web-evals/src/actions/runs.ts) - Run server actions
 
 ### Modifying the Public Evals Display Page
 
-Edit files in [`apps/web-Njust-AI/src/app/evals/`](apps/web-Njust-AI/src/app/evals/):
+Edit files in [`apps/web-njust-ai/src/app/evals/`](../../../apps/web-njust-ai/src/app/evals/):
 
-- [`evals.tsx`](apps/web-Njust-AI/src/app/evals/evals.tsx) - Display component
-- [`plot.tsx`](apps/web-Njust-AI/src/app/evals/plot.tsx) - Charts
+- [`evals.tsx`](../../../apps/web-njust-ai/src/app/evals/evals.tsx) - Display component
+- [`plot.tsx`](../../../apps/web-njust-ai/src/app/evals/plot.tsx) - Charts
 
 ### Database Schema Changes
 
-1. Edit [`packages/evals/src/db/schema.ts`](packages/evals/src/db/schema.ts)
+1. Edit [`packages/evals/src/db/schema.ts`](../../../packages/evals/src/db/schema.ts)
 2. Generate migration: `cd packages/evals && pnpm drizzle-kit generate`
 3. Apply migration: `pnpm drizzle-kit migrate`
 
@@ -165,9 +168,11 @@ pnpm evals
 
 **Ports (defaults):**
 
-- PostgreSQL: 5433
-- Redis: 6380
-- Web: 3446
+- PostgreSQL: 5432 (`EVALS_DB_PORT`)
+- Redis: 6379 (`EVALS_REDIS_PORT`)
+- Web: 3446 (`EVALS_WEB_PORT`)
+
+`.env.sample` uses port 5433 in `DATABASE_URL`; keep it in step with `EVALS_DB_PORT`.
 
 ## Testing
 
@@ -181,8 +186,8 @@ cd apps/web-evals && npx vitest run
 
 ## Key Types/Exports from `@njust-ai/evals`
 
-The package exports are defined in [`packages/evals/src/index.ts`](packages/evals/src/index.ts):
+The package exports are defined in [`packages/evals/src/index.ts`](../../../packages/evals/src/index.ts):
 
 - Database queries: `getRuns`, `getTasks`, `getTaskMetrics`, etc.
 - Schema types: `Run`, `Task`, `TaskMetrics`
-- Used by both `apps/web-evals` and `apps/web-Njust-AI`
+- Used by both `apps/web-evals` and `apps/web-njust-ai`

@@ -108,16 +108,16 @@ flowchart LR
     H[GET /health]
     S[POST deferred/start]
     R[POST deferred/resume]
-    C[POST /v1/compile 可选]
+    C[POST /v1/run/compile 可选]
     W[workspace_ops 可选]
   end
   T --> B
   B --> H
   B --> S
-  S -->|tool_calls| X
+  S -->|pending_tools| X
   X -->|结果| B
   B --> R
-  R -->|仍 pending| S
+  R -->|仍 pending| X
   R -->|done| T
   B -.->|可选| C
   B -.->|可选| W
@@ -125,7 +125,7 @@ flowchart LR
 
 ### 代码索引流水线
 
-文件变更触发扫描 → tree-sitter 解析分块 → 嵌入模型向量化 → 写入 Qdrant；自然语言查询经相同嵌入模型向量化后近邻检索，供 **codebase_search** 与 **NJUST_AIbaseSearch** 使用：
+文件变更触发扫描 → tree-sitter 解析分块 → 嵌入模型向量化 → 写入 Qdrant；自然语言查询经相同嵌入模型向量化后近邻检索，供 **codebase_search** 与 **njust_ai_codebaseSearch** 使用：
 
 ```mermaid
 flowchart TD
@@ -172,7 +172,7 @@ flowchart TB
 | -------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 上游账号/组织/市集云 | 已移除     | 登录、组织管理、市集安装 MCP/Mode 等外部闭环                                                                                                                                                                                                                                                                                           |
 | Marketplace          | 已移除     | 远程市集浏览与安装；MCP 改由界面与配置本地管理                                                                                                                                                                                                                                                                                         |
-| Telemetry            | 已简化     | 保留类型与结构，弱化或去除远程上报逻辑                                                                                                                                                                                                                                                                                                 |
+| Telemetry            | 已简化     | 默认仅写入本地文件；配置 `njust-ai.errorReporting.endpoint` 且未关闭遥测时，才向该地址上报事件                                                                                                                                                                                                                                         |
 | Cloud Agent（REST）  | 保留并增强 | 连接自建或内网服务；`njust-ai.cloudAgent.*` 配置服务端 URL、API Key、延期协议（deferred/start → resume 循环 + compile 反馈闭环）、远程 workspace 写操作等                                                                                                                                                                              |
 | 仓颉语言与工具链     | 定制增强   | 语法/片段、`cjpm` 任务、`cjc` 问题匹配、LSP、cjfmt/cjlint 格式化与诊断、测试 CodeLens、cjdb 调试适配、cjprof 性能分析、SDK 安装引导、Learned Fixes 经验修复系统                                                                                                                                                                        |
 | MCP 子系统           | 保留并增强 | `McpHub` 管理多服务器（stdio / SSE / streamable HTTP 三种传输）、内置 `RooToolsMcpServer`（HTTP 暴露本地工具）、并发连接管理、资源同步                                                                                                                                                                                                 |
@@ -203,14 +203,14 @@ flowchart TB
 - **Task**（`src/core/task/Task.ts`）：任务主入口与协调器，持有 `TaskExecutor`、`ToolExecutionOrchestrator`、`TaskMessageManager` 等子模块引用。负责组装系统提示、管理消息历史、调度 API 请求循环。
 - **TaskExecutor**（`src/core/task/TaskExecutor.ts`）：LLM 对话循环与流式响应处理，包含 `recursivelyMakeClineRequests`（主循环）和 `attemptApiRequest`（单次请求）；消息展示由 Task 委托给独立模块。
 - **TaskLifecycleHandler**（`src/core/task/TaskLifecycleHandler.ts`）：任务恢复、中止及退出状态协调。
-- **TaskLifecycle**（`src/core/task/TaskLifecycle.ts`）：状态枚举（CREATED → INITIALIZING → RUNNING → PAUSED → RESUMING → ABORTING → COMPLETED → ERRORED）与历史消息清理工具函数（`cleanHistoryForResumption`）。
+- **TaskLifecycle**（`src/core/task/TaskLifecycle.ts`）：任务恢复时的历史消息清理（`cleanHistoryForResumption`）、恢复提问类型判断、子任务预算检查等工具函数。
 - **TaskMessageManager**（`src/core/task/TaskMessageManager.ts`）：消息历史的增删、合并、去重、上下文窗口预算管理。
 - **TaskToolHandler**（`src/core/task/TaskToolHandler.ts`）：工具调用的参数解析、审批流程编排、结果回写消息历史。
 - **ToolExecutionOrchestrator**（`src/core/task/ToolExecutionOrchestrator.ts`）：工具执行编排器，负责并发控制、依赖图调度、流式提前执行（eager streaming execution）等。
 - **TaskMetrics**（`src/core/task/TaskMetrics.ts`）：Token 用量、成本、工具调用次数等指标收集。
 - **TaskStreamProcessor**（`src/core/task/TaskStreamProcessor.ts`）：处理流式响应的增量解析与 UI 增量更新。
 - **TaskRequestBuilder**（`src/core/task/TaskRequestBuilder.ts`）：组装 API 请求体（消息列表、系统提示、模型参数）。
-- **TaskStateMachine**（`src/core/task/TaskStateMachine.ts`）：形式化状态迁移验证。
+- **TaskStateMachine**（`src/core/task/TaskStateMachine.ts`）：`TaskState` 枚举（IDLE、PREPARING、STREAMING、PROCESSING_TOOLS、COMPACTING、RECOVERING_MAX_TOKENS、WAITING_APPROVAL、COMPLETED、ERROR）与状态迁移验证。
 - **TaskStackManager**（`src/core/webview/TaskStackManager.ts`）：维护任务栈，协调任务切换和清除。
 - **CloudAgentOrchestrator**（`src/core/task/CloudAgentOrchestrator.ts`）：Cloud Agent 模式的完整编排器。通过 `ICloudAgentHost` 接口与 Task 解耦，管理 deferred 延期协议的全部循环（health check → start → tool execution → resume → … → done/abort）、compile 反馈闭环、workspace_ops 应用。
 - **ApiRequestHandler**（`src/core/task/ApiRequestHandler.ts`）：API 请求的构造、发送、错误分类与重试策略。
@@ -231,9 +231,9 @@ flowchart TB
     - **🪲 Debug**（`debug`）：系统化诊断——提出 5-7 种可能原因 → 沉淀 1-2 种 → 加日志验证 → 确认后再修复。
     - **🦎 Cangjie Dev**（`cangjie`）：仓颉工程识别、SDK 检测、代码修改与完成前构建/测试验证，结合 CangjieCorpus 检索及 Learned Fixes；只检查任务限制写入。
     - **🪃 Orchestrator**（`orchestrator`）：复杂任务拆解为子任务，通过 `new_task` 工具委托到不同模式执行。
-- **工具组（Tool Groups）**（`src/shared/tools.ts` 中 `TOOL_GROUPS`）：`read`（读文件/搜索/列表）、`edit`（写文件/打补丁/编辑）、`command`（终端执行）、`mcp`（MCP 工具）、`browser`（浏览器相关）。每种模式绑定不同组。
-- **自定义模式**：用户可通过 `njust-ai.customModes` 设置或项目根目录 `.roomodes`（YAML）定义新模式或覆盖内置模式。
-- **提示词引擎**（`src/core/prompts/`）：`SYSTEM_PROMPT()` 为单一入口，按优先级分层（0-4）组装：角色定义 → 工具说明 → 模式指令 → 用户/工作区规则 → 环境上下文。支持 6 种规则来源（`AGENTS.md`、`.njust_ai/rules-*`、`.cursorrules` 等）。
+- **工具组（Tool Groups）**（`packages/core/src/shared/tools.ts` 中 `TOOL_GROUPS`）：`read`（读文件/搜索/列表）、`edit`（写文件/打补丁/编辑）、`command`（终端执行、网页抓取等）、`mcp`（MCP 工具）、`modes`（切换模式与子任务，始终可用）。每种模式绑定不同组。
+- **自定义模式**：用户可通过模式页面、全局 `custom_modes.yaml` 或项目根目录 `.roomodes`（YAML）定义新模式或覆盖内置模式；同名时项目配置优先。
+- **提示词引擎**（`src/core/prompts/`）：`SYSTEM_PROMPT()` 为单一入口，按优先级分层（0-4）组装：角色定义 → 工具说明 → 模式指令 → 用户/工作区规则 → 环境上下文。规则来源包括 `AGENTS.md`（及 `AGENTS.local.md`）、`.njust_ai/rules/`、`.njust_ai/rules-{mode}/`，以及旧式 `.roorules` / `.clinerules`，由 `src/core/prompts/services/RuleFileManager.ts` 加载。
 - **仓颉提示词**（`src/core/prompts/sections/cangjie-context.ts`）：动态注入仓颉语法速查、CangjieCorpus 绝对路径、Learned Fixes 经验修复记录、运行时诊断映射。
 - **上下文压缩**（`src/core/condense/`）：5 层上下文压缩策略，自动检测并压缩超长对话历史。
 - **提示词缓存破裂检测**（`src/core/prompts/promptCacheBreakDetection.ts`）：监控 Anthropic prompt cache 命中率并在破裂时告警。
@@ -241,11 +241,11 @@ flowchart TB
 ### 4. AI 模型接入（Providers）
 
 - **统一接口**：`ApiHandler` 接口（`src/api/interfaces/`）定义 `createMessage()` 返回 `ApiStream`（AsyncGenerator），所有 Provider 实现此接口。
-- **Provider 工厂**：`buildApiHandler()`（`src/api/index.ts`）根据 `apiProvider` 字段实例化对应 handler。支持 40+ 提供商。
+- **Provider 工厂**：`buildApiHandler()`（`src/api/index.ts`）根据 `apiProvider` 字段实例化对应 handler。当前注册 30 个提供商（不含测试用的 `fake-ai`），以 `register-all.ts` 为准。
 - **注册表**（`src/api/registry/`）：`providerRegistry` 管理 Provider 工厂与 Token 计数策略；统一注册入口为 `src/api/providers/register-all.ts`，未注册或重复注册会明确报错。
 - **模型目录**（`src/api/providers/fetchers/modelCache.ts`）：按连接身份缓存模型目录，刷新失败采用短暂退避；手动刷新可绕过退避。目录信息、静态回退和用户覆盖由 `resolveModelInfo.ts` 合并，目录不可用不等于模型不存在。
-- **流处理**：`ApiStream` 为统一的 AsyncGenerator 流，各 Provider 的 `src/api/transform/` 下格式转换器（如 `anthropic-format.ts`、`openai-format.ts`、`gemini-format.ts` 等）将原生响应转为统一流事件。
-- **已实现 Provider**：Anthropic（含 Vertex）、OpenAI（原生 + Responses API）、Google Gemini、AWS Bedrock、DeepSeek、Mistral、Ollama、LM Studio、OpenRouter、Fireworks、xAI、SambaNova、Vertex AI、Baseten、Moonshot、LiteLLM、Requesty、Unbound、VSCode LM API、Vercel AI Gateway、Z.AI、Minimax、[百炼（Alibaba Cloud Model Studio）](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、Qwen Code、[火山引擎（Volcengine）](https://docs.volcengine.com/docs/ark/compatible-with-openai-sdk)、GLM（智谱）、OpenAI Codex。
+- **流处理**：`ApiStream` 为统一的 AsyncGenerator 流，各 Provider 的 `src/api/transform/` 下格式转换器（如 `openai-format.ts`、`gemini-format.ts`、`bedrock-converse-format.ts` 等）将原生响应转为统一流事件。
+- **已实现 Provider**：Anthropic（含 Vertex）、OpenAI（原生 + Responses API）、Google Gemini、AWS Bedrock、DeepSeek、Mistral、Ollama、LM Studio、OpenRouter、Fireworks、xAI、SambaNova、Vertex AI、Baseten、Moonshot、LiteLLM、Requesty、Unbound、VSCode LM API、Vercel AI Gateway、Z.AI、Minimax、[百炼（Alibaba Cloud Model Studio）](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、Qwen Code、[火山引擎（Volcengine）](https://docs.volcengine.com/docs/ark/compatible-with-openai-sdk)、GLM（智谱）、MiMo（含 Token Plan）、OpenAI Codex、NJUST_AI 代理。
 - **重试机制**（`src/api/retry/`、`src/core/task/TaskRetryHandler.ts`）：模型准备与推理错误分类处理，支持取消和有界重试；鉴权错误或预算耗尽会停止自动重试，人工重试确认不会被自动批准绕过。
 - **模型回退**（`src/api/fallbackApiHandler.ts` 中 `FallbackApiHandler`）：仅首个流式 chunk 之前的数据错误计入连续失败；达到阈值后下一次 `createMessage` 切换到该 Profile 的 `fallbackProvider`，成功后不自动回切；Task 新建或切换配置时重建 handler 即重置回退状态，链耗尽通过 `task.say` 通知用户。备用 Provider 自身嵌套的 fallback 在接线时被移除，防止无限递归。
 - **索引嵌入独立 Provider**：代码索引模块使用独立的嵌入模型与端点配置（`src/services/code-index/embedders/`），可与对话模型完全分离。
@@ -254,7 +254,7 @@ flowchart TB
 ### 5. 工具系统
 
 - **ToolRegistry**（`src/core/tools/ToolRegistry.ts`）：集中式工具注册表，基于 Map 实现。支持别名解析（从 `TOOL_ALIASES` 常量 + 各工具自定义别名）、条件注册（`registerConditional`，按运行时条件决定可用性）、缓存查询（并发安全工具集、检查点工具集等）。
-- **BaseTool**（`src/core/tools/BaseTool.ts`）：所有工具的抽象基类，定义 `name`、`aliases`、`schema`、`handle()`、`isConcurrencySafe()`、`isCheckpoint()` 等标准接口。
+- **BaseTool**（`src/core/tools/BaseTool.ts`）：所有工具的抽象基类，定义 `name`、`aliases`、`inputSchema`、`execute()`、`handle()`、`isConcurrencySafe()`、`requiresCheckpoint` 等标准接口。
 - **ToolDependencyGraph**（`src/core/tools/ToolDependencyGraph.ts`）：工具依赖图，支持传递中止——当某个工具失败时自动中止依赖它的后续工具。
 - **AdaptiveConcurrencyController**（`src/core/tools/AdaptiveConcurrencyController.ts`）：自适应并发控制，按 `BaseTool.handle` 上报的真实执行时长与失败率自调并发；record/release 对称，取消或失败不会泄漏槽位。
 - **StreamingToolExecutor**（`src/core/tools/StreamingToolExecutor.ts`）：流式工具提前执行（eager streaming execution），对自动批准的并发安全工具在流未结束时即开始执行。每个 Task 通过 `task.toolExecution.streamingExecutor` 持有独立实例（由 `ToolExecutionOrchestrator` 组装）。
@@ -262,31 +262,31 @@ flowchart TB
 - **ToolHookManager**（`src/core/tools/ToolHookManager.ts`）：工具前后置钩子（pre/post hooks）。
 - **ToolRepetitionDetector**（`src/core/tools/ToolRepetitionDetector.ts`）：检测模型是否陷入工具调用死循环。
 - **参数验证**：`toolParamValidator.ts` 与 `DualSchemaAdapter.ts` 提供统一的 Zod Schema 参数校验。
-- **工具列表（60+ 个工具文件）**：
-    - **文件操作**：`ReadFileTool`、`WriteToFileTool`、`EditFileTool`、`EditTool`（search/replace）、`SearchAndReplaceTool`、`ApplyDiffTool`、`ApplyPatchTool`、`ListFilesTool`、`GlobTool`
+- **工具列表**（`registerAllTools.ts` 注册 37 个常驻工具，另有按条件注册的 `WorktreeTool`）：
+    - **文件操作**：`ReadFileTool`、`WriteToFileTool`、`EditTool`（search/replace）、`ApplyPatchTool`、`ListFilesTool`、`GlobTool`。旧工具名 `edit_file`、`search_and_replace`、`search_replace` 是 `edit` 的别名，`apply_diff` 是 `apply_patch` 的别名，`write_file` 是 `write_to_file` 的别名（`TOOL_ALIASES`）
     - **搜索**：`GrepTool`（ripgrep 正则搜索）、`SearchFilesTool`（含语义搜索参数）、`CodebaseSearchTool`（向量语义搜索）、`ToolSearchTool`（工具描述检索）
-    - **终端**：`ExecuteCommandTool`（含超时、allowed/denied 命令白名单黑名单；终端与 guarded-host 两条路径统一走 `assertCommandSecurity`——命令替换 `$( )`/反引号/`${}` 对所有来源一律拒绝，远程来源（mcp/cloud-agent）额外拒绝管道/重定向）、`PowerShellTool`、`ReadCommandOutputTool`
+    - **终端**：`ExecuteCommandTool`（含超时、allowed/denied 命令白名单黑名单；终端与 guarded-host 两条路径统一走 `assertCommandSecurity`——命令替换 `$( )`/反引号/`${}` 对所有来源一律拒绝，远程来源（mcp/cloud-agent）额外拒绝命令串联/管道/重定向）、`ReadCommandOutputTool`
     - **任务管理**：`TaskCreateTool`、`TaskGetTool`、`TaskUpdateTool`、`TaskListTool`、`TaskOutputTool`、`TaskStopTool`、`NewTaskTool`（子任务委派）
     - **Web**：`WebFetchTool`（抓取网页转 markdown）、`WebSearchTool`（Tavily API 联网搜索）、`GenerateImageTool`
     - **交互**：`AskFollowupQuestionTool`、`AttemptCompletionTool`、`SwitchModeTool`、`SendMessageTool`
     - **MCP 与 Agent**：`UseMcpToolTool`、`accessMcpResourceTool`、`AgentTool`
     - **Skill**：`SkillTool`（按名称加载 SKILL.md 到上下文）
     - **杂项**：`LSPTool`（LSP 查询）、`RunSlashCommandTool`、`BriefTool`、`SleepTool`、`ConfigTool`、`NotebookEditTool`、`WorktreeTool`、`UpdateTodoListTool`
-- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链，支持 `allow` / `deny` / `ask` / `bypass` 四种模式。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
-- **自动批准**（`src/core/auto-approval/`）：`njust-ai.autoApproval.*` 设置控制哪些工具可跳过审批，快捷键 `Ctrl+Alt+A`（macOS `Cmd+Alt+A`）快速切换策略。
+- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链。规则动作为 `allow` / `deny` / `ask`，权限模式为 `default` / `auto` / `bypass` / `ask`；`bypass` 下显式 `deny`、`ask` 规则与分类器拦截仍然生效。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
+- **自动批准**（实现位于 `packages/core/src/auto-approval/`，由 `src/core/auto-approval/` 引入）：扩展设置界面中的 `alwaysAllow*` 开关控制哪些操作可跳过审批，快捷键 `Ctrl+Alt+A`（macOS `Cmd+Alt+A`）快速切换策略。
 
 ### 6. MCP 子系统
 
-- **McpHub**（`src/services/mcp/McpHub.ts`）：MCP 子系统核心。管理多服务器配置的完整生命周期：配置解析（`mcp_servers` 全局 + 项目级合并）、三种传输协议建立（stdio 子进程、SSE、Streamable HTTP）、连接状态监听与自动重连、工具/资源/提示同步、错误处理与 UI 回调通知。
-- **McpServerManager**（`src/services/mcp/McpServerManager.ts`）：单个 MCP 服务器的连接管理、工具列表同步、资源订阅。
+- **McpHub**（`src/services/mcp/McpHub.ts`）：MCP 子系统核心。管理多服务器配置的完整生命周期：配置解析（`mcpServers`，全局 `mcp_settings.json` + 项目级 `.njust_ai/mcp.json`）、三种传输协议建立（stdio 子进程、SSE、Streamable HTTP）、连接状态监听与自动重连、工具/资源/提示同步、错误处理与 UI 回调通知。
+- **McpServerManager**（`src/services/mcp/McpServerManager.ts`）：`McpHub` 的单例管理，保证所有 Webview 共用一组 MCP 服务器。单个服务器的连接生命周期与工具刷新在 `McpHubConnectionLifecycle.ts`、`McpHubToolRefresh.ts` 等模块中。
 - **内置 MCP Tools Server**（`src/services/mcp-server/`）：扩展内嵌的 HTTP MCP 服务（默认 `127.0.0.1:3100`），将本地工具能力（read_file、write_file、execute_command、search_files、list_files、codebase_search 等）以 MCP 协议暴露给外部 Agent 或 Cloud Agent 服务端调用。支持 Bearer token 认证与 `0.0.0.0` 远程绑定。
 
 ### 7. Cloud Agent 子系统
 
 - **CloudAgentClient**（`src/services/cloud-agent/CloudAgentClient.ts`）：HTTP 客户端，封装 `GET /health`、`POST /v1/run`、`POST /v1/run/deferred/start`、`POST /v1/run/deferred/resume`、`POST /v1/run/deferred/abort`、`POST /v1/run/compile`。
-- **CloudAgentOrchestrator**（`src/core/task/CloudAgentOrchestrator.ts`）：编排器。通过 `ICloudAgentHost` 接口与 Task 解耦，管理完整的 deferred 延期协议循环（start → 解析 pending_tools → 本地执行 → resume → 循环直到 done，最多 50 轮，见 `deferredConstants.ts`）。
-- **executeDeferredToolCall**（`src/services/cloud-agent/executeDeferredToolCall.ts`）：本地工具桥接。将服务端下发的 MCP 式工具调用名（如 `read_file`、`write_file`、`apply_diff`、`list_files`、`search_files`、`execute_command`）映射到扩展内真实实现。
-- **Workspace 操作**：`parseWorkspaceOps` / `applyCloudWorkspaceOps` 解析响应中的 `workspace_ops`（`write_file` / `apply_diff`）。`applyRemoteWorkspaceOps` 控制是否应用（默认 `true`），`confirmRemoteWorkspaceOps` 控制是否需要逐条人工确认（默认 `true`）。
+- **CloudAgentOrchestrator**（`src/core/task/CloudAgentOrchestrator.ts`）：编排器。通过 `ICloudAgentHost` 接口与 Task 解耦，管理完整的 deferred 延期协议循环（start → 解析 pending_tools → 本地执行 → resume → 循环直到 done，最多 50 轮且总时长不超过 120 秒，见 `deferredConstants.ts`）。
+- **executeDeferredToolCall**（`src/services/cloud-agent/executeDeferredToolCall.ts`）：本地工具桥接。将服务端下发的 MCP 式工具调用名（如 `read_file`、`write_file`、`apply_diff`、`list_files`、`search_files`、`execute_command`）映射到扩展内真实实现。写入和命令始终逐次审批；读取类工具由 `confirmDeferredReadTools` 控制（默认 `true`），敏感文件一律拒绝（`sensitivePath.ts`）。
+- **Workspace 操作**：`parseWorkspaceOps` / `applyCloudWorkspaceOps` 解析响应中的 `workspace_ops`（`write_file` / `apply_diff`）。`applyRemoteWorkspaceOps` 控制是否应用（默认 `true`），`confirmRemoteWorkspaceOps` 控制是否逐条人工确认（默认 `true`；设为 `false` 时改为整批确认一次）。
 - **Compile 反馈闭环**：REST 模式可选 `POST /v1/run/compile` 让服务端编译；若失败则将编译错误作为消息喂给 Agent 迭代修复，受 `compileLoop.maxRetries`（默认 3）控制。远端编译结果不替代本地交付验证证据。
 - **鉴权**：支持 device token（首次激活自动生成写入全局状态）和 X-API-Key（`cloudAgent.apiKey` 或环境变量 `CLOUD_AGENT_MOCK_API_KEY` / `NJUST_CLOUD_AGENT_API_KEY`）。
 - **本地 Mock**：`src/test-cloud-agent-mock.mjs` 提供完整的本地测试服务。
@@ -301,7 +301,7 @@ flowchart TB
 - **向量存储**（`src/services/code-index/vector-store/qdrant-client.ts`）：使用 Qdrant 向量数据库存储与检索，支持增量更新。
 - **搜索服务**（`src/services/code-index/search-service.ts`）：自然语言查询 → 向量化 → Qdrant 近邻检索 → 返回匹配块。
 - **缓存管理**（`src/services/code-index/cache-manager.ts`）：减少重复嵌入与重建成本。
-- **Tool 接入**：Agent 通过 `codebase_search` 工具调用；VS Code 内置模型通过 `NJUST_AIbaseSearch` LM Tool。
+- **Tool 接入**：Agent 通过 `codebase_search` 工具调用；VS Code 内置模型通过 `njust_ai_codebaseSearch` LM Tool。
 
 ### 9. Skills 子系统
 
@@ -328,20 +328,20 @@ flowchart TB
     - `cjfmt`：保存时自动格式化（`cjfmt -f file.cj`），路径可由 `cangjieTools.cjfmtPath` 指定。
     - `cjlint`：保存时自动静态检查，路径可由 `cangjieTools.cjlintPath` 指定；`runLintAfterBuild` 控制构建后即运行诊断。
 - **测试 CodeLens**（`CangjieTestCodeLensProvider`）：在 `@Test` / `@TestCase` 标注的测试函数上提供 **Run Test** / **Debug Test** CodeLens。
-- **调试适配器**（`CangjieDebugAdapterFactory`）：对接 `cjdb`，提供 `cangjie` 调试类型。启动配置含 `preLaunchTask: cjpm: build`，支持 `hotReload` 选项（`.cj` 保存后自动重编译并发送 DAP hotReload）。
+- **调试适配器**（`CangjieDebugAdapterFactory`）：对接 `cjdb`，提供 `cangjie` 调试类型。启动配置含 `preLaunchTask: cjpm: build`；开启设置 `njust-ai.cangjieTools.hotReload`（默认关闭）后，`.cj` 保存时自动重编译并发送 DAP hotReload。
 - **性能分析**：`cjprof` 集成（命令 `Cangjie: Profile`）。
-- **代码动作**（Code Actions）：`CangjieExtractFunction`（提取函数）、`CangjieMoveFile`（移动文件）、`CangjieInsertTemplate`（插入模板）。
-- **经验修复**（Learned Fixes）：`CangjieViewLearnedFixes` / `CangjieManageLearnedFixes` 管理 `.njust_ai/learned-fixes.json` 中的编译错误 → 修复映射，跨会话复用。
+- **重构与模板命令**：`njust-ai.cangjieExtractFunction`（提取函数）、`njust-ai.cangjieMoveFile`（移动文件）、`njust-ai.cangjieInsertTemplate`（插入模板）。
+- **经验修复**（Learned Fixes）：命令 `njust-ai.cangjieViewLearnedFixes` / `njust-ai.cangjieManageLearnedFixes` 管理 `.njust_ai/learned-fixes.json` 中的编译错误 → 修复映射，跨会话复用。
 - **符号索引**：`CangjieSymbolIndex` 提供文件级定义引用（作为 LSP 的 fallback），可选 `useCjcAstForIndex` 使用 `cjc --dump-ast` 增强精度。
-- **测试文件生成**：`CangjieGenerateTestFile` / `CangjieCleanGeneratedTests` 自动生成与清理测试骨架。
-- **SDK 验证**：`CangjieSdkSetup` / `CangjieVerifySdk` 引导 SDK 安装与版本检查。
+- **测试文件生成**：命令 `njust-ai.cangjieGenerateTestFile` / `njust-ai.cangjieCleanGeneratedTests` 生成与清理测试骨架。
+- **SDK 验证**：`CangjieSdkSetup` 模块与命令 `njust-ai.cangjieVerifySdk` 引导 SDK 安装与版本检查。
 - **MATLAB 支持**：语言注册（`.m`、`.mlx` 扩展名）与 Octave/MATLAB 可执行文件自动检测执行。
 
 ### 11. 编辑器与 Diff 集成
 
 - **上下文菜单**：编辑器右键 **加入上下文**（`Ctrl+K Ctrl+A`）、**解释代码**、**改进代码**、**修复代码**；终端右键 **加入上下文**、**修复命令**、**解释命令**。
 - **Diff 视图**：使用 `DIFF_VIEW_URI_SCHEME` 专用 URI 方案，`DiffViewProvider`（`src/integrations/editor/DiffViewProvider.ts`）管理逐块接受/拒绝交互。支持多种 diff 策略（`src/core/diff/strategies/`）。
-- **Code Actions**：与 VS Code 灯泡菜单集成，注册 `CangjieExtractFunction` 等代码动作。
+- **Code Actions**：与 VS Code 灯泡菜单集成，通用动作由 `src/activate/CodeActionProvider.ts` 提供，仓颉动作由 `CangjieCodeActionProvider` / `CangjieRefactoringProvider` 提供。
 
 ### 12. 终端子系统
 
@@ -365,7 +365,7 @@ flowchart TB
 ### 15. VS Code 内置 AI 集成（Chat / LM API）
 
 - **Chat Participant**（`src/chat/ChatParticipantHandler.ts`）：注册 `@njust-ai` 参与者，子命令 `code`、`architect`、`ask`、`debug`、`plan`，与 VS Code 内置 Chat UI 协作。支持 `disambiguation` 自动路由。
-- **LM Tools**（`src/chat/registerLMTools.ts`）：注册 6 个 LM Tool——`NJUST_AI_readFile`、`NJUST_AI_editFile`、`NJUST_AI_executeCommand`、`NJUST_AI_searchFiles`、`NJUST_AI_listFiles`、`NJUST_AIbaseSearch`——供支持工具调用的内置模型使用。
+- **LM Tools**（`src/chat/registerLMTools.ts`）：注册 6 个 LM Tool——`njust_ai_readFile`、`njust_ai_editFile`、`njust_ai_executeCommand`、`njust_ai_searchFiles`、`njust_ai_listFiles`、`njust_ai_codebaseSearch`——供支持工具调用的内置模型使用。
 - **ChatStateSync**（`src/chat/ChatStateSync.ts`）：在适当时机将 Chat 侧状态与扩展侧状态对齐，避免双轨配置脱节。
 
 ### 16. 代码补全（Inline Completion）
@@ -377,17 +377,17 @@ flowchart TB
 - **ContextProxy**（`src/core/config/ContextProxy.ts`）：扩展内配置的单一可信来源，封装 `njust-ai.*` 全部设置项的读写。
 - **迁移**：`migrateSettings` / `importSettings` 命令兼容旧键名与团队配置分发；`autoImportSettingsPath` 支持自动导入外部配置文件。
 - **自定义存储路径**：`customStoragePath` 可将任务/状态数据存放到用户指定目录。
-- **i18n**（`src/i18n/`）：基于 `i18next`，仅维护 **English（en）**、**简体中文（zh-CN）**、**繁體中文（zh-TW）** 三种语言。其他 VS Code 显示语言回退为英文。翻译文件按模块分拆：`common.json`、`tools.json`、`mcp.json`、`skills.json`、`embeddings.json`、`marketplace.json`。Webview UI 端（`webview-ui/src/i18n/`）独立维护同步的翻译文件。
+- **i18n**（`src/i18n/`）：基于 `i18next`，仅维护 **English（en）**、**简体中文（zh-CN）**、**繁體中文（zh-TW）** 三种语言。其他 VS Code 显示语言回退为英文。翻译文件按模块分拆：`common.json`、`tools.json`、`mcp.json`、`skills.json`、`embeddings.json`、`delivery.json`。Webview UI 端（`webview-ui/src/i18n/`）独立维护同步的翻译文件。
 
 ### 18. 对外 API 与杂项
 
-- **Programmatic API**（`src/extension/api.ts`）：暴露 `NJUST_AIAPI` 接口——`startNewTask()`、`resumeTask()`、`sendMessage()`、`cancelCurrentTask()` 等。支持 `NJUST_AIAPI` 事件（taskStarted、taskCompleted、taskFailed 等）。
+- **Programmatic API**（`src/extension/api.ts`）：暴露 `NJUST_AIAPI` 接口——`startNewTask()`、`resumeTask()`、`sendMessage()`、`cancelCurrentTask()` 等。支持 `NJUST_AIAPI` 事件（taskStarted、taskCompleted、taskAborted 等，完整列表见 `packages/types/src/events.ts`）。
 - **IPC 服务**（`packages/ipc/`）：基于 `node-ipc` 的 Unix Socket / Windows Named Pipe 跨进程通信，供外部进程集成。
 - **运行代码**（`src/services/run-code/runCode.ts`）：`Ctrl+F5`（macOS `Cmd+F5`）按当前文件类型选择运行方式，侧栏与编辑器标题栏均有按钮入口。
 - **URI 回调**：`handleUri` 处理 `vscode://` 协议 OAuth 回调（OpenRouter、Requesty 等）。
 - **开发期网络**：调试模式下可初始化 HTTP(S) 代理（`initializeNetworkProxy`），适合企业环境抓包。
 - **环境变量**：扩展安装目录下可选 `.env`，在 `activate` 阶段由 `dotenvx` 加载。
-- **LaTeX 编译**：`LatexCompileService`（`src/services/latex/`）集成 `latexmk` / `pdflatex`，编辑器标题栏按钮入口，成功后自动打开 PDF。
+- **LaTeX 编译**：命令 `njust-ai.latexCompile`（`src/services/latex/latexCommands.ts`）集成 `latexmk` / `pdflatex`，编辑器标题栏按钮入口，成功后自动打开 PDF。
 
 ### 19. 安全机制
 
@@ -472,7 +472,7 @@ await memoryManager.afterRun(taskId, intentText, experienceText, {
 │   ├── activate/                       # 扩展激活入口（onStartupFinished）
 │   ├── api/                            # AI 模型接入层
 │   │   ├── interfaces/                 # ApiHandler 统一接口
-│   │   ├── providers/                  # 40+ Provider 实现（Anthropic、OpenAI、Gemini 等）
+│   │   ├── providers/                  # Provider 实现（Anthropic、OpenAI、Gemini 等）
 │   │   ├── registry/                   # Provider 注册表
 │   │   ├── retry/                      # 指数退避重试框架
 │   │   └── transform/                  # 各 Provider 响应格式统一转换
@@ -484,23 +484,31 @@ await memoryManager.afterRun(taskId, intentText, experienceText, {
 │   │   ├── checkpoints/                # 影子检查点服务
 │   │   ├── condense/                   # 5 层上下文压缩
 │   │   ├── config/                     # ContextProxy 配置代理
-│   │   ├── context/                    # 上下文窗口管理与策略
-│   │   ├── di/                         # 依赖注入
-│   │   ├── diff/                       # Diff 策略（search/replace、unified、apply-patch）
-│   │   ├── hooks/                      # 钩子系统
+│   │   ├── context/                    # 上下文错误处理
+│   │   ├── context-management/         # 上下文窗口管理、截断与微压缩
+│   │   ├── context-tracking/           # 文件上下文跟踪
+│   │   ├── diff/                       # Diff 策略（multi-search-replace）
+│   │   ├── environment/                # 环境信息收集
+│   │   ├── errors/                     # 错误分类与重试记录
+│   │   ├── events/                     # 任务事件总线
+│   │   ├── feature-flags/              # 功能开关
 │   │   ├── ignore/                     # RooIgnoreController
 │   │   ├── mentions/                   # @mentions 支持
 │   │   ├── message-manager/            # 消息管理
+│   │   ├── message-queue/              # 用户消息排队
 │   │   ├── prefetch/                   # 预取优化
 │   │   ├── prompts/                    # 系统提示词引擎（分层组装、工具定义、缓存检测）
 │   │   ├── protect/                    # 工作区文件保护
 │   │   ├── security/                   # 安全检查
+│   │   ├── stream/                     # 流式背压控制
 │   │   ├── task/                       # 任务系统（Task、TaskExecutor、TaskLifecycle、
 │   │   │                               #   ToolExecutionOrchestrator、CloudAgentOrchestrator 等）
-│   │   ├── tools/                      # 工具系统（60+ 工具：ToolRegistry、BaseTool、并发控制等）
+│   │   ├── task-persistence/           # 任务消息持久化
+│   │   ├── tools/                      # 工具系统（ToolRegistry、BaseTool、权限、并发控制等）
+│   │   ├── verification/               # 仓颉交付验证（构建/测试事实、指纹、结论与验收）
 │   │   └── webview/                    # Webview 宿主与消息路由（ClineProvider、WebviewHost、
-│   │                                   #   WebviewMessageRouter、ModeConfigService 等）
-│   ├── extension/                      # 对外 API（NJUST_AIAPI）、环境变量加载
+│   │                                   #   WebviewMessageRouter 等）
+│   ├── extension/                      # 对外 API（NJUST_AIAPI）
 │   ├── i18n/                           # 国际化（en / zh-CN / zh-TW），i18next 驱动
 │   ├── integrations/                   # VS Code 集成（编辑器 Diff、终端、诊断、主题、工作区）
 │   ├── languages/                      # 语言配置（仓颉、MATLAB）
@@ -514,15 +522,18 @@ await memoryManager.afterRun(taskId, intentText, experienceText, {
 │   │   ├── glob/                       # Glob 模式匹配
 │   │   ├── inline-completion/          # 行内代码补全
 │   │   ├── latex/                      # LaTeX 编译服务
-│   │   ├── marketplace/                # 市集服务（已简化）
 │   │   ├── matlab/                     # MATLAB/Octave 集成
 │   │   ├── mcp/                        # McpHub（MCP 服务器管理中枢）
 │   │   ├── mcp-server/                 # 内置 MCP Tools Server（HTTP）
+│   │   ├── memory/                     # MemRL 跨任务记忆
+│   │   ├── njust-ai-config/            # 配置目录工具
+│   │   ├── rate-limiter/               # 请求令牌桶限流
 │   │   ├── ripgrep/                    # ripgrep 搜索服务
-│   │   ├── njust-ai-config/                 # 配置目录工具
 │   │   ├── run-code/                   # 代码运行服务
+│   │   ├── sandbox/                    # 命令执行后端（guarded-host / Docker）
 │   │   ├── search/                     # 搜索服务
 │   │   ├── skills/                     # SkillsManager（SKILL.md 发现与加载）
+│   │   ├── telemetry/                  # 可选的离机错误上报客户端
 │   │   ├── tree-sitter/                # Tree-sitter WASM 多语言解析（35+ 语言）
 │   │   └── web-search/                 # Tavily 联网搜索
 │   ├── shared/                         # 扩展内共享工具（modes、tools、cost、WebviewMessage 等）
@@ -564,6 +575,8 @@ await memoryManager.afterRun(taskId, intentText, experienceText, {
 │   ├── build/                          # @njust-ai/build — ESBuild 构建工具
 │   ├── vscode-shim/                    # @njust-ai/vscode-shim — VS Code API 垫片
 │   ├── evals/                          # @njust-ai/evals — 评估框架（Drizzle + PostgreSQL）
+│   ├── prompt-engine/                  # 纯提示词渲染引擎
+│   ├── mock-api-server/                # 测试用 Mock API 服务
 │   ├── config-eslint/                  # 共享 ESLint 配置
 │   └── config-typescript/              # 共享 TypeScript 配置
 ├── apps/                               # 应用程序

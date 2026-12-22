@@ -29,7 +29,7 @@ NJUST_AI 是一个运行在 VS Code / Cursor 中的 AI 编程助手扩展。它�
 - **可核对的交付**：模型完成声明、系统构建、实际测试和用户验收分开记录；代码或 SDK 变化后旧结果标为过期。未知或缺少验证的经验不会记为已验证成功。
 - **Skills 系统**：从工作区与全局目录发现 SKILL.md，支持模式路由与按需加载
 - **检查点与回滚**：影子副本快照，支持 diff 对比与一键回滚
-- **40+ 模型提供商**：Anthropic、OpenAI、Gemini、DeepSeek、Ollama、Qwen 等
+- **30 个模型提供商**：Anthropic、OpenAI、Gemini、DeepSeek、Ollama、Qwen 等
 
 ---
 
@@ -45,7 +45,7 @@ NJUST_AI 是一个运行在 VS Code / Cursor 中的 AI 编程助手扩展。它�
 | **Cangjie Dev**  | 仓颉全栈开发，含 cjpm/cjc 工作流与语料检索                |
 | **Orchestrator** | 复杂任务拆解为子任务，跨模式协调执行                      |
 
-支持通过 `njust-ai.customModes` 设置或项目根目录 `.roomodes` 文件自定义模式。
+支持通过模式页面、全局 `custom_modes.yaml` 或项目根目录 `.roomodes` 文件自定义模式。
 
 ---
 
@@ -59,7 +59,7 @@ NJUST_AI 是一个运行在 VS Code / Cursor 中的 AI 编程助手扩展。它�
 - **LSP 客户端**：补全（含自动导入）、跳转定义、查找引用、重命名、悬停、文档符号、代码折叠
 - **格式化与静态检查**：`cjfmt` 保存时自动格式化，`cjlint` 保存时自动检查
 - **测试 CodeLens**：在 `@Test` / `@TestCase` 函数上提供 Run / Debug 按钮
-- **调试适配**：对接 `cjdb`，支持 hotReload 选项
+- **调试适配**：对接 `cjdb`，可通过 `njust-ai.cangjieTools.hotReload` 开启热重载
 - **经验修复（Learned Fixes）**：跨会话复用编译错误修复经验
 - **Cangjie Dev 模式**：约束 Agent 工具范围与提示词，联动 Skills 中的仓颉语料
 

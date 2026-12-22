@@ -18,12 +18,15 @@
 - [Cloud Agent 对接](integrations/cloud-agent.md)
 - [仓颉 MCP 接入](integrations/cangjie-mcp.md)
 - [开发约定与 Cloud Agent MCP 边界](../AGENTS.md)
+- [依赖覆盖策略](../security/overrides-policy.md)
 
 ## 仓颉评测
 
 - [固定任务说明](../packages/evals/cangjie/README.md)
 - [阶段验收标准](../packages/evals/cangjie/ACCEPTANCE.md)
 - [评测工程说明](../packages/evals/cangjie/projects/orders/README.md)
+- [独立验收任务集](../packages/evals/cangjie/holdout/README.md)
+- [真实模型 E2E 发现记录](development/cangjie-e2e-findings.md)
 
 ## 架构决策
 

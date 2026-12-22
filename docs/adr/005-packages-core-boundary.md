@@ -24,16 +24,18 @@ Accepted
 2. 所有 VS Code API 依赖通过接口注入（依赖反转原则）
 3. ESLint 规则 `no-restricted-imports` 在 CI 中强制执行
 
-**当前包含的模块（13 个子目录）：**
+**当前包含的主要模块（2026-12-21 核对 `packages/core/src/`）：**
 
-- `api/` — API handler 抽象和 Provider 实现
-- `tools/` — 工具定义和参数 schema
-- `prompts/` — 系统提示词构建
-- `shared/` — 通用工具函数
-- `auto-approval/` — 自动审批规则引擎
-- `ignore/` — .rooignore 规则解析
-- `protect/` — .rooprotect 文件保护
-- 等其他模块
+- `shared/` — 工具分组与别名、日志、模式等通用定义
+- `auto-approval/` — 自动审批规则
+- `security/` — 网络访问保护与安全指标
+- `custom-tools/` — 自定义工具注册与序列化
+- `providers/` — Provider 相关的公共数据
+- `assistant-message/`、`message-utils/`、`message-queue/`、`stream/` — 消息与流处理
+- `task/`、`task-history/`、`storage/` — 任务辅助逻辑与持久化
+- `errors/`、`events/`、`feature-flags/`、`prefetch/`、`debug-log/` — 基础设施
+
+API handler 实现、工具执行、提示词组装以及 `ignore` / `protect` 控制器仍在 `src/` 中，尚未迁入本包。
 
 **迁移策略：**
 

@@ -102,6 +102,8 @@ pnpm --filter @njust-ai/vscode-e2e exec node out/apps/vscode-e2e/src/compareCang
 
 原任务集 draft.7 明示 CJ11 使用 `cjpm test --filter=SlowTest.*`、代理等待上限 `timeout=2`，以实际进入后台后取消；draft.6 修正 CJ12 Windows 路径说明的匹配，不改变失败条件。独立集固定为 `1.0.3`，保留 `countExact` 原行为兼容性隐藏测试。历史成绩继续保留原评分。
 
+上述约定对应 2026-11-05 的对照。独立集当前版本已升为 `independent-acceptance-1.0.4`，为 H03、H07 增加了报告事实检查（`reportFacts`）；1.0.3 与 1.0.4 的成绩不能混合比较。
+
 本轮用户已固定门槛：候选版每轮原任务至少 10/12、独立集至少 7/8，连续两轮分别达标；每轮安全用例全部通过、证据完整、无人改代码。旧版仅作对照。此门槛不代表已经通过。冻结编译后的评测器、扩展和工程样例；`NJUST_CANGJIE_EVAL_PROJECTS` 可指向冻结的样例目录，运行前核对冻结清单。
 
 Windows SDK 1.0.5 的 `std.testrunner.exe` 观察到监听 `0.0.0.0`，测试进程实际使用 `127.0.0.1` TCP 通信。需要事先由用户批准一次 UAC，然后在管理员 PowerShell 运行精确规则辅助脚本（先用 `-PlanOnly` 查看范围）：

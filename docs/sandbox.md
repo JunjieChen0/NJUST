@@ -219,9 +219,9 @@ find /workspace/project -name "*.txt"
 
 ### 配置更新互斥
 
-- 使用 `operationLock` Promise 序列化配置更新和容器访问
-- `updateSettings()` 等待所有进行中的操作完成
-- `run()` 等待配置更新完成后再执行
+- 使用 `ConcurrencyGate`（`src/services/sandbox/ConcurrencyGate.ts`）协调配置更新和容器访问
+- `updateSettings()` 与 dispose 获取独占锁，等待进行中的操作完成
+- `run()` 获取共享锁，等待配置更新完成后再执行
 - 避免配置切换期间使用旧容器
 
 ## 生命周期管理

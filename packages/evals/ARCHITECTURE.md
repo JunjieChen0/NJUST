@@ -82,7 +82,7 @@ A specialized instance of the `evals-runner` container that acts as the run orch
 Individual containers that execute single evaluation tasks. Each runner:
 
 - **Isolated Environment**: Fresh VS Code instance with pre-installed language tools and extensions
-- **Task Execution**: Runs AI agent with evaluation prompt in VS Code environment
+- **Task Execution**: Runs AI agent with evaluation prompt in VS Code (default) or the NJUST_AI CLI, selected per run by `executionMethod`
 - **IPC Communication**: Connects to VS Code via Unix socket for real-time interaction
 - **Unit Testing**: Validates task completion using language-specific test suites
 - **Metrics Collection**: Tracks token usage, costs, tool usage, and execution time
@@ -92,6 +92,7 @@ Individual containers that execute single evaluation tasks. Each runner:
 - **Redis**: Provides pub/sub messaging for real-time events and runner registration tracking (not used for task queuing)
 - **PostgreSQL**: Stores run configurations, task definitions, execution metrics, and results
 - **Docker**: Container orchestration for isolation and scalability
+- **Docker Policy Proxy**: The `docker-proxy` service (`src/docker-policy-proxy/`) sits between the containers and the Docker API and applies a request policy
 
 ## Execution Flow
 
@@ -211,7 +212,7 @@ Each evaluation task follows a structured lifecycle:
 
 The system implements comprehensive error handling:
 
-- **Task Timeouts**: 30-minute maximum execution time per task
+- **Task Timeouts**: Configurable per run, 5 to 10 minutes per task (default 5)
 - **Process Cleanup**: Automatic termination of hung processes
 - **Container Recovery**: Failed containers are cleaned up and resources released
 - **Graceful Degradation**: Individual task failures don't affect other tasks in the run

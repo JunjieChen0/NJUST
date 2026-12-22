@@ -1,6 +1,6 @@
 # NJUST_AI Privacy Policy
 
-**Last Updated: September 11th, 2025**
+**Last Updated: December 21st, 2026**
 
 NJUST_AI respects your privacy and is committed to transparency about how we handle your data. Below is a simple breakdown of where key pieces of data go—and, importantly, where they don’t.
 
@@ -10,8 +10,7 @@ NJUST_AI respects your privacy and is committed to transparency about how we han
 - **Commands**: Any commands executed through NJUST_AI happen on your local environment. However, when you use AI-powered features, the relevant code and context from your commands may be transmitted to your chosen AI model provider (e.g., OpenAI, Anthropic, OpenRouter) to generate responses. We do not have access to or store this data, but AI providers may process it per their privacy policies.
 - **Prompts & AI Requests**: When you use AI-powered features, your prompts and relevant project context are sent to your chosen AI model provider (e.g., OpenAI, Anthropic, OpenRouter) to generate responses. We do not store or process this data. These AI providers have their own privacy policies and may store data per their terms of service. If you choose NJUST_AI Cloud as the provider (proxy mode), prompts may transit NJUST_AI servers only to forward them to the upstream model and are not stored.
 - **API Keys & Credentials**: If you enter an API key (e.g., to connect an AI model), it is stored locally on your device and never sent to us or any third party, except the provider you have chosen.
-- **Telemetry (Usage Data)**: We collect anonymous feature usage and error data to help us improve NJUST_AI. This telemetry is stored locally on your device and includes your VS Code machine ID, feature usage patterns, and exception reports. This telemetry does **not** collect personally identifiable information, your code, or AI prompts. You can opt out of this telemetry at any time through the settings.
-- **Marketplace Requests**: When you browse or search the Marketplace for Model Configuration Profiles (MCPs) or Custom Modes, NJUST_AI makes a secure API call to NJUST_AI's backend servers to retrieve listing information. These requests send only the query parameters (e.g., extension version, search term) necessary to fulfill the request and do not include your code, prompts, or personally identifiable information.
+- **Telemetry (Usage Data)**: We collect anonymous feature usage and error data to help us improve NJUST_AI. This telemetry is stored locally on your device and includes feature usage patterns and exception reports. This telemetry does **not** collect personally identifiable information, your code, or AI prompts. It leaves your device only if you set a reporting address in `njust-ai.errorReporting.endpoint` (empty by default); telemetry events are then also sent to that address. You can opt out of this telemetry at any time through the settings.
 
 ### **How We Use Your Data (If Collected)**
 

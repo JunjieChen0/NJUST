@@ -51,13 +51,12 @@ The CLI categorizes asks into four groups:
 
 These require user action to continue:
 
-| Ask Type                | What It Means                     | Required Response |
-| ----------------------- | --------------------------------- | ----------------- |
-| `tool`                  | Wants to edit/create/delete files | Approve or Reject |
-| `command`               | Wants to run a terminal command   | Approve or Reject |
-| `followup`              | Asking a question                 | Text answer       |
-| `browser_action_launch` | Wants to use the browser          | Approve or Reject |
-| `use_mcp_server`        | Wants to use an MCP server        | Approve or Reject |
+| Ask Type         | What It Means                     | Required Response |
+| ---------------- | --------------------------------- | ----------------- |
+| `tool`           | Wants to edit/create/delete files | Approve or Reject |
+| `command`        | Wants to run a terminal command   | Approve or Reject |
+| `followup`       | Asking a question                 | Text answer       |
+| `use_mcp_server` | Wants to use an MCP server        | Approve or Reject |
 
 ### 2. Idle Asks → `IDLE` state
 
@@ -242,8 +241,9 @@ Routes asks to appropriate handlers:
 
 - Uses type guards: `isIdleAsk()`, `isInteractiveAsk()`, etc.
 - Coordinates between `OutputManager` and `PromptManager`
-- By default, the CLI auto-approves tool/command/browser/MCP actions
+- By default, the CLI auto-approves tool/command/MCP actions
 - In `--require-approval` mode, those actions prompt for manual approval
+- In non-interactive runs, writes to protected configuration files are denied unless `--allow-protected-write` is set
 
 ### OutputManager
 
@@ -266,7 +266,7 @@ Handles user input:
 When the agent is waiting, send these responses:
 
 ```typescript
-// Approve an action (tool, command, browser, MCP)
+// Approve an action (tool, command, MCP)
 client.sendMessage({
 	type: "askResponse",
 	askResponse: "yesButtonClicked",
@@ -321,7 +321,7 @@ if (isInteractiveAsk(ask)) {
 Enable with `-d` flag. Logs go to `~/.njust_ai/cli-debug.log`:
 
 ```bash
-njust-ai -d -P "Build something" --no-tui
+njust-ai -d --print "Build something"
 ```
 
 View logs:

@@ -19,19 +19,11 @@ Starts a new task with optional configuration and initial message.
 
 ### CancelTask
 
-Cancels a running task.
-
-**Parameters:**
-
-- `data`: Task ID to cancel (string)
+Cancels the current task. Takes no parameters.
 
 ### CloseTask
 
-Closes a task and performs cleanup.
-
-**Parameters:**
-
-- `data`: Task ID to close (string)
+Closes the current task and performs cleanup. Takes no parameters.
 
 ### ResumeTask
 
@@ -45,6 +37,27 @@ Resumes a task from history.
 
 - If the task ID is not found in history, the command will fail gracefully without crashing the IPC server
 - Errors are logged for debugging purposes but do not propagate to the client
+
+### SendMessage
+
+Sends a message to the current task.
+
+**Parameters:**
+
+- `text`: Message text (string, optional)
+- `images`: Array of image data URIs (optional)
+
+### DeleteQueuedMessage
+
+Removes a queued message.
+
+**Parameters:**
+
+- `data`: Message ID to delete (string)
+
+### GetCommands, GetModes, GetModels
+
+Request the available slash commands, modes or models. They take no parameters; results arrive as `commandsResponse`, `modesResponse` and `modelsResponse` events.
 
 ## Usage Example
 
@@ -77,14 +90,13 @@ client.sendCommand({
 
 The IPC interface also emits task events that clients can listen to:
 
-- `TaskStarted`: When a task begins
-- `TaskCompleted`: When a task finishes
-- `TaskAborted`: When a task is cancelled
-- `Message`: When a task sends a message
+- `taskStarted`: When a task begins
+- `taskCompleted`: When a task finishes
+- `taskAborted`: When a task is cancelled
+- `message`: When a task sends a message
+
+These are the wire values of `NJUST_AIEventName`; see `packages/types/src/events.ts` for the full list and payloads.
 
 ## Socket Path
 
-The socket path is typically located in the system's temporary directory and follows the pattern:
-
-- Unix/Linux/macOS: `/tmp/Njust-AI-{id}.sock`
-- Windows: `\\.\pipe\Njust-AI-{id}`
+The caller chooses the socket path; there is no fixed name. Set `NJUST_AI_IPC_SOCKET_PATH` in the extension host's environment and pass the same path to `IpcClient`. The extension only accepts a path inside the system's temporary directory (`os.tmpdir()`) and does not start the IPC server when the variable is unset or rejected.

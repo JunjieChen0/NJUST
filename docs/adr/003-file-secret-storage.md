@@ -31,6 +31,18 @@ Accepted
 
 **存储路径：** `<globalStoragePath>/secrets.enc`
 
+## 更新（2026-12-21）
+
+上文的加密算法仍然有效，密钥来源和存储路径已经改变。当前实现见 `packages/vscode-shim/src/storage/SecretStorage.ts`：
+
+- 主密钥改为 32 字节随机数，保存在同目录的 `secrets.key`，不再由 `hostname + username` 派生。
+- 密文文件为 `secrets.json`，不是 `secrets.enc`。
+- 旧的 scrypt 派生密钥只用于迁移：首次读取旧数据后，会用随机主密钥重新加密。
+- 文件以 `0600` 权限创建；Windows 上通过 `icacls` 取消继承，只保留当前用户的权限。
+- 无法解密的密文或无效的主密钥会保留为 `.corrupt-*` 备份，存储从空状态启动，不会中断 CLI。
+
+因此，下文“负向”中关于密钥可推算和文件权限的两条，以及与 scrypt 有关的取舍，只适用于原方案。随机主密钥与密文同目录存放，仍不能替代系统密钥链。
+
 ## Consequences
 
 **正向：**

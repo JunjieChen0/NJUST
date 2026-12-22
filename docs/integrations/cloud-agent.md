@@ -65,7 +65,9 @@ REST 默认启用 deferred。设为 legacy 时调用 `/v1/run`；MCP 模式不�
 }
 ```
 
-重复直至 `status: "done"`，客户端最多迭代 50 轮。结束响应可包含 `ok`、`memory_summary`、`logs`、`tokens_in`、`tokens_out` 和 `cost`。`run_id` 必须保持有效；版本或会话变化按客户端生命周期检查处理，不能伪造完成来绕开校验。
+写入、差异应用和命令执行始终逐次请求用户批准。读取、列表和搜索由 `confirmDeferredReadTools` 控制，默认同样需要批准；`.env`、私钥等敏感文件无论该设置如何都会被拒绝，规则见 `src/services/cloud-agent/sensitivePath.ts`。
+
+重复直至 `status: "done"`，客户端最多迭代 50 轮，整个循环最长 120 秒。结束响应可包含 `ok`、`memory_summary`、`logs`、`tokens_in`、`tokens_out` 和 `cost`。`run_id` 必须保持有效；版本或会话变化按客户端生命周期检查处理，不能伪造完成来绕开校验。
 
 会话结束或取消时通知 deferred abort；服务端应将清理实现为幂等操作。旧服务端缺少此路由时的 404 会被兼容处理。
 
@@ -97,7 +99,7 @@ REST 默认启用 deferred。设为 legacy 时调用 `/v1/run`；MCP 模式不�
 
 另支持 `apply_diff`，其 `diff` 使用 SEARCH/REPLACE 格式。路径被限制在工作区内；数量和长度限制见 `parseWorkspaceOps.ts`。非法的操作段会被记录并忽略，不能据此宣称操作成功。
 
-`applyRemoteWorkspaceOps` 控制是否应用，`confirmRemoteWorkspaceOps` 控制逐项审批，均默认开启。服务端下发操作不等于获得写入授权。
+`applyRemoteWorkspaceOps` 控制是否应用，`confirmRemoteWorkspaceOps` 控制逐项审批，均默认开启。关闭后者会改为整批确认一次，并列出全部受影响路径，不会免除审批。服务端下发操作不等于获得写入授权。
 
 ## 编译反馈与交付验证
 
@@ -113,7 +115,7 @@ REST 默认启用 deferred。设为 legacy 时调用 `/v1/run`；MCP 模式不�
 
 `protocolType: "mcp"` 使用 Streamable HTTP。连接握手后调用 `submit_task`，由服务端在内部收敛执行并返回最终结果；编译调用 `compile` 工具。客户端不运行 REST start/resume 循环。
 
-当前 `cloudagent/executeTool` 回调默认返回错误，不能把 MCP 模式描述成已经支持完整的远程到本地工具桥接。通知与连接清理边界见 [AGENTS.md](../../AGENTS.md#cloud-agent-mcp-协议)。
+客户端只处理 `text`、`reasoning`、`done` 三类通知。`cloudagent/executeTool` 回调已因安全原因移除，MCP 模式不支持远程到本地的工具桥接。通知与连接清理边界见 [AGENTS.md](../../AGENTS.md#cloud-agent-mcp-协议)。
 
 ## 本地联调与验收
 

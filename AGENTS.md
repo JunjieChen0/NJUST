@@ -6,11 +6,11 @@ This file provides guidance to agents when working with code in this repository.
 
 - Cloud Agent local mock: Run `node src/test-cloud-agent-mock.mjs` from the repo root, set `njust-ai.cloudAgent.serverUrl` to `http://127.0.0.1:4000`, and use Cloud Agent mode in the extension. The mock exposes REST `GET /health`, `POST /v1/run`, `POST /v1/run/deferred/start|resume|abort`, `POST /v1/run/compile`, and optional MCP at `POST /mcp`. Optional mock API key env: `CLOUD_AGENT_MOCK_API_KEY`.
 
-- Cloud Agent deferred execution protocol: When `njust-ai.cloudAgent.deferredProtocol` is `true` (**default**), the extension uses `POST /v1/run/deferred/start` and `POST /v1/run/deferred/resume` instead of single-shot `/v1/run`. The server returns `status: "pending"` with `pending_tools` (MCP-style `{ call_id, tool, arguments }`) and optional `workspace_ops`. The extension executes tool calls locally (read_file, write_file, apply_diff, list_files, search_files, execute_command), collects results as `{ call_id, content, is_error }`, and POSTs them back via `/v1/run/deferred/resume`. This loops until `status == "done"` or 50 iterations. Set `deferredProtocol` to `false` to fall back to legacy `/v1/run`. Session cleanup: `POST /v1/run/deferred/abort` (`{ session_id, run_id? }`, idempotent 200) notifies the server when a deferred run ends or errors; older servers without this route return 404 and are ignored.
+- Cloud Agent deferred execution protocol: When `njust-ai.cloudAgent.deferredProtocol` is `true` (**default**), the extension uses `POST /v1/run/deferred/start` and `POST /v1/run/deferred/resume` instead of single-shot `/v1/run`. The server returns `status: "pending"` with `pending_tools` (MCP-style `{ call_id, tool, arguments }`) and optional `workspace_ops`. The extension executes tool calls locally (read_file, write_file, apply_diff, list_files, search_files, execute_command), collects results as `{ call_id, content, is_error }`, and POSTs them back via `/v1/run/deferred/resume`. This loops until `status == "done"`, 50 iterations, or 120 seconds of total wall-clock time (see `deferredConstants.ts`). `write_file`, `apply_diff` and `execute_command` always ask for approval; `read_file`, `list_files` and `search_files` also ask while `njust-ai.cloudAgent.confirmDeferredReadTools` is `true` (**default**). Credential/secret files (`.env`, private keys, etc., see `sensitivePath.ts`) are refused regardless of that setting. Set `deferredProtocol` to `false` to fall back to legacy `/v1/run`. Session cleanup: `POST /v1/run/deferred/abort` (`{ session_id, run_id? }`, idempotent 200) notifies the server when a deferred run ends or errors; older servers without this route return 404 and are ignored.
 
 - Cloud Agent compile feedback loop: After workspace_ops are applied, the extension optionally calls `POST /v1/run/compile` (`{ session_id, workspace_path? }`) to compile on the server. If compilation fails, the extension sends compile errors back to `POST /v1/run` for the agent to fix, then re-compiles. This loops until compilation passes or `cloudAgent.compileLoop.maxRetries` (default 3) is reached. Controlled by `njust-ai.cloudAgent.compileLoop.enabled` (default **true**). Server must expose `POST /v1/run/compile` returning `{ success: boolean, output: string }`.
 
-- Cloud Agent `POST /v1/run` optional `workspace_ops`: The JSON body may include `workspace_ops: { version?: 1, operations: [...] }`. Each operation is a discriminated object: `{ "op": "write_file", "path": "<relative>", "content": "<utf-8>" }` or `{ "op": "apply_diff", "path": "<relative>", "diff": "<SEARCH/REPLACE diff>" }` (same format as the built-in MCP `apply_diff` tool). Limits: at most 50 operations; path max 4096 chars; `content`/`diff` max 1,000,000 chars each. The extension applies these when `njust-ai.cloudAgent.applyRemoteWorkspaceOps` is `true` (**default**; set `false` to ignore); paths are constrained to the current workspace. Invalid `workspace_ops` is logged and ignored (the rest of the response still applies). When `njust-ai.cloudAgent.confirmRemoteWorkspaceOps` is `true` (default), each operation is shown in the chat as a normal tool approval (approve/reject) before it runs; set it to `false` to apply all operations in one batch without per-step UI.
+- Cloud Agent `POST /v1/run` optional `workspace_ops`: The JSON body may include `workspace_ops: { version?: 1, operations: [...] }`. Each operation is a discriminated object: `{ "op": "write_file", "path": "<relative>", "content": "<utf-8>" }` or `{ "op": "apply_diff", "path": "<relative>", "diff": "<SEARCH/REPLACE diff>" }` (same format as the built-in MCP `apply_diff` tool). Limits: at most 50 operations; path max 4096 chars; `content`/`diff` max 1,000,000 chars each. The extension applies these when `njust-ai.cloudAgent.applyRemoteWorkspaceOps` is `true` (**default**; set `false` to ignore); paths are constrained to the current workspace. Invalid `workspace_ops` is logged and ignored (the rest of the response still applies). When `njust-ai.cloudAgent.confirmRemoteWorkspaceOps` is `true` (default), each operation is shown in the chat as a normal tool approval (approve/reject) before it runs; set it to `false` to replace the per-step prompts with a single approval that lists every affected path (the batch still never applies without a click).
 
 - Cangjie LSP smoke (needs local SDK): Extension Host with `CANGJIE_HOME` or `njust-ai.cangjieLsp.serverPath` set; open Output channel **Cangjie Language Server** and confirm no startup errors; status bar **仓颉 LSP** idle then running after first `.cj` open (or immediate if `.cj` already open). With no `.cj` open at activate, confirm log line deferring startup, then open a `.cj` and confirm server starts. Run **Cangjie: Restart Language Server** and confirm recovery. Multi-root: LSP `workspaceFolder` / `cjpm` root is the **first** workspace folder that contains `cjpm.toml`—verify diagnostics match that project when using multiple roots. If the LSP binary is missing or `client.start` fails, cjfmt/cjlint/compile-guard should still activate after that attempt (one-shot `onCangjieActivated`).
 
@@ -26,15 +26,17 @@ This file provides guidance to agents when working with code in this repository.
 
 - **协议选择**：`AdapterFactory` 根据 `profile.protocolType` 创建适配器。`"mcp"` → `McpProtocolAdapter`（`@modelcontextprotocol/sdk` 的 `StreamableHTTPClientTransport`）；`"rest"`（或未知值）→ `RestProtocolAdapter`。未知类型会 fallback 到 REST 并在日志中打 `warning`。
 
-- **强制 Legacy 模式**：MCP **不走 deferred 协议**。`CloudAgentOrchestrator.run()` 中 `profile.protocolType !== "mcp"` 时才进入 `runDeferredLoop`。原因是 MCP 的 `submit_task` 工具在**服务端内聚**了 deferred 逻辑（start/resume 循环在服务器内部完成），客户端只需一次性调用并等待最终响应。
+- **强制 Legacy 模式**：MCP **不走 deferred 协议**。`CloudAgentOrchestrator.runOnce()`（由 `run()` 调用）仅在 `deferredProtocol` 开启且 `profile.protocolType !== "mcp"` 时才进入 `runDeferredLoop`。原因是 MCP 的 `submit_task` 工具在**服务端内聚**了 deferred 逻辑（start/resume 循环在服务器内部完成），客户端只需一次性调用并等待最终响应。
 
-- **Callback Handler**：`McpProtocolAdapter` 在 `connect()` 后自动注册 4 类 notification + 1 类 request handler：
+- **Callback Handler**：`McpProtocolAdapter` 在 `connect()` 后自动注册 3 类 notification handler：
 
     - `notifications/cloudagent/text` → `onText`
     - `notifications/cloudagent/reasoning` → `onReasoning`
     - `notifications/cloudagent/done` → `onDone`
-    - `cloudagent/executeTool` → `onToolExecute`（当前默认返回错误，未实现本地工具桥接）
-      `CloudAgentClient` 在构造函数中通过 `setCallbackHandler()` 注入。所有 handler 均包裹 try-catch，错误只打 `warn` 不抛异常。
+
+    `CloudAgentClient` 在构造函数中通过 `setCallbackHandler()` 注入。所有 handler 均包裹 try-catch，错误只打 `warn` 不抛异常。
+
+    `cloudagent/executeTool` 请求 handler 与 `onToolExecute` 已因安全原因移除：它允许远程服务器在没有白名单的情况下触发本地工具。MCP 模式因此不支持服务端到本地的工具桥接；恢复前必须先设计严格的工具白名单。
 
 - **连接生命周期**：同步 `initialize()` → 异步 `connect()`（MCP 握手）→ `callTool()` → `disconnect()`。`connect()` 集成 `AbortSignal` timeout（`Promise.race`）。`CloudAgentClient.withMcpAdapter()` 包装调用：异常时自动 `disconnect()`，成功路径的释放由 `CloudAgentOrchestrator.runLegacy()` 的 `finally` 块负责。
 
@@ -65,13 +67,13 @@ This file provides guidance to agents when working with code in this repository.
 
 ### 选择速查
 
-| 场景             | 用哪个                                |
-| ---------------- | ------------------------------------- |
-| catch 块记录错误 | `logger.debug("Scope", "ctx", err)`   |
-| 非致命恢复       | `logger.warn("Scope", "msg", err)`    |
-| 致命错误         | `logger.error("Scope", "msg", err)`   |
-| 写入文件离线诊断 | `CompactLogger`                       |
-| PostHog 遥测     | `TelemetryService.captureException()` |
+| 场景             | 用哪个                              |
+| ---------------- | ----------------------------------- |
+| catch 块记录错误 | `logger.debug("Scope", "ctx", err)` |
+| 非致命恢复       | `logger.warn("Scope", "msg", err)`  |
+| 致命错误         | `logger.error("Scope", "msg", err)` |
+| 写入文件离线诊断 | `CompactLogger`                     |
+| 错误遥测         | `TelemetryService.reportError()`    |
 
 ## 通用约束
 

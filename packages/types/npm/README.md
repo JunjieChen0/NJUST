@@ -23,10 +23,10 @@ if (!api) {
 }
 
 // Start a new task with an initial message.
-await api.startNewTask("Hello, NJUST_AI API! Let's make a new project...")
+await api.startNewTask({ text: "Hello, NJUST_AI API! Let's make a new project..." })
 
 // Start a new task with an initial message and images.
-await api.startNewTask("Use this design language", ["data:image/webp;base64,..."])
+await api.startNewTask({ text: "Use this design language", images: ["data:image/webp;base64,..."] })
 
 // Send a message to the current task.
 await api.sendMessage("Can you fix the @problems?")
@@ -44,4 +44,4 @@ await api.pressSecondaryButton()
 "extensionDependencies": ["JunjieChen-YuyaoJiang.njust-ai"]
 ```
 
-For detailed information on the available methods and their usage, refer to the `Njust-AI.d.ts` file.
+For detailed information on the available methods and their usage, refer to the `NJUST_AIAPI` interface in the package's type declarations.

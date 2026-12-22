@@ -11,8 +11,8 @@
 Clone the NJUST_AI repo:
 
 ```sh
-git clone https://github.com/NJUST-AI/NJUST_AI.git
-cd NJUST_AI
+git clone https://github.com/JunjieChen0/NJUST.git
+cd NJUST
 ```
 
 Add your OpenRouter API key:
@@ -20,6 +20,8 @@ Add your OpenRouter API key:
 ```sh
 echo "OPENROUTER_API_KEY=sk-or-v1-[...]" > packages/evals/.env.local
 ```
+
+`pnpm evals` copies `packages/evals/.env.sample` to `.env.development` when that file is missing. Edit the copy before running: replace the `DATABASE_URL` placeholder and set `EVALS_ADMIN_SECRET` to a strong value. Production refuses to start without it.
 
 ### Run
 
@@ -37,7 +39,7 @@ Additionally, you'll find in Docker Desktop that database and redis services are
 
 Navigate to [localhost:3446](http://localhost:3446/) in your browser and click the 🚀 button.
 
-By default an evals run will run all programming exercises in [NJUST_AI Evals](https://github.com/NJUST-AI/NJUST_AI-Evals) repository with the Claude Sonnet 4 model and default settings. For basic configuration you can specify the LLM to use and any subset of the exercises you'd like. For advanced configuration you can import a NJUST_AI settings file which will allow you to run the evals with NJUST_AI configured any way you'd like (this includes custom modes, custom instructions, etc).
+By default an evals run will run all programming exercises in [NJUST_AI Evals](https://github.com/NJUST-AI/NJUST_AI-Evals) repository with default settings. You must choose a model; there is no default. You can also select any subset of the exercises you'd like. For advanced configuration you can import a NJUST_AI settings file which will allow you to run the evals with NJUST_AI configured any way you'd like (this includes custom modes, custom instructions, etc).
 
 <img width="1053" src="https://github.com/user-attachments/assets/2367eef4-6ae9-4ac2-8ee4-80f981046486" />
 
@@ -80,7 +82,7 @@ cd packages/evals && ./scripts/setup.sh
 
 The setup script does the following:
 
-- Installs development tools: Homebrew, asdf, GitHub CLI, pnpm
+- Installs development tools: Homebrew, mise, GitHub CLI, pnpm
 - Installs programming languages: Node.js 20.19.2, Python 3.13.2, Go 1.24.2, Rust 1.85.1, Java 17
 - Sets up VS Code with required extensions
 - Configures Docker services (PostgreSQL, Redis)
@@ -91,43 +93,34 @@ The setup script does the following:
 
 ## Port Configuration
 
-By default, the evals system uses the following ports:
+`docker-compose.yml` binds these ports on `127.0.0.1` when no override is set:
 
-- **PostgreSQL**: 5433 (external) → 5432 (internal)
-- **Redis**: 6380 (external) → 6379 (internal)
-- **Web Service**: 3446 (external) → 3446 (internal)
+- **PostgreSQL**: 5432 (external) → 5432 (internal), override with `EVALS_DB_PORT`
+- **Redis**: 6379 (external) → 6379 (internal), override with `EVALS_REDIS_PORT`
+- **Web Service**: 3446 (external) → 3446 (internal), override with `EVALS_WEB_PORT`
 
-These ports are configured to avoid conflicts with other services that might be running on the standard PostgreSQL (5432) and Redis (6379) ports.
+The `DATABASE_URL` in `.env.sample` points at port 5433, so set `EVALS_DB_PORT=5433` or change the URL to match.
 
 ### Customizing Ports
 
-If you need to use different ports, you can customize them by creating a `.env.local` file in the `packages/evals/` directory:
+Add your preferred ports to `packages/evals/.env.local`:
 
 ```sh
-# Copy the example file and customize as needed
-cp packages/evals/.env.local.example packages/evals/.env.local
+# Avoids the standard PostgreSQL and Redis ports
+EVALS_DB_PORT=5433
+EVALS_REDIS_PORT=6380
+EVALS_WEB_PORT=3446
 ```
 
-Then edit `.env.local` to set your preferred ports:
-
-```sh
-# Custom port configuration
-EVALS_DB_PORT=5434
-EVALS_REDIS_PORT=6381
-EVALS_WEB_PORT=3447
-
-# Optional: Override database URL if needed
-DATABASE_URL=postgres://postgres:password@localhost:5434/evals_development
-```
+The port in `DATABASE_URL` must match `EVALS_DB_PORT` when you connect from the host.
 
 ### Port Conflict Resolution
 
 If you encounter port conflicts when running `pnpm evals`, you have several options:
 
-1. **Use the default configuration** (recommended): The system now uses non-standard ports by default
+1. **Customize ports** (recommended): Use the `.env.local` file to set different ports
 2. **Stop conflicting services**: Temporarily stop other PostgreSQL/Redis services
-3. **Customize ports**: Use the `.env.local` file to set different ports
-4. **Use Docker networks**: Run services in isolated Docker networks
+3. **Use Docker networks**: Run services in isolated Docker networks
 
 ## Troubleshooting
 

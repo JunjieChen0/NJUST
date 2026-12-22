@@ -45,6 +45,18 @@ Layer 4: NetworkGuard (网络命令限制)
 - Layer 3：基于 auto-approval 配置的最长前缀匹配白名单
 - Layer 4：限制出站网络命令（`curl`、`wget` 到非本地地址）
 
+## 更新（2026-12-21）
+
+当前实现与上面的四层示意有以下差异：
+
+- `commandSafety.ts` 调用 `BashCommandAnalyzer`，并补充 SQL 和环境变量修改等规则；两者不是先后独立的两层。
+- `networkGuard` 用于扩展自身发出的 HTTP 请求（网页抓取、搜索、Cloud Agent、错误上报），不检查终端里的 `curl` / `wget`。
+- 执行前由 `src/services/sandbox/commandSecurity.ts` 的 `assertCommandSecurity` 统一检查：命令替换对所有来源一律拒绝；MCP 和 Cloud Agent 来源还禁止命令串联与重定向。
+- bypass 模式下，`forbidden` 命令、显式 `deny` 规则和分类器拦截仍然生效，显式 `ask` 规则仍会询问；一小组灾难性命令仍需确认。
+- 权限状态刷新失败或规则配置非法时，按“全部询问”处理。
+
+排查误报时以[命令拦截排障](../runbooks/003-command-interception-false-positive.md)中的实现位置为准。
+
 ## Consequences
 
 **正向：**
