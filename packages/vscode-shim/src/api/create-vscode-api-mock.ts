@@ -25,6 +25,7 @@ import {
 	LanguageModelToolResultPart,
 	FileSystemError,
 } from "../classes/Additional.js"
+import * as languageFeatures from "../classes/LanguageFeatures.js"
 import { CancellationTokenSource } from "../classes/CancellationToken.js"
 import { StatusBarItem } from "../classes/StatusBarItem.js"
 import { ExtensionContextImpl } from "../context/ExtensionContext.js"
@@ -160,6 +161,7 @@ export function createVSCodeAPIMock(
 		},
 		CancellationTokenSource,
 		CodeLens,
+		...languageFeatures,
 		LanguageModelTextPart,
 		LanguageModelToolCallPart,
 		LanguageModelToolResultPart,
@@ -207,6 +209,13 @@ export function createVSCodeAPIMock(
 			registerDocumentFormattingEditProvider: () => ({ dispose: () => {} }),
 			registerDocumentRangeFormattingEditProvider: () => ({ dispose: () => {} }),
 			registerSignatureHelpProvider: () => ({ dispose: () => {} }),
+			registerFoldingRangeProvider: () => ({ dispose: () => {} }),
+			registerDocumentSemanticTokensProvider: () => ({ dispose: () => {} }),
+			registerInlayHintsProvider: () => ({ dispose: () => {} }),
+			registerCallHierarchyProvider: () => ({ dispose: () => {} }),
+			registerTypeHierarchyProvider: () => ({ dispose: () => {} }),
+			registerInlineCompletionItemProvider: () => ({ dispose: () => {} }),
+			onDidChangeDiagnostics: () => ({ dispose: () => {} }),
 			getDiagnostics: (uri?: Uri): [Uri, Diagnostic[]][] | Diagnostic[] => {
 				// In CLI mode, we don't have real diagnostics
 				// Return empty array or empty diagnostics for the specific URI
@@ -271,8 +280,19 @@ export function createVSCodeAPIMock(
 		debug: {
 			onDidStartDebugSession: () => ({ dispose: () => {} }),
 			onDidTerminateDebugSession: () => ({ dispose: () => {} }),
+			registerDebugAdapterDescriptorFactory: () => ({ dispose: () => {} }),
+			registerDebugConfigurationProvider: () => ({ dispose: () => {} }),
+		},
+		// The CLI has no chat panel, so participants never receive requests
+		chat: {
+			createChatParticipant: (id: string) => ({
+				id,
+				onDidReceiveFeedback: () => ({ dispose: () => {} }),
+				dispose: () => {},
+			}),
 		},
 		tasks: {
+			registerTaskProvider: () => ({ dispose: () => {} }),
 			onDidStartTask: () => ({ dispose: () => {} }),
 			onDidEndTask: () => ({ dispose: () => {} }),
 		},

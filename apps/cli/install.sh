@@ -1,18 +1,19 @@
 #!/bin/sh
 # NJUST_AI CLI Installer
-# Usage: curl -fsSL https://github.com/NJUST-AI/NJUST_AI/releases/latest/download/install.sh | sh
+# Usage: curl -fsSL https://raw.githubusercontent.com/JunjieChen0/NJUST/main/apps/cli/install.sh | sh
 #
 # Environment variables:
 #   NJUST_AI_INSTALL_DIR   - Installation directory (default: ~/.njust-ai/cli)
 #   NJUST_AI_BIN_DIR       - Binary symlink directory (default: ~/.local/bin)
 #   NJUST_AI_VERSION       - Specific version to install (default: latest)
+#   NJUST_AI_LOCAL_TARBALL - Path to a trusted local tarball to install (skips download and checksum)
 
 set -e
 
 # Configuration
 INSTALL_DIR="${NJUST_AI_INSTALL_DIR:-$HOME/.njust-ai/cli}"
 BIN_DIR="${NJUST_AI_BIN_DIR:-$HOME/.local/bin}"
-REPO="NJUST-AI/NJUST_AI"
+REPO="JunjieChen0/NJUST"
 MIN_NODE_VERSION=20
 
 # Color output (only if terminal supports it)
@@ -83,6 +84,20 @@ detect_platform() {
 
 # Get latest release version or use specified version
 get_version() {
+    if [ -n "$NJUST_AI_LOCAL_TARBALL" ]; then
+        if [ ! -f "$NJUST_AI_LOCAL_TARBALL" ]; then
+            error "Local tarball not found: $NJUST_AI_LOCAL_TARBALL"
+        fi
+        # The health check compares versions, so default to the one inside the tarball
+        VERSION="${NJUST_AI_VERSION:-$(tar -xzOf "$NJUST_AI_LOCAL_TARBALL" "njust-ai-cli-${PLATFORM}/package.json" 2>/dev/null |
+            node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version' 2>/dev/null)}" || VERSION=""
+        if [ -z "$VERSION" ]; then
+            error "Could not read the version from $NJUST_AI_LOCAL_TARBALL. Is it a $PLATFORM CLI tarball?"
+        fi
+        info "Using local tarball version: $VERSION"
+        return
+    fi
+
     if [ -n "$NJUST_AI_VERSION" ]; then
         VERSION="$NJUST_AI_VERSION"
         info "Using specified version: $VERSION"
@@ -159,16 +174,8 @@ if (latestVersion) {
 }
 
 
-# Download and extract
-download_and_install() {
-    TARBALL="njust-ai-cli-${PLATFORM}.tar.gz"
-
-    # Create temp directory in install dir's parent to ensure same filesystem for atomic mv
-    INSTALL_PARENT=$(dirname "$INSTALL_DIR")
-    mkdir -p "$INSTALL_PARENT"
-    TMP_DIR=$(mktemp -d "$INSTALL_PARENT/.njust-ai-install-XXXXXX")
-    trap 'rm -rf "$TMP_DIR"' EXIT
-
+# Download the release tarball into TMP_DIR and verify it against the manifest
+download_release() {
     # Download and parse manifest (unified with TS upgrader)
     MANIFEST_URL="https://github.com/$REPO/releases/download/cli-v${VERSION}/cli-manifest.json"
     info "Fetching manifest from $MANIFEST_URL..."
@@ -302,6 +309,24 @@ Actual:   $ACTUAL_HASH
 The downloaded file may be corrupted or tampered with."
     fi
     info "✓ Checksum verified"
+}
+
+# Fetch the tarball and install it
+download_and_install() {
+    TARBALL="njust-ai-cli-${PLATFORM}.tar.gz"
+
+    # Create temp directory in install dir's parent to ensure same filesystem for atomic mv
+    INSTALL_PARENT=$(dirname "$INSTALL_DIR")
+    mkdir -p "$INSTALL_PARENT"
+    TMP_DIR=$(mktemp -d "$INSTALL_PARENT/.njust-ai-install-XXXXXX")
+    trap 'rm -rf "$TMP_DIR"' EXIT
+
+    if [ -n "$NJUST_AI_LOCAL_TARBALL" ]; then
+        info "Using local tarball: $NJUST_AI_LOCAL_TARBALL (checksum not verified)"
+        cp "$NJUST_AI_LOCAL_TARBALL" "$TMP_DIR/$TARBALL"
+    else
+        download_release
+    fi
 
     # Path traversal check: inspect tarball contents before extraction
     info "Checking tarball contents for path traversal..."

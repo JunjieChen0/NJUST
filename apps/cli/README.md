@@ -13,24 +13,38 @@ This CLI uses the `@njust-ai/vscode-shim` package to provide a VSCode API compat
 Install the NJUST_AI CLI with a single command:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NJUST-AI/NJUST_AI/main/apps/cli/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JunjieChen0/NJUST/main/apps/cli/install.sh | sh
 ```
 
 **Requirements:**
 
 - Node.js 20 or higher
-- macOS Apple Silicon (M1/M2/M3/M4) or Linux x64
+- macOS Apple Silicon, Linux x64/ARM64 or Windows x64/ARM64 (Windows needs the manual steps below)
+
+**Windows:**
+
+The install script does not support Windows. Download `njust-ai-cli-win32-x64.tar.gz` (or `win32-arm64`) from the [releases page](https://github.com/JunjieChen0/NJUST/releases), then run in PowerShell from the download folder:
+
+```powershell
+$dir = "$HOME\.njust-ai\cli"
+New-Item -ItemType Directory -Force $dir
+& "$env:SystemRoot\System32\tar.exe" -xzf njust-ai-cli-win32-x64.tar.gz -C $dir --strip-components=1
+Push-Location $dir; npm install --omit=dev --ignore-scripts; Pop-Location
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir\bin", "User")
+```
+
+Open a new terminal and run `njust-ai --version`. Later updates only need `njust-ai upgrade`.
 
 **Custom installation directory:**
 
 ```bash
-NJUST_AI_INSTALL_DIR=/opt/Njust-AI NJUST_AI_BIN_DIR=/usr/local/bin curl -fsSL ... | sh
+curl -fsSL ... | NJUST_AI_INSTALL_DIR=/opt/Njust-AI NJUST_AI_BIN_DIR=/usr/local/bin sh
 ```
 
 **Install a specific version:**
 
 ```bash
-NJUST_AI_VERSION=0.1.0 curl -fsSL https://raw.githubusercontent.com/NJUST-AI/NJUST_AI/main/apps/cli/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JunjieChen0/NJUST/main/apps/cli/install.sh | NJUST_AI_VERSION=0.1.0 sh
 ```
 
 ### Updating
@@ -38,7 +52,7 @@ NJUST_AI_VERSION=0.1.0 curl -fsSL https://raw.githubusercontent.com/NJUST-AI/NJU
 Re-run the install script to update to the latest version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NJUST-AI/NJUST_AI/main/apps/cli/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JunjieChen0/NJUST/main/apps/cli/install.sh | sh
 ```
 
 Or run:
@@ -50,8 +64,10 @@ njust-ai upgrade
 ### Uninstalling
 
 ```bash
-rm -rf ~/.njust_ai/cli ~/.local/bin/njust-ai
+rm -rf ~/.njust-ai/cli ~/.local/bin/njust-ai
 ```
+
+These are the installer's default locations; adjust them if you set `NJUST_AI_INSTALL_DIR` or `NJUST_AI_BIN_DIR`. Settings and credentials live separately in `~/.njust_ai/` and are not removed.
 
 ### Development Installation
 
@@ -91,7 +107,7 @@ In interactive mode:
 - Tool executions are auto-approved
 - Commands are auto-approved
 - Followup questions show suggestions with a 60-second timeout, then auto-select the first suggestion
-- Browser and MCP actions are auto-approved
+- MCP actions are auto-approved
 
 ### Approval-Required Mode (`--require-approval`)
 
@@ -103,7 +119,7 @@ njust-ai "Refactor the utils.ts file" --require-approval -w ~/Documents/my-proje
 
 In approval-required mode:
 
-- Tool, command, browser, and MCP actions prompt for yes/no approval
+- Tool, command, and MCP actions prompt for yes/no approval
 - Followup questions wait for manual input (no auto-timeout)
 
 ### Print Mode (`--print`)
@@ -118,6 +134,8 @@ njust-ai --print "Summarize this repository"
 njust-ai --print --create-with-session-id 018f7fc8-7c96-7f7c-98aa-2ec4ff7f6d87 "Summarize this repository"
 ```
 
+To resume an earlier task, use `--continue` for the most recent one in the workspace or `--session-id <session-id>` for a specific one. `njust-ai list sessions` shows the available IDs.
+
 In non-interactive runs (print/stream modes), writes to protected configuration files
 (`.rooignore`, `.njust_ai/*`, and other sensitive config files) are **denied by default**.
 The run continues; only that tool call is rejected. To allow such writes, pass
@@ -129,7 +147,7 @@ njust-ai --print --allow-protected-write "Update the ignore rules"
 
 ### Stdin Stream Mode (`--stdin-prompt-stream`)
 
-For programmatic control (one process, multiple prompts), use `--stdin-prompt-stream` with `--print`.
+For programmatic control (one process, multiple prompts), use `--stdin-prompt-stream` with `--print` and `--output-format stream-json`.
 Send NDJSON commands via stdin:
 
 ```bash
@@ -158,9 +176,11 @@ The `auth login` command:
 
 1. Opens your browser to authenticate with NJUST_AI Cloud
 2. Receives a secure token via localhost callback
-3. Stores the token in `~/.config/njust-ai/credentials.json`
+3. Stores the token encrypted in `~/.njust_ai/cli-credentials.enc`
 
-Tokens are valid for 90 days. The CLI will prompt you to re-authenticate when your token expires.
+The token's own expiry time decides how long it stays valid; `njust-ai auth status` reports it. Log in again after it expires.
+
+The authentication service address has no built-in default. Set `NJUST_AI_AUTH_BASE_URL` before running `auth login` (see [Environment Variables](#environment-variables)).
 
 **Authentication Flow:**
 
@@ -190,9 +210,12 @@ Tokens are valid for 90 days. The CLI will prompt you to re-authenticate when yo
 | `[prompt]`                              | Your prompt (positional argument, optional)                                             | None                                          |
 | `--prompt-file <path>`                  | Read prompt from a file instead of command line argument                                | None                                          |
 | `--create-with-session-id <session-id>` | Create a new task using the provided session ID (UUID)                                  | None                                          |
+| `--session-id <session-id>`             | Resume a specific task by session ID                                                    | None                                          |
+| `-c, --continue`                        | Resume the most recent task in the current workspace                                    | `false`                                       |
 | `-w, --workspace <path>`                | Workspace path to operate in                                                            | Current directory                             |
 | `-p, --print`                           | Print response and exit (non-interactive mode)                                          | `false`                                       |
-| `--stdin-prompt-stream`                 | Read NDJSON control commands from stdin (requires `--print`)                            | `false`                                       |
+| `--stdin-prompt-stream`                 | Read NDJSON commands from stdin (needs `--print` and `--output-format stream-json`)     | `false`                                       |
+| `--signal-only-exit`                    | Only terminate on SIGINT/SIGTERM (intended for stdin stream harnesses)                  | `false`                                       |
 | `-e, --extension <path>`                | Path to the extension bundle directory                                                  | Auto-detected                                 |
 | `-d, --debug`                           | Enable debug output (includes detailed debug information, prompts, paths, etc)          | `false`                                       |
 | `-a, --require-approval`                | Require manual approval before actions execute                                          | `false`                                       |
@@ -204,9 +227,22 @@ Tokens are valid for 90 days. The CLI will prompt you to re-authenticate when yo
 | `--terminal-shell <path>`               | Absolute shell path for inline terminal command execution                               | Auto-detected shell                           |
 | `-r, --reasoning-effort <effort>`       | Reasoning effort level (unspecified, disabled, none, minimal, low, medium, high, xhigh) | `medium`                                      |
 | `--consecutive-mistake-limit <n>`       | Consecutive error/repetition limit before guidance prompt (`0` disables the limit)      | `10`                                          |
+| `--exit-on-error`                       | Exit on API request errors instead of retrying                                          | `false`                                       |
 | `--ephemeral`                           | Run without persisting state (uses temporary storage)                                   | `false`                                       |
 | `--oneshot`                             | Exit upon task completion                                                               | `false`                                       |
 | `--output-format <format>`              | Output format with `--print`: `text`, `json`, or `stream-json`                          | `text`                                        |
+
+## List and Upgrade Commands
+
+| Command                  | Description                           |
+| ------------------------ | ------------------------------------- |
+| `njust-ai list commands` | List available slash commands         |
+| `njust-ai list modes`    | List available modes                  |
+| `njust-ai list models`   | List available Njust-AI models        |
+| `njust-ai list sessions` | List task sessions                    |
+| `njust-ai upgrade`       | Upgrade the CLI to the latest version |
+
+The `list` commands print JSON by default; add `--format text` for plain text.
 
 ## Auth Commands
 
@@ -229,11 +265,13 @@ The CLI will look for API keys in environment variables if not provided via `--a
 | gemini            | `GOOGLE_API_KEY`            |
 | vercel-ai-gateway | `VERCEL_AI_GATEWAY_API_KEY` |
 
-**Authentication Environment Variables:**
+**Service Environment Variables:**
 
-| Variable               | Description                     |
-| ---------------------- | ------------------------------- |
-| `NJUST_AI_WEB_APP_URL` | Override the NJUST_AI Cloud URL |
+| Variable                 | Description                                    |
+| ------------------------ | ---------------------------------------------- |
+| `NJUST_AI_AUTH_BASE_URL` | Authentication service address (no default)    |
+| `NJUST_AI_SDK_BASE_URL`  | NJUST_AI Cloud API address (no default)        |
+| `NJUST_AI_PROVIDER_URL`  | `njust-ai` provider proxy address (no default) |
 
 ## Architecture
 
@@ -276,8 +314,10 @@ The CLI will look for API keys in environment variables if not provided via `--a
 
 ## Development
 
+Run these from `apps/cli`:
+
 ```bash
-# Run directly from source (no build required)
+# Run directly from source (no CLI build required; the extension bundle must exist)
 pnpm dev --provider njust-ai --api-key $NJUST_AI_API_KEY --print "Hello"
 
 # Run tests
@@ -290,11 +330,7 @@ pnpm check-types
 pnpm lint
 ```
 
-By default the `start` script points `NJUST_AI_PROVIDER_URL` at `http://localhost:8080/proxy` for local development. To point at the production API instead, override the environment variable:
-
-```bash
-pnpm dev --provider njust-ai --api-key $NJUST_AI_API_KEY --print "Hello"
-```
+`pnpm dev` uses the service addresses from your environment. `pnpm dev:local` presets them to local services (`localhost:3000`, `localhost:3001` and `http://localhost:8080/proxy`); it uses POSIX environment syntax, so run it from a POSIX shell.
 
 ## Releasing
 
@@ -309,7 +345,7 @@ To trigger a release:
 
 The workflow will:
 
-1. Build the CLI on all platforms (macOS Apple Silicon, Linux x64)
+1. Build the CLI on all platforms (macOS Apple Silicon, Linux x64/ARM64, Windows x64/ARM64)
 2. Create platform-specific tarballs with bundled ripgrep
 3. Verify each tarball
 4. Create a GitHub release with all tarballs attached

@@ -113,6 +113,11 @@ export class WorkspaceAPI {
 		return this._onDidCloseTextDocument.event(listener)
 	}
 
+	// The mock never saves editor buffers, so this event does not fire
+	onDidSaveTextDocument(_listener: (event: TextDocument) => void): Disposable {
+		return { dispose: () => {} }
+	}
+
 	getConfiguration(section?: string): WorkspaceConfiguration {
 		return new MockWorkspaceConfiguration(section, this.context)
 	}

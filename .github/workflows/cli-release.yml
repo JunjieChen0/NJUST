@@ -43,6 +43,11 @@ jobs:
 
     runs-on: ${{ matrix.runs-on }}
 
+    # The scripts below use bash syntax; Windows runners default to PowerShell.
+    defaults:
+      run:
+        shell: bash
+
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -124,39 +129,30 @@ jobs:
 
           # Find and copy ripgrep binary.
           echo "Looking for ripgrep binary..."
-          RIPGREP_PATH=$(find node_modules -path "*/@vscode/ripgrep/bin/rg" -type f 2>/dev/null | head -1)
+          case "$PLATFORM" in
+            win32-*) RG_NAME="rg.exe" ;;
+            *) RG_NAME="rg" ;;
+          esac
+          RIPGREP_PATH=$(find node_modules -path "*/@vscode/ripgrep/bin/$RG_NAME" -type f 2>/dev/null | head -1 || true)
           if [ -n "$RIPGREP_PATH" ] && [ -f "$RIPGREP_PATH" ]; then
             echo "Found ripgrep at: $RIPGREP_PATH"
             mkdir -p "$RELEASE_DIR/node_modules/@vscode/ripgrep/bin"
             cp "$RIPGREP_PATH" "$RELEASE_DIR/node_modules/@vscode/ripgrep/bin/"
-            chmod +x "$RELEASE_DIR/node_modules/@vscode/ripgrep/bin/rg"
+            chmod +x "$RELEASE_DIR/node_modules/@vscode/ripgrep/bin/$RG_NAME"
             mkdir -p "$RELEASE_DIR/bin"
             cp "$RIPGREP_PATH" "$RELEASE_DIR/bin/"
-            chmod +x "$RELEASE_DIR/bin/rg"
+            chmod +x "$RELEASE_DIR/bin/$RG_NAME"
           else
             echo "Warning: ripgrep binary not found"
           fi
 
-          # Create the wrapper script
-          echo "Creating wrapper script..."
-          printf '%s\n' '#!/usr/bin/env node' \
-            '' \
-            "import { fileURLToPath } from 'url';" \
-            "import { dirname, join } from 'path';" \
-            '' \
-            'const __filename = fileURLToPath(import.meta.url);' \
-            'const __dirname = dirname(__filename);' \
-            '' \
-            '// Set environment variables for the CLI' \
-            "process.env.NJUST_AI_CLI_ROOT = join(__dirname, '..');" \
-            "process.env.NJUST_AI_EXTENSION_PATH = join(__dirname, '..', 'extension');" \
-            "process.env.NJUST_AI_RIPGREP_PATH = join(__dirname, 'rg');" \
-            '' \
-            '// Import and run the actual CLI' \
-            "await import(join(__dirname, '..', 'lib', 'index.js'));" \
-            > "$RELEASE_DIR/bin/njust-ai"
-
+          # Copy the launcher
+          echo "Copying launcher..."
+          cp apps/cli/scripts/launcher/njust-ai "$RELEASE_DIR/bin/"
           chmod +x "$RELEASE_DIR/bin/njust-ai"
+          case "$PLATFORM" in
+            win32-*) cp apps/cli/scripts/launcher/njust-ai.cmd "$RELEASE_DIR/bin/" ;;
+          esac
 
           # Create empty .env file.
           touch "$RELEASE_DIR/.env"
@@ -199,6 +195,21 @@ jobs:
           test -f "$VERIFY_DIR/njust-ai-cli-${PLATFORM}/lib/index.js" || { echo "Missing lib/index.js"; exit 1; }
           test -f "$VERIFY_DIR/njust-ai-cli-${PLATFORM}/package.json" || { echo "Missing package.json"; exit 1; }
           test -d "$VERIFY_DIR/njust-ai-cli-${PLATFORM}/extension" || { echo "Missing extension directory"; exit 1; }
+
+          # Check the packaged CLI actually starts, using the same install step as the installer.
+          cd "$VERIFY_DIR/njust-ai-cli-${PLATFORM}"
+          npm install --omit=dev --ignore-scripts --silent
+          case "$PLATFORM" in
+            win32-*)
+              test -f bin/rg.exe || { echo "Missing bin/rg.exe"; exit 1; }
+              cmd //c "bin\\njust-ai.cmd --version"
+              ;;
+            *)
+              test -f bin/rg || { echo "Missing bin/rg"; exit 1; }
+              ./bin/njust-ai --version
+              ;;
+          esac
+          cd "$GITHUB_WORKSPACE"
 
           echo "Tarball verification passed!"
 
@@ -303,7 +314,7 @@ jobs:
               artifacts[platform] = {
                 platform: platform,
                 filename: baseName,
-                url: 'https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v' + version + '/' + baseName,
+                url: 'https://github.com/JunjieChen0/NJUST/releases/download/cli-v' + version + '/' + baseName,
                 size: size,
                 sha256: sha256
               }
@@ -415,7 +426,7 @@ jobs:
           echo "" >> "$NOTES_FILE"
           echo "Or install a specific version:" >> "$NOTES_FILE"
           echo '```bash' >> "$NOTES_FILE"
-          echo "NJUST_AI_VERSION=$VERSION curl -fsSL https://github.com/$REPO/releases/download/cli-v$VERSION/install.sh | sh" >> "$NOTES_FILE"
+          echo "curl -fsSL https://github.com/$REPO/releases/download/cli-v$VERSION/install.sh | NJUST_AI_VERSION=$VERSION sh" >> "$NOTES_FILE"
           echo '```' >> "$NOTES_FILE"
           echo "" >> "$NOTES_FILE"
           echo "## Requirements" >> "$NOTES_FILE"

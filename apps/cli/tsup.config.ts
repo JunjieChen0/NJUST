@@ -9,7 +9,12 @@ export default defineConfig({
 	target: "node20",
 	platform: "node",
 	banner: {
-		js: "#!/usr/bin/env node",
+		// Bundled CommonJS dependencies (undici) call require() for Node built-ins, which ESM lacks.
+		js: [
+			"#!/usr/bin/env node",
+			'import { createRequire as __createRequire } from "module"',
+			"const require = __createRequire(import.meta.url)",
+		].join("\n"),
 	},
 	// Bundle workspace packages that export TypeScript
 	noExternal: ["@njust-ai/core", "@njust-ai/core/cli", "@njust-ai/types", "@njust-ai/vscode-shim"],

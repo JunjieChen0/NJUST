@@ -8,12 +8,15 @@ import * as os from "os"
 import { VERSION } from "@/lib/utils/version.js"
 import { isRecord } from "@/lib/utils/guards.js"
 
-const RELEASES_URL = "https://api.github.com/repos/NJUST-AI/NJUST_AI/releases?per_page=100"
-const RELEASES_DOWNLOAD_BASE = "https://github.com/NJUST-AI/NJUST_AI/releases/download"
+const RELEASES_URL = "https://api.github.com/repos/JunjieChen0/NJUST/releases?per_page=100"
+const RELEASES_DOWNLOAD_BASE = "https://github.com/JunjieChen0/NJUST/releases/download"
 const ALLOWED_HOSTS = new Set(["github.com", "objects.githubusercontent.com"])
-const ALLOWED_REPO_PATH_PREFIX = "/NJUST-AI/NJUST_AI/"
+const ALLOWED_REPO_PATH_PREFIX = "/JunjieChen0/NJUST/"
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
 const MAX_TARBALL_SIZE = 500 * 1024 * 1024
+const IS_WINDOWS = process.platform === "win32"
+// Git's GNU tar may come first in PATH on Windows and reads "C:" as a remote host.
+const TAR_COMMAND = IS_WINDOWS ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar"
 
 export interface UpgradeOptions {
 	currentVersion?: string
@@ -320,7 +323,7 @@ export async function downloadAndVerify(
  */
 async function verifyTarballPaths(tarballPath: string): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const child = spawn("tar", ["-tzf", tarballPath], { stdio: "pipe", shell: process.platform === "win32" })
+		const child = spawn(TAR_COMMAND, ["-tzf", tarballPath], { stdio: "pipe" })
 		const chunks: Buffer[] = []
 		child.stdout.on("data", (chunk) => chunks.push(chunk))
 		child.once("error", reject)
@@ -345,9 +348,8 @@ async function verifyTarballPaths(tarballPath: string): Promise<void> {
 
 async function extractTarball(tarballPath: string, destDir: string): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const child = spawn("tar", ["-xzf", tarballPath, "-C", destDir, "--strip-components=1"], {
+		const child = spawn(TAR_COMMAND, ["-xzf", tarballPath, "-C", destDir, "--strip-components=1"], {
 			stdio: "pipe",
-			shell: process.platform === "win32",
 		})
 
 		child.once("error", reject)
@@ -453,13 +455,14 @@ async function pathExists(p: string): Promise<boolean> {
 
 /**
  * Run a minimal health check on the newly installed CLI.
- * Spawns `<installDir>/bin/njust-ai --version` and verifies it exits successfully.
+ * Runs `<installDir>/bin/njust-ai --version` with the current Node.js (Windows cannot
+ * execute the extensionless launcher directly) and verifies it exits successfully.
  */
 async function runHealthCheck(installDir: string): Promise<void> {
 	const binPath = path.join(installDir, "bin", "njust-ai")
 
 	return new Promise((resolve, reject) => {
-		const child = spawn(binPath, ["--version"], {
+		const child = spawn(process.execPath, [binPath, "--version"], {
 			stdio: "pipe",
 			timeout: 15_000,
 		})
@@ -554,11 +557,14 @@ export async function secureUpgrade(options: SecureUpgradeOptions = {}): Promise
 		const binDir = options.binDir ?? process.env.NJUST_AI_BIN_DIR ?? path.join(os.homedir(), ".local", "bin")
 		const symlinkPath = path.join(binDir, "njust-ai")
 		let oldSymlinkExists = false
-		try {
-			await fs.lstat(symlinkPath)
-			oldSymlinkExists = true
-		} catch {
-			// No existing symlink
+		// Windows has no symlink (creating one needs elevation): <installDir>\bin is on PATH instead
+		if (!IS_WINDOWS) {
+			try {
+				await fs.lstat(symlinkPath)
+				oldSymlinkExists = true
+			} catch {
+				// No existing symlink
+			}
 		}
 
 		// Step 9: Atomic swap (backup old install, install new)
@@ -572,9 +578,11 @@ export async function secureUpgrade(options: SecureUpgradeOptions = {}): Promise
 			hasBackupSymlink = true
 		}
 
-		await fs.mkdir(binDir, { recursive: true })
 		try {
-			await fs.symlink(path.join(installDir, "bin", "njust-ai"), symlinkPath)
+			if (!IS_WINDOWS) {
+				await fs.mkdir(binDir, { recursive: true })
+				await fs.symlink(path.join(installDir, "bin", "njust-ai"), symlinkPath)
+			}
 		} catch (err) {
 			// Restore old symlink if new one fails
 			if (hasBackupSymlink) {
@@ -597,10 +605,8 @@ export async function secureUpgrade(options: SecureUpgradeOptions = {}): Promise
 			console.error("Health check failed, rolling back...")
 
 			// Restore old symlink
-			try {
-				await fs.unlink(symlinkPath)
-			} catch {
-				// ignore
+			if (!IS_WINDOWS) {
+				await fs.unlink(symlinkPath).catch(() => {})
 			}
 			if (hasBackupSymlink) {
 				await fs.rename(backupSymlinkPath, symlinkPath).catch(() => {})

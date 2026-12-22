@@ -1,0 +1,17 @@
+#!/usr/bin/env node
+
+// Entry point of the release tarball; copied to bin/ by scripts/build.sh and cli-release.yml.
+
+import { fileURLToPath } from "url"
+import { delimiter, dirname, join } from "path"
+
+const binDir = dirname(fileURLToPath(import.meta.url))
+
+process.env.NJUST_AI_CLI_ROOT = join(binDir, "..")
+process.env.NJUST_AI_EXTENSION_PATH = join(binDir, "..", "extension")
+
+// npm install prunes the ripgrep copy in node_modules, so keep the one in bin/ reachable.
+process.env.PATH = [process.env.PATH, binDir].filter(Boolean).join(delimiter)
+
+// Relative specifier: absolute Windows paths are not valid ESM specifiers.
+await import("../lib/index.js")

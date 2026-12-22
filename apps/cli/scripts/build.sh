@@ -186,30 +186,9 @@ create_tarball() {
         warn "ripgrep binary not found - users will need ripgrep installed"
     fi
 
-    # Create the wrapper script
-    info "Creating wrapper script..."
-    cat > "$RELEASE_DIR/bin/njust-ai" << 'WRAPPER_EOF'
-#!/usr/bin/env node
-
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
-import { existsSync } from 'fs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// Set environment variables for the CLI
-process.env.NJUST_AI_CLI_ROOT = join(__dirname, '..');
-process.env.NJUST_AI_EXTENSION_PATH = join(__dirname, '..', 'extension');
-const ripgrepPath = join(__dirname, 'rg');
-if (existsSync(ripgrepPath)) {
-  process.env.NJUST_AI_RIPGREP_PATH = ripgrepPath;
-}
-
-// Import and run the actual CLI
-await import(join(__dirname, '..', 'lib', 'index.js'));
-WRAPPER_EOF
-
+    # Copy the launcher
+    info "Copying launcher..."
+    cp "$CLI_DIR/scripts/launcher/njust-ai" "$RELEASE_DIR/bin/"
     chmod +x "$RELEASE_DIR/bin/njust-ai"
 
     # Create empty .env file

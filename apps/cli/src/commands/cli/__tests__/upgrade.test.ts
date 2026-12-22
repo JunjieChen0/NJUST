@@ -7,7 +7,10 @@ import {
 	downloadAndVerify,
 	atomicSwap,
 	buildManifestUrl,
+	secureUpgrade,
 } from "../upgrade.js"
+import { execFileSync } from "child_process"
+import * as crypto from "crypto"
 import * as os from "os"
 import * as fs from "fs/promises"
 import * as path from "path"
@@ -111,7 +114,7 @@ describe("fetchManifest", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
 					size: 1000,
 					sha256: "a".repeat(64),
 				},
@@ -143,7 +146,7 @@ describe("fetchManifest", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
 					size: 1000,
 					sha256: "a".repeat(64),
 				},
@@ -161,7 +164,7 @@ describe("fetchManifest", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
 					size: 1000,
 					sha256: "short",
 				},
@@ -215,7 +218,7 @@ describe("fetchManifest", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
 					sha256: "a".repeat(64),
 				},
 			},
@@ -243,7 +246,7 @@ describe("downloadAndVerify", () => {
 		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "test-"))
 		await expect(
 			downloadAndVerify(
-				"https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/test.tar.gz",
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
 				"short",
 				100,
 				tmpDir,
@@ -281,7 +284,7 @@ describe("downloadAndVerify", () => {
 
 		await expect(
 			downloadAndVerify(
-				"https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/test.tar.gz",
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
 				"a".repeat(64),
 				100,
 				tmpDir,
@@ -306,7 +309,7 @@ describe("downloadAndVerify", () => {
 
 		await expect(
 			downloadAndVerify(
-				"https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/test.tar.gz",
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
 				"a".repeat(64),
 				100,
 				tmpDir,
@@ -331,7 +334,7 @@ describe("downloadAndVerify", () => {
 
 		await expect(
 			downloadAndVerify(
-				"https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/test.tar.gz",
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
 				"b".repeat(64),
 				5,
 				tmpDir,
@@ -363,7 +366,7 @@ describe("upgrade (default secure path)", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.1.4/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.1.4/njust-ai-cli-linux-x64.tar.gz",
 					size: 1000,
 					sha256: "a".repeat(64),
 				},
@@ -391,7 +394,7 @@ describe("upgrade (default secure path)", () => {
 describe("buildManifestUrl", () => {
 	it("builds a versioned manifest URL", () => {
 		const url = buildManifestUrl("0.2.0")
-		expect(url).toBe("https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/cli-manifest.json")
+		expect(url).toBe("https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/cli-manifest.json")
 	})
 
 	it("does not use releases/latest/download", () => {
@@ -411,7 +414,7 @@ describe("fetchManifest consistency validation", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.3.0/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.3.0/njust-ai-cli-linux-x64.tar.gz",
 					size: 1000,
 					sha256: "a".repeat(64),
 				},
@@ -429,7 +432,7 @@ describe("fetchManifest consistency validation", () => {
 				"linux-x64": {
 					platform: "darwin-arm64", // mismatch!
 					filename: "njust-ai-cli-linux-x64.tar.gz",
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/njust-ai-cli-linux-x64.tar.gz",
 					size: 1000,
 					sha256: "a".repeat(64),
 				},
@@ -447,7 +450,7 @@ describe("fetchManifest consistency validation", () => {
 				"linux-x64": {
 					platform: "linux-x64",
 					filename: "wrong-filename.tar.gz", // mismatch!
-					url: "https://github.com/NJUST-AI/NJUST_AI/releases/download/cli-v0.2.0/wrong-filename.tar.gz",
+					url: "https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/wrong-filename.tar.gz",
 					size: 1000,
 					sha256: "a".repeat(64),
 				},
@@ -455,6 +458,102 @@ describe("fetchManifest consistency validation", () => {
 		}
 		const fetchImpl = (async () => createFetchResponse(manifest)) as typeof fetch
 		await expect(fetchManifest("0.2.0", fetchImpl)).rejects.toThrow("failed validation")
+	})
+})
+
+// ─── secureUpgrade end to end (real tarball, mocked network) ───────────────
+
+describe("secureUpgrade", () => {
+	let tmpDir: string
+	let logSpy: ReturnType<typeof vi.spyOn>
+	let errorSpy: ReturnType<typeof vi.spyOn>
+
+	beforeEach(async () => {
+		// The space covers Windows profile paths such as "C:\Users\First Last"
+		tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "secure upgrade-"))
+		logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined)
+		errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+	})
+
+	afterEach(async () => {
+		logSpy.mockRestore()
+		errorSpy.mockRestore()
+		await fs.rm(tmpDir, { recursive: true, force: true })
+	})
+
+	async function writeCli(dir: string, launcher: string): Promise<void> {
+		await fs.mkdir(path.join(dir, "bin"), { recursive: true })
+		await fs.mkdir(path.join(dir, "lib"), { recursive: true })
+		await fs.writeFile(path.join(dir, "bin", "njust-ai"), launcher, { mode: 0o755 })
+		await fs.writeFile(path.join(dir, "lib", "index.js"), "export {}")
+		await fs.writeFile(path.join(dir, "package.json"), '{"name":"test","type":"module"}')
+	}
+
+	async function createReleaseFetch(launcher: string): Promise<typeof fetch> {
+		const platform = detectPlatform()
+		const root = `njust-ai-cli-${platform}`
+		const filename = `${root}.tar.gz`
+		await writeCli(path.join(tmpDir, root), launcher)
+		const tar = process.platform === "win32" ? path.join(process.env.SystemRoot!, "System32", "tar.exe") : "tar"
+		execFileSync(tar, ["-czf", filename, root], { cwd: tmpDir })
+		const tarball = await fs.readFile(path.join(tmpDir, filename))
+
+		const manifest = {
+			version: "0.2.0",
+			publishedAt: "2025-07-13T00:00:00Z",
+			artifacts: {
+				[platform]: {
+					platform,
+					filename,
+					url: `https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/${filename}`,
+					size: tarball.length,
+					sha256: crypto.createHash("sha256").update(tarball).digest("hex"),
+				},
+			},
+		}
+
+		return (async (url: string) => {
+			if (url.includes("api.github.com")) return createFetchResponse([{ tag_name: "cli-v0.2.0" }])
+			if (url.endsWith("cli-manifest.json")) return createFetchResponse(manifest)
+			return createStreamFetchResponse([new Uint8Array(tarball)])
+		}) as typeof fetch
+	}
+
+	it("installs the new version and passes the health check", async () => {
+		const fetchImpl = await createReleaseFetch("#!/usr/bin/env node\nconsole.log('0.2.0')\n")
+		const installDir = path.join(tmpDir, "install", "cli")
+		const binDir = path.join(tmpDir, "bin")
+		await writeCli(installDir, "// old\n")
+
+		await secureUpgrade({ currentVersion: "0.1.0", fetchImpl, installDir, binDir, npmInstall: false })
+
+		await expect(fs.readFile(path.join(installDir, "bin", "njust-ai"), "utf-8")).resolves.toContain("0.2.0")
+		await expect(fs.readdir(path.dirname(installDir))).resolves.toEqual(["cli"])
+		if (process.platform === "win32") {
+			await expect(fs.access(binDir)).rejects.toThrow()
+		} else {
+			await expect(fs.readlink(path.join(binDir, "njust-ai"))).resolves.toBe(
+				path.join(installDir, "bin", "njust-ai"),
+			)
+		}
+	})
+
+	it("restores the previous version when the health check fails", async () => {
+		const fetchImpl = await createReleaseFetch("#!/usr/bin/env node\nprocess.exit(3)\n")
+		const installDir = path.join(tmpDir, "install", "cli")
+		await writeCli(installDir, "// old\n")
+
+		await expect(
+			secureUpgrade({
+				currentVersion: "0.1.0",
+				fetchImpl,
+				installDir,
+				binDir: path.join(tmpDir, "bin"),
+				npmInstall: false,
+			}),
+		).rejects.toThrow("Health check failed (exit code 3)")
+
+		await expect(fs.readFile(path.join(installDir, "bin", "njust-ai"), "utf-8")).resolves.toBe("// old\n")
 	})
 })
 
