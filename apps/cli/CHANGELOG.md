@@ -5,6 +5,17 @@ All notable changes to the `@njust-ai/cli` package will be documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.19] - 2026-12-22
+
+### Fixed
+
+- **Upgrade Crash on Windows**: `njust-ai upgrade` no longer crashes with an `Assertion failed` error on exit, which made successful upgrades report a failing exit code. Upgrading from 0.1.18 still runs the old code, so the error can appear one last time; check the result with `njust-ai --version`.
+- **Upgrade Behind a Proxy**: `njust-ai upgrade` now uses the proxy set in `HTTPS_PROXY` / `HTTP_PROXY` and honours `NO_PROXY`. If 0.1.18 cannot reach GitHub without a proxy, reinstall with the install script, or manually on Windows.
+
+### Tests
+
+- Added tests for proxy use during upgrades.
+
 ## [0.1.18] - 2026-12-22
 
 ### Added
