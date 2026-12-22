@@ -5,6 +5,34 @@ All notable changes to the `@njust-ai/cli` package will be documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.18] - 2026-12-22
+
+### Added
+
+- **Windows Packages**: The `win32-x64` and `win32-arm64` tarballs now include an `njust-ai.cmd` launcher and `rg.exe`, and `njust-ai upgrade` works on Windows. See the README for the manual installation steps.
+- **Protected File Flag**: New `--allow-protected-write` flag lets non-interactive runs modify protected configuration files (`.rooignore`, `.njust_ai/*`).
+
+### Changed
+
+- **Command Name**: The command is now `njust-ai` instead of `roo`, and environment variables use the `NJUST_AI_` prefix instead of `ROO_`.
+- **Protected Files in Non-Interactive Runs**: Writes to protected configuration files are now denied unless `--allow-protected-write` is set. Deliveries whose system verification could not run are refused as well.
+- **Service Addresses**: The authentication, cloud API and provider proxy addresses no longer have built-in defaults. Set `NJUST_AI_AUTH_BASE_URL`, `NJUST_AI_SDK_BASE_URL` and `NJUST_AI_PROVIDER_URL` to use them.
+- **Release Repository**: Installation and upgrades now download from `JunjieChen0/NJUST`.
+- **Verified Upgrades**: `njust-ai upgrade` checks the download's size and SHA-256 checksum, and restores the previous version if the new one does not start.
+- **Encrypted Credentials**: Login credentials and stored secrets are encrypted with a random master key. Existing credentials are migrated automatically.
+
+### Fixed
+
+- **Startup Failure**: Fixed the packaged CLI exiting with `Dynamic require of "assert" is not supported`.
+- **Extension Loading**: Fixed `Failed to load extension bundle` and `Failed to activate extension` errors caused by VS Code APIs missing from the CLI runtime.
+- **Bundled ripgrep**: The bundled ripgrep stays available after dependencies are installed or the CLI is upgraded.
+- **Corrupt Secret Storage**: An unreadable secrets file is kept as a backup and the CLI starts with empty storage instead of failing.
+- **Local Tarball Installation**: Restored `NJUST_AI_LOCAL_TARBALL` support in the install script.
+
+### Tests
+
+- Added end-to-end upgrade tests with a real tarball, and release builds now start each packaged CLI before publishing.
+
 ## [0.1.17] - 2026-03-04
 
 ### Added

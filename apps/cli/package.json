@@ -1,6 +1,6 @@
 {
 	"name": "@njust-ai/cli",
-	"version": "0.1.17",
+	"version": "0.1.18",
 	"private": true,
 	"description": "NJUST_AI CLI - Run the NJUST_AI agent from the command line",
 	"type": "module",
