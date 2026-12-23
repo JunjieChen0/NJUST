@@ -38,6 +38,7 @@ import { normalizeDotSlashCommandForWindowsShell } from "../../utils/hostShellCo
 import { BaseTerminal } from "../../integrations/terminal/BaseTerminal"
 import { wrapAsError } from "../../shared/error-utils"
 import { BaseTool, ToolCallbacks, type ValidationResult } from "./BaseTool"
+import { isIrreversibleCommand } from "../auto-approval"
 import { recordSecurityMetric } from "../security/metrics"
 import { checkCommandSafety } from "./helpers/commandSafety"
 import { logger } from "../../shared/logger"
@@ -52,42 +53,6 @@ import {
 	type CommandExecutionRequest,
 } from "../../services/sandbox"
 import { assertCommandSecurity } from "../../services/sandbox/commandSecurity"
-
-/**
- * Patterns for commands whose effects are effectively irreversible (destroying
- * local work, shared history, or deleting user data). These require explicit
- * confirmation even when the task is running in bypass mode — bypass is an
- * opt-in "skip routine confirmations" mode, not a license to silently run
- * catastrophic commands. Forbidden commands are already hard-blocked above;
- * this list covers the destructive-but-not-forbidden tier.
- *
- * NOTE: these intentionally err toward matching. The consequence of a false
- * positive is an extra confirmation click; the consequence of a false negative
- * is silent data loss / force-push in bypass mode.
- */
-// Exported for direct unit testing (the full tool pipeline requires heavy
-// mocking of terminals/approval); see __tests__/ExecuteCommandTool.bypass.spec.ts.
-export const BYPASS_PROTECTED_PATTERNS: RegExp[] = [
-	// Recursive/forced deletion. Covers `-rf`, `-fr`, `-r`, `-R`, combined short
-	// flags like `-rvf`, and the GNU long options `--recursive` / `--force`.
-	/\brm\s+(-[a-z]*r[a-z]*f?|-[a-z]*f[a-z]*r?|-[a-z]*R|--recursive|--force)\b/,
-	// Destructive force push to a shared remote. The `.*` allows a refspec
-	// between `push` and the flag (e.g. `git push origin --force`). Negative
-	// lookahead exempts the safe variants `--force-with-lease` and
-	// `--force-if-includes` (which refuse to push if the remote has moved).
-	/\bgit\s+push\s+.*--force(?!(?:-with-lease|-if-includes))(?![a-z-])\b/,
-	// Short-form force push, including a refspec in the middle:
-	// `git push -f`, `git push origin -f`, `git push origin -f main`.
-	// `(?:\s.*)?` optionally consumes intervening args before `-f`.
-	/\bgit\s+push\s+(?:.*\s)?-f\b/,
-	/\bgit\s+reset\s+--hard\b/, // discard all local changes
-	/\bgit\s+clean\s+-[a-z]*[fdx]/, // delete untracked/ignored files
-	/\btruncate\s+-s\s*0\b/, // wipe file contents
-	// Fork bomb shapes. `:` is a non-word char so no `\b` anchor is valid
-	// before it; the body is matched loosely to cover spacing variants like
-	// `:(){ :|:& }`, `: () { : | : & }`, and `:(){:|:&}`.
-	/:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}/,
-]
 
 export type CommandOutcome = "passed" | "failed" | "cancelled" | "unknown"
 
@@ -259,7 +224,7 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 			// opt-in "skip routine confirmations" mode, not a license to silently
 			// run commands that destroy work or shared state. When matched we keep
 			// the normal approval flow regardless of bypass.
-			const requiresConfirmationEvenInBypass = BYPASS_PROTECTED_PATTERNS.some((p) => p.test(canonicalCommand))
+			const requiresConfirmationEvenInBypass = isIrreversibleCommand(canonicalCommand)
 
 			if (safetyCheck.requiresConfirmation) {
 				if (!isBypassMode) {

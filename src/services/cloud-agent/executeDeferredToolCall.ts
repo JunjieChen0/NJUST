@@ -1,3 +1,5 @@
+import * as path from "path"
+
 import {
 	execReadFile,
 	execWriteFile,
@@ -108,6 +110,16 @@ export async function executeDeferredToolCall(
 			}
 		}
 
+		/**
+		 * `file_pattern` can make ripgrep open hidden files such as `.env`, so the
+		 * policy has to hold for every matched file, not only the searched path.
+		 */
+		const searchResultValidator: IPathValidator = {
+			validateAccess: (filePath) =>
+				!findSensitivePathReason(path.relative(cwd, path.resolve(cwd, filePath))) &&
+				isPathAccessAllowed(pathValidator, filePath),
+		}
+
 		switch (call.tool) {
 			case "read_file": {
 				const readPath = expectString(args, "path")
@@ -214,7 +226,7 @@ export async function executeDeferredToolCall(
 						regex: expectString(args, "regex"),
 						file_pattern: expectOptionalString(args, "file_pattern"),
 					},
-					pathValidator,
+					searchResultValidator,
 				)
 				break
 			}

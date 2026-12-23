@@ -17,6 +17,8 @@ import * as path from "path"
 
 import { parse } from "shell-quote"
 
+import { canonicalWindowsPathSegment } from "../../utils/windowsPathSegment"
+
 const SENSITIVE_FILE_RULES: Array<{ pattern: RegExp; reason: string }> = [
 	// `.env`, `.env.local`, `.env.production` … but NOT the commonly committed
 	// templates `.env.example` / `.env.sample` / `.env.template`, which contain
@@ -48,6 +50,15 @@ function normalizePath(input: string): string {
 	return input.replace(/\\/g, "/").replace(/^\.\//, "")
 }
 
+/** The file Windows would open, without any drive prefix. */
+function toWindowsTarget(normalizedPath: string): string {
+	return normalizedPath
+		.replace(/^[A-Za-z]:/, "")
+		.split("/")
+		.map(canonicalWindowsPathSegment)
+		.join("/")
+}
+
 /**
  * Returns a human-readable reason when `path` looks like a secret/credential
  * file, or `undefined` when the path is safe to read.
@@ -55,8 +66,9 @@ function normalizePath(input: string): string {
 export function findSensitivePathReason(input: string): string | undefined {
 	if (!input) return undefined
 	const normalized = normalizePath(input)
+	const windowsTarget = toWindowsTarget(normalized)
 	for (const { pattern, reason } of SENSITIVE_FILE_RULES) {
-		if (pattern.test(normalized)) {
+		if (pattern.test(normalized) || pattern.test(windowsTarget)) {
 			return reason
 		}
 	}
@@ -111,9 +123,12 @@ export function findSensitivePathInCommand(command: string): string | undefined 
 		if (raw === undefined) continue
 		const candidate = stripEnvAssignment(raw)
 		if (!candidate || candidate.startsWith("-")) continue
-		const reason = findSensitivePathReason(normalizeCommandCandidate(candidate))
-		if (reason) {
-			return `${reason}: ${candidate}`
+		// Git names a file inside a revision as `HEAD:path`, so check each part too.
+		for (const part of new Set([candidate, ...candidate.split(":")])) {
+			const reason = part && findSensitivePathReason(normalizeCommandCandidate(part))
+			if (reason) {
+				return `${reason}: ${candidate}`
+			}
 		}
 	}
 	return undefined

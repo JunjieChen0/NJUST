@@ -52,7 +52,8 @@ Layer 4: NetworkGuard (网络命令限制)
 - `commandSafety.ts` 调用 `BashCommandAnalyzer`，并补充 SQL 和环境变量修改等规则；两者不是先后独立的两层。
 - `networkGuard` 用于扩展自身发出的 HTTP 请求（网页抓取、搜索、Cloud Agent、错误上报），不检查终端里的 `curl` / `wget`。
 - 执行前由 `src/services/sandbox/commandSecurity.ts` 的 `assertCommandSecurity` 统一检查：命令替换对所有来源一律拒绝；MCP 和 Cloud Agent 来源还禁止命令串联与重定向。
-- bypass 模式下，`forbidden` 命令、显式 `deny` 规则和分类器拦截仍然生效，显式 `ask` 规则仍会询问；一小组灾难性命令仍需确认。
+- bypass 模式下，`forbidden` 命令和显式 `deny` 规则仍然生效，显式 `ask` 规则仍会询问。权限分类器需要用 `njust-ai.permissionClassifierEnabled` 手动开启（默认关闭），开启后在 bypass 下同样生效。
+- 批量删除、强制推送、`git reset --hard` 等不可逆命令在 bypass 下仍需确认；如果同时是无人值守，则直接拒绝。CLI 非交互模式使用 `*` 白名单，不受此限制。规则只有一份：`packages/core/src/auto-approval/commandPolicy.ts`。它用来防误操作，不是安全边界：脚本和解释器仍可绕过，运行不可信任务时应使用 Docker 沙箱。
 - 权限状态刷新失败或规则配置非法时，按“全部询问”处理。
 
 排查误报时以[命令拦截排障](../runbooks/003-command-interception-false-positive.md)中的实现位置为准。

@@ -14,26 +14,9 @@ import { logger } from "../shared/logger.js"
 import { isWriteToolAction, isReadOnlyToolAction } from "./tools.js"
 import { isMcpToolAlwaysAllowed } from "./mcp.js"
 import { getCommandDecision } from "./commands.js"
+import { isIrreversibleCommand } from "./commandPolicy.js"
 import { classifyBashCommand } from "./bashClassifier.js"
 import { matchPatternRules, type PatternRule } from "./patternRules.js"
-
-/**
- * Commands that ALWAYS require user confirmation, even when Force Bypass
- * (alwaysAllowAll) is active.  Covers destructive deletions and VCS commits.
- */
-const ALWAYS_REQUIRE_CONFIRM_PATTERNS: RegExp[] = [
-	/\brm\b/i,
-	/\brmdir\b/i,
-	/\brd\b/i,
-	/\bRemove-Item\b/i,
-	/\bdel(?=\s|"|')/i,
-	/\bgit\s+commit\b/i,
-	/\bgit\s+push\s+(-f\b|--force\b)/i,
-	/\bchmod\s+(-R\s+)?777\b/i,
-	/\bDROP\s+(TABLE|DATABASE)\b/i,
-	/\bTRUNCATE\b/i,
-	/\bformat\s+[a-zA-Z]:/i,
-]
 
 // We have auto-approval actions for different categories.
 export type AutoApprovalState =
@@ -73,7 +56,7 @@ export async function checkAutoApproval({
 	text,
 	isProtected,
 }: {
-	state?: Partial<ExtensionState> & { commandPatternRules?: PatternRule[] }
+	state?: Partial<ExtensionState> & { commandPatternRules?: PatternRule[]; unattendedMode?: boolean }
 	ask: ClineAsk
 	text?: string
 	isProtected?: boolean
@@ -94,15 +77,18 @@ export async function checkAutoApproval({
 	// In disallowed modes the toggle is silently ignored (falls through to
 	// per-category checks below).
 	//
-	// Exception: delete and commit commands ALWAYS require user confirmation,
-	// even when bypass is active.
+	// Exception: irreversible commands and writes to protected files still need a
+	// person, even when bypass is active. Unattended runs have nobody to ask, so they are refused instead.
 	if (
 		state.alwaysAllowAll === true &&
 		state.mode &&
 		(ALWAYS_ALLOW_ALL_MODES as readonly string[]).includes(state.mode)
 	) {
-		if (ask === "command" && text && ALWAYS_REQUIRE_CONFIRM_PATTERNS.some((p) => p.test(text))) {
-			return { decision: "ask" }
+		if (ask === "command" && text && isIrreversibleCommand(text)) {
+			return { decision: state.unattendedMode === true ? "deny" : "ask" }
+		}
+		if (ask === "tool" && isProtected && state.alwaysAllowWriteProtected !== true) {
+			return { decision: state.unattendedMode === true ? "deny" : "ask" }
 		}
 		return { decision: "approve" }
 	}
@@ -177,7 +163,13 @@ export async function checkAutoApproval({
 			const decision = getCommandDecision(text, state.allowedCommands || [], state.deniedCommands || [])
 
 			if (decision === "auto_approve") {
-				return { decision: "approve" }
+				// A bare "*" does not cover irreversible commands; an explicit entry does.
+				const explicitlyAllowed = (state.allowedCommands || []).filter((entry) => entry.trim() !== "*")
+				const needsConfirmation =
+					state.unattendedMode !== true &&
+					isIrreversibleCommand(text) &&
+					getCommandDecision(text, explicitlyAllowed, state.deniedCommands || []) !== "auto_approve"
+				return { decision: needsConfirmation ? "ask" : "approve" }
 			} else if (decision === "auto_deny") {
 				return { decision: "deny" }
 			} else {
@@ -221,6 +213,11 @@ export async function checkAutoApproval({
 			return state.alwaysAllowSubtasks === true ? { decision: "approve" } : { decision: "ask" }
 		}
 
+		// Reads picked by a remote server never inherit the local read-only auto-approval.
+		if (tool.source === "cloud-agent" && isReadOnlyToolAction(tool)) {
+			return { decision: "ask" }
+		}
+
 		const isOutsideWorkspace = !!tool.isOutsideWorkspace
 
 		if (isReadOnlyToolAction(tool)) {
@@ -243,4 +240,5 @@ export async function checkAutoApproval({
 }
 
 export { AutoApprovalHandler } from "./AutoApprovalHandler.js"
+export { isIrreversibleCommand } from "./commandPolicy.js"
 export { containsDangerousSubstitution, getCommandDecision, getSingleCommandDecision } from "./commands.js"

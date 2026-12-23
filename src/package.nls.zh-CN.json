@@ -54,6 +54,7 @@
 	"settings.permissionClassifierEnabled.description": "启用内置静态模式分类器，作为权限管线的额外安全网（即使处于绕过模式，也会阻止危险的 Shell 命令、敏感文件访问、网络操作和凭据）。关闭时仅评估显式权限规则。",
 	"command.triggerInlineCompletion.title": "触发内联补全",
 	"command.inlineCompletionDiagnostics.title": "内联补全：检查 API 配置",
+	"command.copyMcpServerToken.title": "MCP 工具服务器：复制访问令牌",
 	"settings.inlineCompletion.enabled.description": "启用或禁用内联代码补全（幽灵代码）。",
 	"settings.inlineCompletion.triggerDelayMs.description": "自动触发补全前的延迟（毫秒）。",
 	"settings.inlineCompletion.maxLines.description": "补全建议的最大行数。",

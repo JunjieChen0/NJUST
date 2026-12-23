@@ -109,53 +109,45 @@ describe("checkAutoApproval - main entry", () => {
 		})
 	})
 
-	describe("Force Bypass delete/commit protection", () => {
+	describe("Force Bypass irreversible-command protection", () => {
 		const bypassState = (patch: Record<string, unknown> = {}) =>
 			baseState({ alwaysAllowAll: true, mode: "code", ...patch })
 
-		it("blocks 'rm' command even with bypass active", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: "rm somefile.txt",
-			})
-			expect(result.decision).toBe("ask")
+		it.each([
+			"git reset --hard",
+			"git clean -fd",
+			"git push origin -f",
+			"rmdir /s /q mydir",
+			"Remove-Item -Recurse src",
+			"del *.ts",
+		])("asks before '%s', and refuses it when nobody can answer", async (text) => {
+			const decide = (patch = {}) => checkAutoApproval({ state: bypassState(patch), ask: "command", text })
+			expect((await decide()).decision).toBe("ask")
+			expect((await decide({ unattendedMode: true })).decision).toBe("deny")
 		})
 
-		it("blocks 'rmdir' command even with bypass active", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: "rmdir /s /q mydir",
-			})
-			expect(result.decision).toBe("ask")
+		it.each([
+			"rm somefile.txt",
+			"Remove-Item -Path C:\\temp\\a.txt",
+			"del myfile.txt",
+			'del"C:\\path\\to\\file"',
+			"git commit -m 'update'",
+			'echo "rm important.txt"',
+		])("does not interrupt '%s'", async (text) => {
+			const result = await checkAutoApproval({ state: bypassState(), ask: "command", text })
+			expect(result.decision).toBe("approve")
 		})
 
-		it("blocks 'Remove-Item' command even with bypass active", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: "Remove-Item -Path C:\\temp",
-			})
-			expect(result.decision).toBe("ask")
-		})
-
-		it("blocks 'del' command even with bypass active", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: "del myfile.txt",
-			})
-			expect(result.decision).toBe("ask")
-		})
-
-		it("blocks 'git commit' even with bypass active", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: "git commit -m 'update'",
-			})
-			expect(result.decision).toBe("ask")
+		it("asks when only the '*' wildcard would allow an irreversible command", async () => {
+			const decide = (patch: Record<string, unknown>) =>
+				checkAutoApproval({
+					state: baseState({ alwaysAllowExecute: true, allowedCommands: ["*"], ...patch }),
+					ask: "command",
+					text: "git reset --hard",
+				})
+			expect((await decide({})).decision).toBe("ask")
+			expect((await decide({ allowedCommands: ["*", "git reset --hard"] })).decision).toBe("approve")
+			expect((await decide({ unattendedMode: true })).decision).toBe("approve")
 		})
 
 		it("approves safe commands with bypass active", async () => {
@@ -177,15 +169,6 @@ describe("checkAutoApproval - main entry", () => {
 			expect(result.decision).toBe("deny")
 		})
 
-		it("blocks 'del' with quoted path (no trailing space)", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: 'del"C:\\path\\to\\file"',
-			})
-			expect(result.decision).toBe("ask")
-		})
-
 		it("blocks 'rd /s /q' (Windows rmdir equivalent)", async () => {
 			const result = await checkAutoApproval({
 				state: bypassState(),
@@ -195,13 +178,17 @@ describe("checkAutoApproval - main entry", () => {
 			expect(result.decision).toBe("ask")
 		})
 
-		it("blocks 'rm' embedded in echo string (safety-biased false positive)", async () => {
-			const result = await checkAutoApproval({
-				state: bypassState(),
-				ask: "command",
-				text: 'echo "rm important.txt"',
-			})
-			expect(result.decision).toBe("ask")
+		it("keeps write protection unless protected writes are explicitly allowed", async () => {
+			const decide = (patch = {}) =>
+				checkAutoApproval({
+					state: bypassState(patch),
+					ask: "tool",
+					text: JSON.stringify({ tool: "editedExistingFile", path: ".git/config" }),
+					isProtected: true,
+				})
+			expect((await decide()).decision).toBe("ask")
+			expect((await decide({ unattendedMode: true })).decision).toBe("deny")
+			expect((await decide({ alwaysAllowWriteProtected: true })).decision).toBe("approve")
 		})
 
 		it("bypass still approves ask === 'tool' (patterns scoped to command only)", async () => {

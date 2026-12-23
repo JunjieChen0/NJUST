@@ -533,6 +533,11 @@
 				"command": "njust-ai.inlineCompletionDiagnostics",
 				"title": "%command.inlineCompletionDiagnostics.title%",
 				"category": "NJUST_AI"
+			},
+			{
+				"command": "njust-ai.copyMcpServerToken",
+				"title": "%command.copyMcpServerToken.title%",
+				"category": "NJUST_AI"
 			}
 		],
 		"menus": {
@@ -1361,15 +1366,15 @@
 					],
 					"enumDescriptions": [
 						"Localhost only — accessible from this machine only (safe default)",
-						"All interfaces — accessible from remote machines (requires authToken)"
+						"All interfaces — accessible from remote machines"
 					],
-					"description": "Network address for the MCP Tools Server to bind to. Use '0.0.0.0' to allow remote agents (cloud-deployed) to connect. Requires authToken when set to '0.0.0.0'. Requires restart after change."
+					"description": "Network address for the MCP Tools Server to bind to. Use '0.0.0.0' to allow remote agents (cloud-deployed) to connect. Requires restart after change."
 				},
 				"njust-ai.mcpServer.authToken": {
 					"type": "string",
 					"scope": "machine",
 					"default": "",
-					"description": "Bearer token for authenticating MCP Tools Server requests. Stored in the OS secret store (SecretStorage) after migration, and cleared from this setting. REQUIRED when bindAddress is '0.0.0.0'. Leave empty to disable authentication (only for local-only access)."
+					"description": "Bearer token that every MCP Tools Server request must carry. Set a value to choose your own token: it is moved to the OS secret store (SecretStorage) at the next start and cleared from this setting. Leave empty to use the stored token, or to have one generated. Run the 'MCP Tools Server: Copy Access Token' command to read it."
 				},
 				"njust-ai.errorReporting.endpoint": {
 					"type": "string",

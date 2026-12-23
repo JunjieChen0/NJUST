@@ -272,14 +272,14 @@ flowchart TB
     - **MCP 与 Agent**：`UseMcpToolTool`、`accessMcpResourceTool`、`AgentTool`
     - **Skill**：`SkillTool`（按名称加载 SKILL.md 到上下文）
     - **杂项**：`LSPTool`（LSP 查询）、`RunSlashCommandTool`、`BriefTool`、`SleepTool`、`ConfigTool`、`NotebookEditTool`、`WorktreeTool`、`UpdateTodoListTool`
-- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链。规则动作为 `allow` / `deny` / `ask`，权限模式为 `default` / `auto` / `bypass` / `ask`；`bypass` 下显式 `deny`、`ask` 规则与分类器拦截仍然生效。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
+- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链。规则动作为 `allow` / `deny` / `ask`，权限模式为 `default` / `auto` / `bypass` / `ask`；`bypass` 下显式 `deny`、`ask` 规则仍然生效，不可逆命令（`packages/core/src/auto-approval/commandPolicy.ts`）仍需确认；分类器默认关闭，开启后在 `bypass` 下也生效。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
 - **自动批准**（实现位于 `packages/core/src/auto-approval/`，由 `src/core/auto-approval/` 引入）：扩展设置界面中的 `alwaysAllow*` 开关控制哪些操作可跳过审批，快捷键 `Ctrl+Alt+A`（macOS `Cmd+Alt+A`）快速切换策略。
 
 ### 6. MCP 子系统
 
 - **McpHub**（`src/services/mcp/McpHub.ts`）：MCP 子系统核心。管理多服务器配置的完整生命周期：配置解析（`mcpServers`，全局 `mcp_settings.json` + 项目级 `.njust_ai/mcp.json`）、三种传输协议建立（stdio 子进程、SSE、Streamable HTTP）、连接状态监听与自动重连、工具/资源/提示同步、错误处理与 UI 回调通知。
 - **McpServerManager**（`src/services/mcp/McpServerManager.ts`）：`McpHub` 的单例管理，保证所有 Webview 共用一组 MCP 服务器。单个服务器的连接生命周期与工具刷新在 `McpHubConnectionLifecycle.ts`、`McpHubToolRefresh.ts` 等模块中。
-- **内置 MCP Tools Server**（`src/services/mcp-server/`）：扩展内嵌的 HTTP MCP 服务（默认 `127.0.0.1:3100`），将本地工具能力（read_file、write_file、execute_command、search_files、list_files、codebase_search 等）以 MCP 协议暴露给外部 Agent 或 Cloud Agent 服务端调用。支持 Bearer token 认证与 `0.0.0.0` 远程绑定。
+- **内置 MCP Tools Server**（`src/services/mcp-server/`）：扩展内嵌的 HTTP MCP 服务（默认 `127.0.0.1:3100`），将本地工具能力（read_file、write_file、execute_command、search_files、list_files、codebase_search 等）以 MCP 协议暴露给外部 Agent 或 Cloud Agent 服务端调用。始终要求 Bearer token（首次启动自动生成，用命令“MCP 工具服务器：复制访问令牌”获取），并拒绝带 `Origin` 头的浏览器请求；支持 `0.0.0.0` 远程绑定。
 
 ### 7. Cloud Agent 子系统
 
@@ -392,10 +392,10 @@ flowchart TB
 ### 19. 安全机制
 
 - **命令安全**：`allowedCommands` / `deniedCommands` 白名单黑名单、超时防护、超时白名单、`saveAllBeforeExecuteCommand`。
-- **文件保护**：`RooProtectedController`（`src/core/protect/`）保护关键配置文件不被误修改。
+- **文件保护**：`RooProtectedController`（`src/core/protect/`）保护代理配置、Git 元数据与钩子、CI 工作流不被自动修改；`bypass` 下仍需确认，除非开启 `alwaysAllowWriteProtected`。
 - **路径约束**：Cloud Agent workspace_ops 路径被约束在当前工作区内。
 - **工具权限**：分层规则引擎，`bypass` 模式可跳过（需配合自动批准策略）。
-- **MCP 认证**：内置 MCP Tools Server 支持 Bearer token，远程绑定时强制要求认证。
+- **MCP 认证**：内置 MCP Tools Server 始终要求 Bearer token；绑定本机时还会校验 `Host` 头。
 
 ### 20. MemRL 记忆系统
 

@@ -17,6 +17,7 @@ import type { RooTerminalCallbacks, RooTerminalProcessResultPromise } from "../.
 import { CommandTimeoutError, SandboxExecutionService } from "../../../services/sandbox"
 import { asMock } from "../../../__tests__/helpers/asMock"
 import { withCjpmProjectLock } from "../../../services/cangjie-lsp/cjpmProjectLock"
+import { checkAutoApproval } from "../../auto-approval"
 
 vitest.mock("@njust-ai/telemetry", () => ({
 	TelemetryService: {
@@ -328,6 +329,40 @@ describe("executeCommandTool", () => {
 			expect(executeCommandModule.isCangjieToolchainCommand("where.exe cjpm")).toBe(true)
 			expect(executeCommandModule.isCangjieToolchainCommand("echo cjpm build")).toBe(true)
 			expect(executeCommandModule.isCangjieToolchainCommand("npm test")).toBe(false)
+		})
+	})
+
+	// The tool and the auto-approval check each decide whether to confirm. Wiring
+	// the real check in catches a command one layer guards and the other lets through.
+	describe("bypass mode with the real auto-approval check", () => {
+		async function runInBypass(command: string): Promise<string | undefined> {
+			mockCline.permissionRuleEngine = { getMode: vitest.fn().mockReturnValue("bypass") }
+			let decision: string | undefined
+			mockAskApproval.mockImplementation(async (type, text) => {
+				const state = { autoApprovalEnabled: true, alwaysAllowAll: true, mode: "code" }
+				decision = (await checkAutoApproval({ state, ask: type, text })).decision
+				return decision === "approve"
+			})
+			vitest.mocked(TerminalRegistry.getOrCreateTerminal).mockClear()
+			await executeCommandTool.execute({ command }, cline, {
+				askApproval: mockAskApproval,
+				handleError: mockHandleError,
+				pushToolResult: mockPushToolResult,
+			})
+			return decision
+		}
+
+		it.each(["git reset --hard", "git clean -fd", "git push origin -f", "rm -r src", "Remove-Item -Recurse src"])(
+			"stops at the prompt for %s",
+			async (command) => {
+				expect(await runInBypass(command)).toBe("ask")
+				expect(TerminalRegistry.getOrCreateTerminal).not.toHaveBeenCalled()
+			},
+		)
+
+		it("runs git commit without a prompt", async () => {
+			expect(await runInBypass("git commit -m update")).toBeUndefined()
+			expect(TerminalRegistry.getOrCreateTerminal).toHaveBeenCalled()
 		})
 	})
 

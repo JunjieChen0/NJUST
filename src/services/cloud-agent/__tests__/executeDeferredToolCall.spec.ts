@@ -1,9 +1,10 @@
+import * as path from "path"
 import { describe, it, expect, vi } from "vitest"
 import { executeDeferredToolCall } from "../executeDeferredToolCall"
 import type { DeferredToolCall } from "../types"
 import type { IPathValidator, IWriteProtector } from "../interfaces/IPathAccessController"
 import { createAuthContext, type AuthContext } from "../auth-context"
-import { execCommand } from "../../mcp-server/tool-executors"
+import { execCommand, execSearchFiles } from "../../mcp-server/tool-executors"
 import { asMock } from "../../../__tests__/helpers/asMock"
 
 vi.mock("../../mcp-server/tool-executors", () => ({
@@ -436,6 +437,39 @@ describe("executeDeferredToolCall security", () => {
 
 			expect(result.is_error).toBe(true)
 			expect(result.content).toContain("sensitive-file policy")
+		})
+
+		it("filters each search result through both the sensitive-file policy and .rooignore", async () => {
+			const call: DeferredToolCall = {
+				call_id: "search-1",
+				tool: "search_files",
+				arguments: { path: ".", regex: ".*", file_pattern: ".env" },
+			}
+
+			await executeDeferredToolCall(cwd, call, authCtx, {
+				taskId: "test-task",
+				pathValidator: createPathValidator({ allowPath: (filePath) => !filePath.includes("private") }),
+			})
+
+			const resultValidator = vi.mocked(execSearchFiles).mock.lastCall![2]!
+			const isVisible = (relativePath: string) => resultValidator.validateAccess(path.resolve(cwd, relativePath))
+			expect(isVisible(".env")).toBe(false)
+			expect(isVisible("certs/server.pem")).toBe(false)
+			expect(isVisible("private/notes.ts")).toBe(false)
+			expect(isVisible("src/a.ts")).toBe(true)
+		})
+
+		it("does not hide a workspace that itself lives under a sensitive directory name", async () => {
+			const workspace = path.resolve("/home/me/.aws/project")
+			await executeDeferredToolCall(
+				workspace,
+				{ call_id: "search-2", tool: "search_files", arguments: { path: ".", regex: "x" } },
+				authCtx,
+				{ taskId: "test-task" },
+			)
+
+			const resultValidator = vi.mocked(execSearchFiles).mock.lastCall![2]!
+			expect(resultValidator.validateAccess(path.join(workspace, "src/a.ts"))).toBe(true)
 		})
 
 		it("still allows reading a normal source file", async () => {

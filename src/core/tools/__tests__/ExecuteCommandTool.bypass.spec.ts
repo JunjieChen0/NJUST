@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { BYPASS_PROTECTED_PATTERNS } from "../ExecuteCommandTool"
+import { isIrreversibleCommand } from "../../auto-approval"
 
 /**
  * Direct tests for the catastrophic-command patterns that still require
@@ -10,8 +10,8 @@ import { BYPASS_PROTECTED_PATTERNS } from "../ExecuteCommandTool"
  * a false negative means silent data loss / force-push. So each case below
  * asserts both the "must block" and "must not block" directions.
  */
-describe("BYPASS_PROTECTED_PATTERNS", () => {
-	const matches = (cmd: string) => BYPASS_PROTECTED_PATTERNS.some((p) => p.test(cmd))
+describe("commands that keep confirmation in bypass mode", () => {
+	const matches = isIrreversibleCommand
 
 	describe("recursive/forced rm", () => {
 		const blocked = [

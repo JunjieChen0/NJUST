@@ -1,4 +1,5 @@
 import { parseCommand } from "../shared/parse-command.js"
+import { mayWriteFiles } from "./commandPolicy.js"
 
 /**
  * Detect dangerous parameter substitutions that could lead to command execution.
@@ -297,7 +298,9 @@ export function getCommandDecision(
 
 	// If all sub-commands are approved, approve the whole command
 	if (decisions.every((decision) => decision === "auto_approve")) {
-		return "auto_approve"
+		// Allowing `git log` is not permission to overwrite files with its output.
+		const allowsEverything = allowedCommands.some((entry) => entry.trim() === "*")
+		return !allowsEverything && mayWriteFiles(command) ? "ask_user" : "auto_approve"
 	}
 
 	// Otherwise, ask user

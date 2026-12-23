@@ -40,6 +40,32 @@ describe("getCommandDecision", () => {
 	})
 })
 
+describe("getCommandDecision — allowlisted commands that write files", () => {
+	const allowed = ["git log", "git diff", "git show"]
+
+	it.each([
+		"git log > .git/hooks/pre-commit",
+		"git log --output=package.json",
+		'git log "--output=x"',
+		"git diff --ext-diff",
+		"git diff && git log > x",
+	])("asks before %s", (command) => {
+		expect(getCommandDecision(command, allowed)).toBe("ask_user")
+	})
+
+	it.each(["git log --oneline", "git log 2>&1", "git diff > /dev/null"])("still approves %s", (command) => {
+		expect(getCommandDecision(command, allowed)).toBe("auto_approve")
+	})
+
+	it("keeps the denylist ahead of the write check", () => {
+		expect(getCommandDecision("git push > out.txt", allowed, ["git push"])).toBe("auto_deny")
+	})
+
+	it("leaves wildcard users unaffected", () => {
+		expect(getCommandDecision("npm test > out.txt", ["*"])).toBe("auto_approve")
+	})
+})
+
 describe("containsDangerousSubstitution — node -e one-liner false positive regression", () => {
 	const nodeOneLiner = `node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('prd.json','utf8'));const allowed=new Set(['pending','in-progress','complete','blocked']);const bad=(p.items||[]).filter(i=>!allowed.has(i.status));console.log('meta.status',p.meta?.status);console.log('workstreams', (p.workstreams||[]).length);console.log('items', (p.items||[]).length);console.log('statusCounts', (p.items||[]).reduce((a,i)=>(a[i.status]=(a[i.status]||0)+1,a),{}));console.log('invalidStatuses', bad.length);if(bad.length){console.log(bad.map(i=>i.id+':'+i.status).join('\\\\n'));process.exit(2);} "`
 
