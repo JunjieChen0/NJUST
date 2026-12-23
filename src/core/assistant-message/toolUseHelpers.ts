@@ -9,6 +9,8 @@ import { getErrorMessage } from "../../shared/error-utils"
 import { logger } from "../../shared/logger"
 import { formatResponse } from "../prompts/responses"
 import { sanitizeToolUseId } from "../../utils/tool-id"
+import { checkAutoApproval } from "../auto-approval"
+import { AskIgnoredError } from "../task/AskIgnoredError"
 import { Task } from "../task/Task"
 import { toolRegistry } from "../tools/ToolRegistry"
 import { ReadFileTool } from "../tools/ReadFileTool"
@@ -233,6 +235,12 @@ export async function checkToolRepetition(
 	}
 	return true
 }
+/**
+ * Calls that need the user's approval. A batch never prompts, because a prompt is
+ * dropped when another call in the batch reports progress; these run serially.
+ */
+const callsAwaitingApproval = new WeakSet<ToolUse>()
+
 export async function tryEagerBatch(cline: Task): Promise<boolean> {
 	try {
 		const state = await cline.providerRef.deref()?.getState()
@@ -247,6 +255,7 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 				if (b.partial) break
 				if (!b.id) break
 				const tb = b
+				if (callsAwaitingApproval.has(tb)) break
 				if (!isConcurrencySafeToolUseBlock(tb)) break
 				if (cline.toolExecution.streamingExecutor.shouldEagerExecute(cline, tb) !== "eager") break
 				run.push(tb)
@@ -313,13 +322,23 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 						progressStatus,
 						isProtected,
 					) => {
-						if (!autoApproveOn) return false
-						if (type === "tool") return true
-						return await cline
-							.ask(type, partialMessage, false, progressStatus, isProtected || false)
-							.then((r) => r.response === "yesButtonClicked")
+						if (type !== "tool") {
+							return await cline
+								.ask(type, partialMessage, false, progressStatus, isProtected || false)
+								.then((r) => r.response === "yesButtonClicked")
+						}
+						const approval = await checkAutoApproval({
+							state: await cline.providerRef.deref()?.getState(),
+							ask: type,
+							text: partialMessage,
+							isProtected,
+						})
+						if (approval.decision === "approve") return true
+						callsAwaitingApproval.add(toolBlock)
+						throw new AskIgnoredError("needs approval outside the batch")
 					}
 					const handleError: ToolCallbacks["handleError"] = async (action, error) => {
+						if (error instanceof AskIgnoredError) return
 						const err = error instanceof Error ? error : new Error(String(error))
 						const errorString = `Error ${action}: ${JSON.stringify(serializeError(err))}`
 						await cline.say("error", `Error ${action}:\n${getErrorMessage(err)}`)
@@ -333,17 +352,21 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 							.ask("tool", JSON.stringify({ tool: "progress", text: status?.text }), true, status)
 							.catch(() => undefined)
 					}
-					await handleConcurrencySafeToolUse(
-						cline,
-						toolBlock,
-						{
-							askApproval,
-							handleError,
-							pushToolResult,
-							reportProgress,
-						},
-						batchSignal,
-					)
+					try {
+						await handleConcurrencySafeToolUse(
+							cline,
+							toolBlock,
+							{
+								askApproval,
+								handleError,
+								pushToolResult,
+								reportProgress,
+							},
+							batchSignal,
+						)
+					} catch (error) {
+						if (!(error instanceof AskIgnoredError)) throw error
+					}
 				}
 				for (const batch of batches) {
 					if (cascadeStop) {
@@ -383,7 +406,10 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 						})
 					}
 				}
-				cline.currentStreamingContentIndex += run.length
+				// Serial dispatch resumes at the first call that needs approval and skips
+				// the later ones that already have a result.
+				const firstAwaiting = run.findIndex((call) => callsAwaitingApproval.has(call))
+				cline.currentStreamingContentIndex += firstAwaiting === -1 ? run.length : firstAwaiting
 				markUserContentReadyIfDrained(cline)
 				return true
 			}
