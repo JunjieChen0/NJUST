@@ -7,6 +7,22 @@
 			"reason": "zod >= 4.6.6 fixes the advisory and the workspace now uses zod 4.6.7, but @lmstudio/sdk (2.1.0, latest) pins zod ^3.22.4 and crashes at import time under zod 4, so the SDK keeps a nested zod 3.25.76. The SDK only validates local LM Studio config/responses, not untrusted remote input. Re-evaluate when the SDK supports zod 4 or when the SDK is replaced with direct LM Studio REST calls. Renewed 2026-12-22 for 3 months: 2.1.0 is still the latest SDK, and the zod/v3 entry of zod 4.6.7 is affected too, so redirecting the SDK to it would not fix the issue.",
 			"owner": "repo-maintainers",
 			"expires": "2027-03-31"
+		},
+		{
+			"id": "GHSA-42h4-gpjh-8xhf",
+			"package": "domutils",
+			"paths": ["src>cheerio>domutils"],
+			"reason": "removeSubsets() is slow only when it is given many context nodes. No fix exists for domutils 3.x, and cheerio 1.2.0 (latest) still requires domutils ^3.2.2; forcing domutils 4 breaks its selectors (adapter.isTag is not a function). cheerio is used only by WebFetchTool, whose queries always start from the single document root, so removeSubsets() never receives a large node list. Re-evaluate when a cheerio release depends on domutils >= 4.1.0 or when WebFetchTool stops using cheerio.",
+			"owner": "repo-maintainers",
+			"expires": "2027-03-23"
+		},
+		{
+			"id": "GHSA-67qx-9g9r-35qr",
+			"package": "domutils",
+			"paths": ["src>cheerio>domutils"],
+			"reason": "getFeed() can exhaust memory on nested feed items. No fix exists for domutils 3.x, and cheerio 1.2.0 (latest) still requires domutils ^3.2.2; forcing domutils 4 breaks its selectors (adapter.isTag is not a function). cheerio is used only by WebFetchTool, which never calls getFeed() or htmlparser2's parseFeed(). Re-evaluate when a cheerio release depends on domutils >= 4.1.0 or when WebFetchTool stops using cheerio.",
+			"owner": "repo-maintainers",
+			"expires": "2027-03-23"
 		}
 	]
 }

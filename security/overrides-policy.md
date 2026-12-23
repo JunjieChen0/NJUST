@@ -23,6 +23,10 @@
 
 同时提高下限：`cross-spawn` `^7.1.1`（GHSA-ghv9-86vm-4v8m、GHSA-m6qr-m48x-3xhh、GHSA-w3gc-668g-rf8f）、`vite` `^6.4.6`（GHSA-p4f5-76q4-ffq7）、`next` `^16.4.5`（GHSA-mfr8-8qww-v76h 等 7 条中危）、`ws` `^8.23.0`（GHSA-37g9-w4hg-h9qr）、`dompurify` `^3.5.0`（GHSA-hrxw-jjj6-2g2j）、`@vscode/vsce>minimatch` `^11.0.8`（GHSA-cf2h-pxjq-68xw）。
 
+### 2026-12-23 变更
+
+总数不变。`axios` 由 `1.20.0` 提高到 `1.21.1`（GHSA-6746-99mh-37fc，1.21.0 起修复），复核日为 2027-12-23。`es-toolkit`（GHSA-mc5p-3gj7-h877）在 `ink`、`mermaid` 声明的范围内已有修复版，只刷新了锁文件，不需要 override。
+
 ## 规则
 
 - **新增 override 必须登记理由**。在 `security/audit-exceptions.json` 追加条目（`package` 或 `paths` + `reason` + `owner` + `expires`），或在本文件相应分类下说明。
@@ -44,4 +48,5 @@ node scripts/vulnerability-report.js < audit.json
 ## 已知例外
 
 - `@lmstudio/sdk>zod`：SDK 仍固定 `zod ^3.22.4`，与工作区 zod 4 冲突。详见 `security/audit-exceptions.json` 中 `GHSA-mrhx-c7xc-m3w5`，到期 2027-03-31。
+- `cheerio>domutils`：`cheerio` 最新版 1.2.0 仍依赖 `domutils ^3.2.2`，3.x 没有修复版，强制覆盖到 4.x 会使选择器报错，因此不加 override。详见 `security/audit-exceptions.json` 中 `GHSA-42h4-gpjh-8xhf` 与 `GHSA-67qx-9g9r-35qr`，到期 2027-03-23。
 - 22 条 `>=` 浮动范围集中在 ESLint 与 `minimatch` 生态，属于"让传递依赖取较新补丁"的临时手段，非长期方案。
