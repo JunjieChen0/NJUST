@@ -25,6 +25,12 @@ async function main() {
 		const testProfile = await fs.mkdtemp(path.join(os.tmpdir(), "njust-ai-test-profile-"))
 		console.info(`Test profile (retained for logs): ${testProfile}`)
 
+		// The extension and the suites resolve per-user files (e.g. the MCP trust list) through
+		// os.homedir(). Give each run its own home so it never touches the developer's real
+		// files and parallel runs cannot overwrite each other's.
+		const testHome = path.join(testProfile, "home")
+		await fs.mkdir(testHome)
+
 		// Get test filter from command line arguments or environment variable
 		// Usage examples:
 		// - npm run test:e2e -- --grep "write-to-file"
@@ -36,6 +42,8 @@ async function main() {
 		// Pass test filters as environment variables to the test runner
 		const extensionTestsEnv = {
 			...process.env,
+			HOME: testHome,
+			USERPROFILE: testHome,
 			MOCK_API_URL: mockHandle.url,
 			NODE_EXEC_PATH: process.execPath,
 			E2E_PACKAGE_ROOT: process.cwd(),
