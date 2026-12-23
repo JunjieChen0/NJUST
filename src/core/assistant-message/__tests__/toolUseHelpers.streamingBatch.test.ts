@@ -4,15 +4,10 @@ import type { ToolUse } from "../../../shared/tools"
 import { toolRegistry, ToolRegistryImpl } from "../../tools/ToolRegistry"
 import { readFileTool } from "../../tools/ReadFileTool"
 import { StreamingToolExecutor } from "../../tools/StreamingToolExecutor"
+import { ToolRepetitionDetector } from "../../tools/ToolRepetitionDetector"
 import { asMock } from "../../../__tests__/helpers/asMock"
 
 vi.mock("@njust-ai/telemetry", () => ({ TelemetryService: { reportError: vi.fn() } }))
-
-vi.mock("../../tools/validateToolUse", async (importOriginal) => ({
-	...(await importOriginal<object>()),
-	validateToolUse: vi.fn(),
-}))
-vi.mock("../../tools/toolParamValidator", () => ({ validateToolParams: () => ({ valid: true }) }))
 
 import { presentAssistantMessage } from "../presentAssistantMessage"
 import { tryEagerBatch } from "../toolUseHelpers"
@@ -49,6 +44,7 @@ describe("streaming batch dispatch", () => {
 			currentStreamingContentIndex: 0,
 			didCompleteReadingStream: true,
 			userMessageContentReady: false,
+			toolRepetitionDetector: new ToolRepetitionDetector(),
 			toolExecution: { streamingExecutor: new StreamingToolExecutor(4) },
 		})
 		return { task, blocks, results, handle }
@@ -90,7 +86,11 @@ describe("streaming batch approval", () => {
 	const inside = (id: string) => ({ id, outside: false })
 	const outside = (id: string) => ({ id, outside: true })
 
-	function setup(calls: { id: string; outside: boolean }[], settings: Record<string, unknown>) {
+	function setup(
+		calls: { id: string; outside: boolean; pattern?: string }[],
+		settings: Record<string, unknown>,
+		name = "grep",
+	) {
 		const results: { tool_use_id: string; content: string }[] = []
 		const executed: string[] = []
 		const handle = vi.fn(async (_task, block, callbacks) => {
@@ -105,7 +105,7 @@ describe("streaming batch approval", () => {
 			executed.push(block.id)
 			callbacks.pushToolResult(`found ${block.id}`)
 		})
-		vi.spyOn(toolRegistry, "getConcurrencySafeNames").mockReturnValue(new Set(["grep"]))
+		vi.spyOn(toolRegistry, "getConcurrencySafeNames").mockReturnValue(new Set([name]))
 		vi.spyOn(toolRegistry, "get").mockReturnValue({
 			isPartialArgsStable: () => true,
 			getEagerExecutionDecision: () => "eager",
@@ -118,15 +118,16 @@ describe("streaming batch approval", () => {
 			say,
 			forceTaskState: vi.fn(),
 			recordToolUsage: vi.fn(),
-			toolRepetitionDetector: { check: () => ({ allowExecution: true }) },
+			recordToolError: vi.fn(),
+			consecutiveMistakeCount: 0,
 			providerRef: { deref: () => ({ getState: async () => ({ autoApprovalEnabled: true, ...settings }) }) },
 			api: { getModel: () => ({ info: { contextWindow: 200_000 } }) },
-			assistantMessageContent: calls.map(({ id, outside }) => ({
+			assistantMessageContent: calls.map(({ id, outside, pattern = id }) => ({
 				type: "tool_use",
-				name: "grep",
+				name,
 				id,
 				params: {},
-				nativeArgs: { pattern: id, outside },
+				nativeArgs: { pattern, regex: pattern, path: ".", outside },
 				partial: false,
 			})),
 			userMessageContent: results,
@@ -134,6 +135,7 @@ describe("streaming batch approval", () => {
 			currentStreamingContentIndex: 0,
 			didCompleteReadingStream: true,
 			userMessageContentReady: false,
+			toolRepetitionDetector: new ToolRepetitionDetector(),
 			toolExecution: { streamingExecutor: new StreamingToolExecutor(4) },
 		})
 		return { task, ask, say, executed, results }
@@ -194,5 +196,85 @@ describe("streaming batch approval", () => {
 		expect(executed).toEqual(["a"])
 		expect(results.map((result) => result.tool_use_id)).toEqual(["a", "b", "c"])
 		expect(task.userMessageContentReady).toBe(true)
+	})
+
+	it("rejects a disabled tool without running it", async () => {
+		const { task, executed, results } = setup([inside("a"), inside("b")], {
+			alwaysAllowReadOnly: true,
+			disabledTools: ["grep"],
+		})
+
+		await presentAssistantMessage(task)
+
+		expect(executed).toEqual([])
+		expect(results).toMatchObject([
+			{ tool_use_id: "a", is_error: true },
+			{ tool_use_id: "b", is_error: true },
+		])
+		expect(task.consecutiveMistakeCount).toBe(2)
+		expect(task.userMessageContentReady).toBe(true)
+	})
+
+	it("rejects a tool that the current mode does not allow", async () => {
+		const { task, executed, results } = setup([inside("a"), inside("b")], {
+			alwaysAllowReadOnly: true,
+			mode: "no-tools",
+			customModes: [{ slug: "no-tools", name: "No tools", roleDefinition: "test", groups: [] }],
+		})
+
+		await presentAssistantMessage(task)
+
+		expect(executed).toEqual([])
+		expect(results).toHaveLength(2)
+	})
+
+	it("stops at the repetition limit", async () => {
+		const same = (id: string) => ({ ...inside(id), pattern: "same" })
+		const { task, ask, executed, results } = setup(["a", "b", "c", "d"].map(same), { alwaysAllowReadOnly: true })
+
+		await presentAssistantMessage(task)
+
+		expect(ask.mock.calls.map(([type]) => type)).toEqual(["mistake_limit_reached"])
+		expect([...executed].sort()).toEqual(["a", "b", "c"])
+		expect(results.map((result) => result.tool_use_id).sort()).toEqual(["a", "b", "c", "d"])
+	})
+
+	it("counts a call once when it moves from the batch to serial approval", async () => {
+		const { task, ask, executed } = setup([inside("a"), outside("b")], { alwaysAllowReadOnly: true })
+		const check = vi.spyOn(task.toolRepetitionDetector, "check")
+
+		await presentAssistantMessage(task)
+
+		expect(ask).toHaveBeenCalledTimes(1)
+		expect(executed).toEqual(["a", "b"])
+		expect(check.mock.calls.map(([block]) => block.id)).toEqual(["a", "b"])
+	})
+
+	it("counts duplicates of a call that needs approval once", async () => {
+		const { task, ask, executed } = setup(
+			["a", "b"].map((id) => ({ ...outside(id), pattern: "same" })),
+			{ alwaysAllowReadOnly: true },
+			"search_files",
+		)
+		const check = vi.spyOn(task.toolRepetitionDetector, "check")
+
+		await presentAssistantMessage(task)
+
+		expect(ask).toHaveBeenCalledTimes(2)
+		expect(executed).toEqual(["a", "b"])
+		expect(check).toHaveBeenCalledTimes(2)
+	})
+
+	it("does not repeat finished calls that follow one needing approval", async () => {
+		const { task, executed, results } = setup([outside("a"), inside("b"), inside("c")], {
+			alwaysAllowReadOnly: true,
+		})
+		const check = vi.spyOn(task.toolRepetitionDetector, "check")
+
+		await presentAssistantMessage(task)
+
+		expect([...executed].sort()).toEqual(["a", "b", "c"])
+		expect(results.map((result) => result.tool_use_id).sort()).toEqual(["a", "b", "c"])
+		expect(check).toHaveBeenCalledTimes(3)
 	})
 })

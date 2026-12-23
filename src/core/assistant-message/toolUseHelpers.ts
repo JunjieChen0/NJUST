@@ -1,6 +1,6 @@
 import { serializeError } from "serialize-error"
 import { Anthropic } from "@anthropic-ai/sdk"
-import type { ToolName, ClineAsk } from "@njust-ai/types"
+import type { ToolName, ClineAsk, ExtensionState } from "@njust-ai/types"
 import { TelemetryEventName } from "@njust-ai/types"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { customToolRegistry } from "@njust-ai/core/custom-tools"
@@ -23,6 +23,13 @@ import { getToolResultBudget, truncateToolResult, estimateTokens } from "../tool
 import type { ModeConfig } from "@njust-ai/types"
 import { defaultModeSlug, getModeBySlug } from "../../shared/modes"
 import { markUserContentReadyIfDrained } from "./streamState"
+
+/**
+ * Calls that a batch checked but did not run because they need the user's approval.
+ * A batch never prompts, because a prompt is dropped when another call in the batch
+ * reports progress; these run serially.
+ */
+const callsAwaitingApproval = new WeakSet<ToolUse>()
 
 export function applyToolResultTokenBudget(cline: Task, text: string): string {
 	const contextWindow = cline.api.getModel().info?.contextWindow ?? 200_000
@@ -209,6 +216,9 @@ export async function checkToolRepetition(
 	pushToolResult: (content: ToolResponse) => void,
 ): Promise<boolean> {
 	if (block.partial) return true
+	// `block` is a copy; the batch marks and counts the original.
+	const original = cline.assistantMessageContent[cline.currentStreamingContentIndex]
+	if (original?.type === "tool_use" && callsAwaitingApproval.has(original)) return true
 	const repetitionCheck = cline.toolRepetitionDetector.check(block)
 	if (!repetitionCheck.allowExecution && repetitionCheck.askUser) {
 		const { response, text, images } = await cline.ask(
@@ -235,11 +245,38 @@ export async function checkToolRepetition(
 	}
 	return true
 }
-/**
- * Calls that need the user's approval. A batch never prompts, because a prompt is
- * dropped when another call in the batch reports progress; these run serially.
- */
-const callsAwaitingApproval = new WeakSet<ToolUse>()
+/** Applies the checks of serial dispatch, in order. Rejected calls get their result here. */
+async function filterValidCalls(
+	cline: Task,
+	calls: ToolUse[],
+	state: Partial<ExtensionState> | undefined,
+): Promise<ToolUse[]> {
+	const allowedTools = cline.allowedTools ? Array.from(cline.allowedTools) : undefined
+	const valid: ToolUse[] = []
+	for (const call of calls) {
+		const toolCallId = call.id ?? ""
+		const isValid = await validateToolUseBlock(
+			cline,
+			call,
+			toolCallId,
+			state?.mode,
+			state?.customModes,
+			state?.experiments,
+			state?.disabledTools,
+			allowedTools,
+		)
+		if (!isValid) continue
+		const canProceed = await checkToolRepetition(cline, call, (content) =>
+			cline.pushToolResultToUserContent({
+				type: "tool_result",
+				tool_use_id: sanitizeToolUseId(toolCallId),
+				content: typeof content === "string" ? content : JSON.stringify(content),
+			}),
+		)
+		if (canProceed) valid.push(call)
+	}
+	return valid
+}
 
 export async function tryEagerBatch(cline: Task): Promise<boolean> {
 	try {
@@ -248,20 +285,27 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 		if (autoApproveOn && !cline.didRejectTool) {
 			const start = cline.currentStreamingContentIndex
 			const run: ToolUse[] = []
+			const finishedIds = new Set(
+				cline.userMessageContent.flatMap((content) =>
+					content.type === "tool_result" ? [content.tool_use_id] : [],
+				),
+			)
 			for (let i = start; i < cline.assistantMessageContent.length; i++) {
 				const b = cline.assistantMessageContent[i]
 				if (!b || b.type !== "tool_use") break
 				// Partial handlers only update the UI; consuming them would lose the final tool call.
 				if (b.partial) break
-				if (!b.id) break
+				if (!b.id || !b.nativeArgs) break
 				const tb = b
 				if (callsAwaitingApproval.has(tb)) break
+				// Finished in an earlier batch that stopped at a call needing approval.
+				if (finishedIds.has(sanitizeToolUseId(b.id))) break
 				if (!isConcurrencySafeToolUseBlock(tb)) break
 				if (cline.toolExecution.streamingExecutor.shouldEagerExecute(cline, tb) !== "eager") break
 				run.push(tb)
 			}
 			if (run.length > 1) {
-				const deduped = dedupeReadonlyToolCalls(run)
+				const deduped = dedupeReadonlyToolCalls(await filterValidCalls(cline, run, state))
 				const duplicateToOriginal = deduped.duplicateToOriginal
 				const runUnique = deduped.uniqueCalls
 				const batches = partitionToolCalls(runUnique, (call) => isConcurrencySafeToolUseBlock(call))
@@ -404,6 +448,12 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 							content: existing.content,
 							is_error: existing.is_error,
 						})
+						continue
+					}
+					const duplicate = run.find((call) => call.id === dupId)
+					const original = run.find((call) => call.id === originId)
+					if (duplicate && original && callsAwaitingApproval.has(original)) {
+						callsAwaitingApproval.add(duplicate)
 					}
 				}
 				// Serial dispatch resumes at the first call that needs approval and skips
