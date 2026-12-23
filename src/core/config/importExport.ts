@@ -335,11 +335,7 @@ export const importSettingsWithFeedback = async (
 
 			// Show a short summary in the toast notification
 			const count = result.warnings.length
-			const summary =
-				count === 1 ? `1 profile had issues during import.` : `${count} profiles had issues during import.`
-			await vscode.window.showWarningMessage(
-				`${t("common:info.settings_imported")} ${summary} See Developer Tools console for details.`,
-			)
+			await vscode.window.showWarningMessage(t("common:notifications.settings_imported_with_issues", { count }))
 		} else {
 			await vscode.window.showInformationMessage(t("common:info.settings_imported"))
 		}

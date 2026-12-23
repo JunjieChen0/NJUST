@@ -23,6 +23,7 @@ import type { ToolHookContext } from "./toolHooks"
 import { recordSecurityMetric, startTraceSpan } from "../security/metrics"
 import { RetryableError } from "./errors"
 import { DualSchemaAdapter, type JSONSchema } from "./DualSchemaAdapter"
+import { permissionRequestText } from "./permissionRequest"
 import { logger } from "../../shared/logger"
 import { getErrorMessage } from "../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
@@ -374,7 +375,7 @@ export abstract class BaseTool<TName extends ToolName> {
 				"BaseTool",
 				`No permission rule engine for tool '${this.name}'; requiring explicit approval (fail-closed).`,
 			)
-			return callbacks.askApproval("tool")
+			return callbacks.askApproval("tool", permissionRequestText(this.name, params))
 		}
 
 		const action = context.ruleEngine.evaluate(this.name, params, {
@@ -389,7 +390,7 @@ export abstract class BaseTool<TName extends ToolName> {
 				return false
 			case "ask":
 			default:
-				return callbacks.askApproval("tool")
+				return callbacks.askApproval("tool", permissionRequestText(this.name, params))
 		}
 	}
 

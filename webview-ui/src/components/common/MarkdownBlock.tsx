@@ -223,7 +223,7 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 			a: ({ href, children, ...props }: any) => {
 				const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
 					// Block dangerous URI schemes
-					if (href?.startsWith("javascript:") || href?.startsWith("data:")) {
+					if (/^\s*(?:javascript|data|vbscript):/i.test(href ?? "")) {
 						e.preventDefault()
 						return
 					}

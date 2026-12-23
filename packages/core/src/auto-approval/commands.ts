@@ -1,5 +1,26 @@
 import { parseCommand } from "../shared/parse-command.js"
 import { mayWriteFiles } from "./commandPolicy.js"
+import { getShellReadings } from "./shellReadings.js"
+
+/**
+ * The text of every closed `${...}`, from its first `${` to the next `}`.
+ * Splitting keeps the checks below linear; matching both ends of the braces in
+ * one expression backtracks so much that a few kilobytes freeze the extension.
+ */
+function parameterExpansions(source: string): string[] {
+	return source
+		.split("}")
+		.slice(0, -1)
+		.flatMap((segment) => {
+			const start = segment.indexOf("${")
+			return start === -1 ? [] : [segment.slice(start)]
+		})
+}
+
+function hasEscapeAfterOperator(expansion: string): boolean {
+	const operator = expansion.search(/[=+\-?]/)
+	return operator !== -1 && /\\(?:[0-7]{3}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})/.test(expansion.slice(operator + 1))
+}
 
 /**
  * Detect dangerous parameter substitutions that could lead to command execution.
@@ -21,25 +42,20 @@ import { mayWriteFiles } from "./commandPolicy.js"
  * @returns true if dangerous substitution patterns are detected, false otherwise
  */
 export function containsDangerousSubstitution(source: string): boolean {
-	// Check for dangerous parameter expansion operators that can execute commands
-	// ${var@P} - Prompt string expansion (interprets escape sequences and executes embedded commands)
-	// ${var@Q} - Quote removal
-	// ${var@E} - Escape sequence expansion
-	// ${var@A} - Assignment statement
-	// ${var@a} - Attribute flags
-	const dangerousParameterExpansion = /\$\{[^}]*@[PQEAa][^}]*\}/.test(source)
-
-	// Check for parameter expansions with assignments that could contain escape sequences
-	// ${var=value} or ${var:=value} can embed commands via escape sequences like \140 (backtick)
-	// Also check for ${var+value}, ${var:-value}, ${var:+value}, ${var:?value}
-	const parameterAssignmentWithEscapes =
-		/\$\{[^}]*[=+\-?][^}]*\\[0-7]{3}[^}]*\}/.test(source) || // octal escapes
-		/\$\{[^}]*[=+\-?][^}]*\\x[0-9a-fA-F]{2}[^}]*\}/.test(source) || // hex escapes
-		/\$\{[^}]*[=+\-?][^}]*\\u[0-9a-fA-F]{4}[^}]*\}/.test(source) // unicode escapes
-
-	// Check for indirect variable references that could execute commands
-	// ${!var} performs indirect expansion which can be dangerous with crafted variable names
-	const indirectExpansion = /\$\{![^}]+\}/.test(source)
+	const dangerousExpansion = parameterExpansions(source).some(
+		(expansion) =>
+			// ${var@P} - Prompt string expansion (interprets escape sequences and executes embedded commands)
+			// ${var@Q} - Quote removal
+			// ${var@E} - Escape sequence expansion
+			// ${var@A} - Assignment statement
+			// ${var@a} - Attribute flags
+			/@[PQEAa]/.test(expansion) ||
+			// ${var=value}, ${var:=value}, ${var+value}, ${var:-value}, ${var:+value} and ${var:?value}
+			// can embed commands via octal (\140 is a backtick), hex or unicode escapes in the value.
+			hasEscapeAfterOperator(expansion) ||
+			// ${!var} performs indirect expansion which can be dangerous with crafted variable names
+			/\$\{![^]/.test(expansion),
+	)
 
 	// Check for here-strings with command substitution
 	// <<<$(...) or <<<`...` can execute commands
@@ -47,7 +63,8 @@ export function containsDangerousSubstitution(source: string): boolean {
 
 	// Check for zsh process substitution =(...) which executes commands
 	// =(...) creates a temporary file containing the output of the command, but executes it
-	const zshProcessSubstitution = /(?:(?<=^)|(?<=[\s;|&(<]))=\([^)]+\)/.test(source)
+	const zshStart = source.search(/(?:^|[\s;|&(<])=\([^)]/)
+	const zshProcessSubstitution = zshStart !== -1 && source.includes(")", zshStart)
 
 	// Check for zsh glob qualifiers with code execution (e:...:)
 	// Patterns like *(e:whoami:) or ?(e:rm -rf /:) execute commands during glob expansion
@@ -55,14 +72,7 @@ export function containsDangerousSubstitution(source: string): boolean {
 	const zshGlobQualifier = /[*?+@!]\(e:[^:]+:\)/.test(source)
 
 	// Return true if any dangerous pattern is detected
-	return (
-		dangerousParameterExpansion ||
-		parameterAssignmentWithEscapes ||
-		indirectExpansion ||
-		hereStringWithSubstitution ||
-		zshProcessSubstitution ||
-		zshGlobQualifier
-	)
+	return dangerousExpansion || hereStringWithSubstitution || zshProcessSubstitution || zshGlobQualifier
 }
 
 /**
@@ -270,6 +280,7 @@ export function getCommandDecision(
 	command: string,
 	allowedCommands: string[],
 	deniedCommands?: string[],
+	platform: NodeJS.Platform = process.platform,
 ): CommandDecision {
 	if (!command?.trim()) {
 		return "auto_approve"
@@ -300,6 +311,16 @@ export function getCommandDecision(
 	if (decisions.every((decision) => decision === "auto_approve")) {
 		// Allowing `git log` is not permission to overwrite files with its output.
 		const allowsEverything = allowedCommands.some((entry) => entry.trim() === "*")
+		const isApprovedInEveryShell = getShellReadings(command, platform).every((segments) =>
+			segments
+				? segments.every(
+						(segment) =>
+							getSingleCommandDecision(segment, allowedCommands, deniedCommands) === "auto_approve",
+					)
+				: allowsEverything && !deniedCommands?.length,
+		)
+		if (!isApprovedInEveryShell) return "ask_user"
+
 		return !allowsEverything && mayWriteFiles(command) ? "ask_user" : "auto_approve"
 	}
 

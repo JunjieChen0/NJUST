@@ -618,7 +618,7 @@ export class CangjieLspClient {
 						}
 					})
 			} else {
-				vscode.window.showErrorMessage(`Failed to start Cangjie Language Server: ${message}`)
+				vscode.window.showErrorMessage(t("common:notifications.cangjie_lsp_start_failed", { error: message }))
 			}
 			// Allow formatter, linter, and compile-guard to work without a running LSP.
 			this.fireOnCangjieActivatedOnce()

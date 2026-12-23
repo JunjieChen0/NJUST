@@ -60,7 +60,6 @@
 		"i18next": "^25.0.0",
 		"ignore": "^7.0.3",
 		"isbinaryfile": "^5.0.2",
-		"json-stream-stringify": "^3.1.6",
 		"lodash.debounce": "^4.0.8",
 		"mammoth": "^1.12.3",
 		"monaco-vscode-textmate-theme-converter": "^0.1.7",
@@ -971,11 +970,13 @@
 			"properties": {
 				"njust-ai.memrl.embeddingApiKey": {
 					"type": "string",
+					"scope": "machine",
 					"default": "",
 					"markdownDescription": "API key for the MemRL memory embedding model (OpenAI-compatible). If empty, falls back to the `MEMRL_EMBED_API_KEY` environment variable; if that is also empty, memory retrieval is disabled (tasks still run)."
 				},
 				"njust-ai.memrl.embeddingBaseUrl": {
 					"type": "string",
+					"scope": "machine",
 					"default": "",
 					"markdownDescription": "Base URL for the MemRL memory embedding API (OpenAI-compatible). Empty = use `MEMRL_EMBED_BASE_URL` env var, else default `https://api.siliconflow.cn/v1`."
 				},
@@ -986,6 +987,7 @@
 				},
 				"njust-ai.permissionRules": {
 					"type": "array",
+					"scope": "machine",
 					"items": {
 						"type": "object",
 						"properties": {
@@ -1037,11 +1039,13 @@
 				},
 				"njust-ai.permissionClassifierEnabled": {
 					"type": "boolean",
+					"scope": "machine",
 					"default": false,
 					"markdownDescription": "%settings.permissionClassifierEnabled.description%"
 				},
 				"njust-ai.allowedCommands": {
 					"type": "array",
+					"scope": "machine",
 					"items": {
 						"type": "string"
 					},
@@ -1054,6 +1058,7 @@
 				},
 				"njust-ai.deniedCommands": {
 					"type": "array",
+					"scope": "machine",
 					"items": {
 						"type": "string"
 					},
@@ -1117,6 +1122,7 @@
 				},
 				"njust-ai.customStoragePath": {
 					"type": "string",
+					"scope": "machine",
 					"default": "",
 					"description": "%settings.customStoragePath.description%"
 				},
@@ -1127,6 +1133,7 @@
 				},
 				"njust-ai.autoImportSettingsPath": {
 					"type": "string",
+					"scope": "machine",
 					"default": "",
 					"description": "%settings.autoImportSettingsPath.description%"
 				},
@@ -1291,6 +1298,7 @@
 				},
 				"njust-ai.cloudAgent.serverUrl": {
 					"type": "string",
+					"scope": "machine",
 					"default": "",
 					"description": "[已废弃] 请使用 Cloud Agent Profile 管理连接配置。此设置仅在未配置 Profile 时作为后备。Cloud Agent REST base URL (GET /health, POST /v1/run)."
 				},
@@ -1315,16 +1323,19 @@
 				},
 				"njust-ai.cloudAgent.applyRemoteWorkspaceOps": {
 					"type": "boolean",
+					"scope": "machine",
 					"default": true,
 					"description": "When true (default), apply structured workspace_ops (write_file / apply_diff) from Cloud Agent POST /v1/run responses inside the current workspace. Disable if you do not trust the cloud service; paths are restricted to the workspace."
 				},
 				"njust-ai.cloudAgent.confirmRemoteWorkspaceOps": {
 					"type": "boolean",
+					"scope": "machine",
 					"default": true,
 					"description": "When applyRemoteWorkspaceOps is enabled, show a tool-style approval UI for each operation before writing. When false, all operations run in one batch without per-step confirmation."
 				},
 				"njust-ai.cloudAgent.confirmDeferredReadTools": {
 					"type": "boolean",
+					"scope": "machine",
 					"default": true,
 					"description": "Require a user approval before the deferred protocol executes server-requested read-only tools (read_file / list_files / search_files). A remote Cloud Agent chooses these paths, so they have a different trust boundary from local auto-approved reads. Keep enabled unless you fully trust the server. A hard denylist for credential/secret files applies regardless of this setting."
 				},
@@ -1347,11 +1358,13 @@
 				},
 				"njust-ai.mcpServer.enabled": {
 					"type": "boolean",
+					"scope": "machine",
 					"default": false,
 					"description": "Enable the built-in MCP Tools Server, allowing external agents to call internal tools (read/write files, execute commands, search, etc.) via the MCP protocol over HTTP."
 				},
 				"njust-ai.mcpServer.port": {
 					"type": "number",
+					"scope": "machine",
 					"default": 3100,
 					"minimum": 1024,
 					"maximum": 65535,
@@ -1359,6 +1372,7 @@
 				},
 				"njust-ai.mcpServer.bindAddress": {
 					"type": "string",
+					"scope": "machine",
 					"default": "127.0.0.1",
 					"enum": [
 						"127.0.0.1",
@@ -1378,6 +1392,7 @@
 				},
 				"njust-ai.errorReporting.endpoint": {
 					"type": "string",
+					"scope": "machine",
 					"default": "",
 					"description": "Optional HTTPS endpoint that receives sanitized error and lifecycle events (allowlisted properties only). Empty (default) disables off-box error reporting. Requests go through the SSRF-guarded fetch, and reporting is skipped when telemetry is opted out."
 				},

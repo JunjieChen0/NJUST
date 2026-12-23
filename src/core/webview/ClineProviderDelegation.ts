@@ -10,6 +10,7 @@ import {
 
 import { logger } from "../../shared/logger"
 import { getErrorMessage } from "../../shared/error-utils"
+import { t } from "../../i18n"
 import type { Mode } from "../../shared/modes"
 import type { Task } from "../task/Task"
 import { readApiMessages, saveApiMessages, saveTaskMessages, type ApiMessage } from "../task-persistence"
@@ -159,9 +160,7 @@ export async function delegateParentAndOpenChildWithProvider(
 					"ClineProvider",
 					`delegateParentAndOpenChild: CRITICAL: Parent ${parentTaskId} API history not persisted to disk. Child return may produce stale state.`,
 				)
-				vscode.window.showWarningMessage(
-					"Warning: Parent task state could not be saved. The parent task may lose recent context when resumed.",
-				)
+				vscode.window.showWarningMessage(t("common:notifications.parent_task_not_saved"))
 			}
 		}
 	} catch (error) {

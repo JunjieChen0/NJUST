@@ -322,6 +322,82 @@ describe("mergeExtensionState", () => {
 		const makeMessage = (ts: number, text: string): ClineMessage =>
 			({ ts, type: "say", say: "text", text }) as ClineMessage
 
+		describe("message deltas", () => {
+			const first = makeMessage(1, "hello")
+			const second = makeMessage(2, "world")
+			const prevState: ExtensionState = {
+				...baseState,
+				clineMessages: [first, second],
+				clineMessagesSeq: 9,
+				clineMessagesRevision: 4,
+			}
+
+			it("applies changed, added and removed messages and keeps the others", () => {
+				const edited = makeMessage(2, "edited")
+				const added = makeMessage(3, "new")
+				const result = mergeExtensionState(prevState, {
+					clineMessagesSeq: 8, // the revision decides, not the seq
+					clineMessagesRevision: 5,
+					clineMessagesDelta: {
+						baseRevision: 4,
+						length: 3,
+						changed: [
+							{ index: 1, message: edited },
+							{ index: 2, message: added },
+						],
+					},
+				})
+
+				expect(result.clineMessages).toEqual([first, edited, added])
+				expect(result.clineMessages[0]).toBe(first)
+				expect(result.clineMessagesRevision).toBe(5)
+				expect(prevState.clineMessages).toEqual([first, second])
+				expect(
+					mergeExtensionState(prevState, {
+						clineMessagesRevision: 5,
+						clineMessagesDelta: { baseRevision: 4, length: 1, changed: [] },
+					}).clineMessages,
+				).toEqual([first])
+			})
+
+			it("keeps its messages when the delta builds on another revision", () => {
+				const result = mergeExtensionState(prevState, {
+					version: "2",
+					clineMessagesRevision: 7,
+					clineMessagesDelta: { baseRevision: 6, length: 0, changed: [] },
+				})
+
+				expect(result.version).toBe("2")
+				expect(result.clineMessages).toBe(prevState.clineMessages)
+				expect(result.clineMessagesRevision).toBe(4)
+			})
+
+			it("asks for all messages when it cannot apply a delta", () => {
+				render(
+					<ExtensionStateContextProvider>
+						<div />
+					</ExtensionStateContextProvider>,
+				)
+				expect(vscode.postMessage).toHaveBeenCalledWith({ type: "webviewDidLaunch", messageDeltas: true })
+
+				act(() => {
+					window.dispatchEvent(
+						new MessageEvent("message", {
+							data: {
+								type: "state",
+								state: {
+									clineMessagesRevision: 3,
+									clineMessagesDelta: { baseRevision: 2, length: 1, changed: [] },
+								},
+							},
+						}),
+					)
+				})
+
+				expect(vscode.postMessage).toHaveBeenCalledWith({ type: "requestClineMessages" })
+			})
+		})
+
 		it("rejects stale clineMessages when seq is not newer", () => {
 			const newerMessages = [makeMessage(1, "hello"), makeMessage(2, "world")]
 			const staleMessages = [makeMessage(1, "hello")]

@@ -166,10 +166,19 @@ function isWorkspacePath(workspacePath: string, candidatePath: string): boolean 
 }
 
 async function readSmallMetadataFile(filePath: string, maxBytes = 64 * 1024): Promise<string> {
-	const stat = await fs.lstat(filePath)
+	const stat = await fs.lstat(filePath, { bigint: true })
 	if (stat.isSymbolicLink()) blocked(`Git metadata symbolic links are not permitted: ${filePath}`)
 	if (!stat.isFile() || stat.size > maxBytes) blocked(`Git metadata file is invalid: ${filePath}`)
-	return fs.readFile(filePath, "utf8")
+	const handle = await fs.open(filePath, "r")
+	try {
+		// The workspace is writable by sandboxed commands: read only the file that was checked.
+		const opened = await handle.stat({ bigint: true })
+		if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.size !== stat.size)
+			blocked(`Git metadata file changed while it was checked: ${filePath}`)
+		return await handle.readFile("utf8")
+	} finally {
+		await handle.close()
+	}
 }
 
 async function assertNoSymlinkComponents(workspacePath: string, candidatePath: string): Promise<void> {

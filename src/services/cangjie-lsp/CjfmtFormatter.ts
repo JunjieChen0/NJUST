@@ -10,6 +10,7 @@ import { getErrorMessage } from "../../shared/error-utils"
 import { safeUnlink } from "./safeUnlink"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
+import { t } from "../../i18n"
 
 const execFileAsync = promisify(execFile)
 
@@ -92,7 +93,7 @@ export class CjfmtFormatter
 		const tmpOutput = path.join(tmpDir, `cjfmt_output_${id}.cj`)
 
 		try {
-			fs.writeFileSync(tmpInput, originalContent, "utf-8")
+			fs.writeFileSync(tmpInput, originalContent, { encoding: "utf-8", mode: 0o600, flag: "wx" })
 
 			const args = ["-f", tmpInput, "-o", tmpOutput]
 
@@ -128,7 +129,7 @@ export class CjfmtFormatter
 			const message = getErrorMessage(error)
 			this.outputChannel.appendLine(`[CjFmt] Error: ${message}`)
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
-			vscode.window.showErrorMessage(`Cangjie format failed: ${message}`)
+			vscode.window.showErrorMessage(t("common:notifications.cangjie_format_failed", { error: message }))
 			return []
 		} finally {
 			safeUnlink(tmpInput)

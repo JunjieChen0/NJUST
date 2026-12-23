@@ -1,11 +1,12 @@
 import * as path from "path"
-import * as os from "os"
 import * as fs from "fs/promises"
 import * as vscode from "vscode"
 
 import { getTaskDirectoryPath } from "../../utils/storage"
 import { fileExistsAtPath } from "../../utils/fs"
+import { writePrivateTempFile } from "../../utils/privateTempFile"
 import { getErrorMessage } from "../../shared/error-utils"
+import { t } from "../../i18n"
 
 export interface ErrorDiagnosticsValues {
 	timestamp?: string
@@ -49,7 +50,9 @@ export async function generateErrorDiagnostics(params: GenerateDiagnosticsParams
 				history = JSON.parse(content)
 			} catch {
 				// If parsing fails, fall back to empty history but still generate diagnostics file
-				vscode.window.showErrorMessage("Failed to parse api_conversation_history.json")
+				vscode.window.showErrorMessage(
+					t("common:notifications.parse_failed", { file: "api_conversation_history.json" }),
+				)
 			}
 		}
 
@@ -72,12 +75,10 @@ export async function generateErrorDiagnostics(params: GenerateDiagnosticsParams
 		const fullContent = headerComment + jsonContent
 
 		// Create a temporary diagnostics file
-		const tmpDir = os.tmpdir()
-		const timestamp = Date.now()
-		const tempFileName = `njust-ai-diagnostics-${taskId.slice(0, 8)}-${timestamp}.json`
-		const tempFilePath = path.join(tmpDir, tempFileName)
-
-		await fs.writeFile(tempFilePath, fullContent, "utf8")
+		const tempFilePath = await writePrivateTempFile(
+			`njust-ai-diagnostics-${taskId.slice(0, 8)}-${Date.now()}.json`,
+			fullContent,
+		)
 
 		// Open the diagnostics file in VS Code
 		const doc = await vscode.workspace.openTextDocument(tempFilePath)
@@ -87,7 +88,7 @@ export async function generateErrorDiagnostics(params: GenerateDiagnosticsParams
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		log(`Error generating diagnostics: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to generate diagnostics: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.diagnostics_failed", { error: errorMessage }))
 		return { success: false, error: errorMessage }
 	}
 }

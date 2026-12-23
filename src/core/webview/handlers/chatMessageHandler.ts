@@ -13,6 +13,7 @@ import { selectImages } from "../../../integrations/misc/process-images"
 import { selectContextFiles } from "../../../integrations/misc/select-context-files"
 import { playTts, setTtsEnabled, setTtsSpeed, stopTts } from "../../../utils/tts"
 import { searchCommits } from "../../../utils/git"
+import { writePrivateTempFile } from "../../../utils/privateTempFile"
 import { openMention } from "../../mentions"
 import { RooIgnoreController } from "../../ignore/RooIgnoreController"
 import { isPathOutsideWorkspace } from "../../../utils/pathUtils"
@@ -188,7 +189,7 @@ function handleOpenExternal(_context: MessageHandlerContext, message: WebviewMes
 	if (message.url) {
 		const parsed = vscode.Uri.parse(message.url)
 		if (parsed.scheme !== "http" && parsed.scheme !== "https") {
-			vscode.window.showErrorMessage(`Only HTTP/HTTPS URLs are allowed. Got: ${parsed.scheme}`)
+			vscode.window.showErrorMessage(t("common:notifications.url_scheme_not_allowed", { scheme: parsed.scheme }))
 			return
 		}
 		vscode.env.openExternal(parsed)
@@ -485,19 +486,14 @@ async function handleOpenMarkdownPreview(context: MessageHandlerContext, message
 	const { provider } = context
 	if (message.text) {
 		try {
-			const tmpDir = os.tmpdir()
-			const timestamp = Date.now()
-			const tempFileName = `njust-ai-preview-${timestamp}.md`
-			const tempFilePath = path.join(tmpDir, tempFileName)
-
-			await fs.writeFile(tempFilePath, message.text, "utf8")
+			const tempFilePath = await writePrivateTempFile(`njust-ai-preview-${Date.now()}.md`, message.text)
 
 			const doc = await vscode.workspace.openTextDocument(tempFilePath)
 			await vscode.commands.executeCommand("markdown.showPreview", doc.uri)
 		} catch (error) {
 			const errorMessage = getErrorMessage(error)
 			provider.log(`Error opening markdown preview: ${errorMessage}`)
-			vscode.window.showErrorMessage(`Failed to open markdown preview: ${errorMessage}`)
+			vscode.window.showErrorMessage(t("common:notifications.markdown_preview_failed", { error: errorMessage }))
 		}
 	}
 }
@@ -506,7 +502,7 @@ async function handleDownloadErrorDiagnostics(context: MessageHandlerContext, me
 	const { provider } = context
 	const currentTask = provider.getCurrentTask()
 	if (!currentTask) {
-		vscode.window.showErrorMessage("No active task to generate diagnostics for")
+		vscode.window.showErrorMessage(t("common:notifications.diagnostics_no_task"))
 		return
 	}
 

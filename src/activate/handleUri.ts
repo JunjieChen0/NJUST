@@ -1,6 +1,7 @@
 import * as vscode from "vscode"
 
 import { getVisibleInstance } from "./providerActionDispatcher"
+import { t } from "../i18n"
 
 /** Maximum age for OAuth state before it is considered expired (10 minutes). */
 const OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000
@@ -48,26 +49,22 @@ function validatePendingState(
 	const pendingState = handler.pendingOAuthState
 
 	if (!pendingState || !returnedState) {
-		vscode.window.showErrorMessage(`${providerLabel} OAuth authentication rejected: missing CSRF state parameter.`)
+		vscode.window.showErrorMessage(t("common:notifications.oauth_missing_state", { provider: providerLabel }))
 		return null
 	}
 
 	if (pendingState.provider !== expectedProvider) {
-		vscode.window.showErrorMessage(`${providerLabel} OAuth rejected: state was issued for a different provider.`)
+		vscode.window.showErrorMessage(t("common:notifications.oauth_wrong_provider", { provider: providerLabel }))
 		return null
 	}
 
 	if (Date.now() - pendingState.createdAt > OAUTH_STATE_MAX_AGE_MS) {
-		vscode.window.showErrorMessage(
-			`${providerLabel} OAuth rejected: state has expired. Please restart authentication.`,
-		)
+		vscode.window.showErrorMessage(t("common:notifications.oauth_expired", { provider: providerLabel }))
 		return null
 	}
 
 	if (returnedState !== pendingState.state) {
-		vscode.window.showErrorMessage(
-			`${providerLabel} OAuth state mismatch detected. Authentication rejected for security.`,
-		)
+		vscode.window.showErrorMessage(t("common:notifications.oauth_state_mismatch", { provider: providerLabel }))
 		return null
 	}
 
@@ -128,20 +125,18 @@ export const handleUri = async (uri: vscode.Uri) => {
 			// Step 5: Additional Requesty-specific validation (only after state is valid)
 			if (pendingState.expectedBaseUrl) {
 				if (!baseUrl) {
-					vscode.window.showErrorMessage("Requesty OAuth rejected: callback missing expected base URL.")
+					vscode.window.showErrorMessage(t("common:notifications.requesty_missing_base_url"))
 					break
 				}
 				try {
 					const expectedOrigin = new URL(pendingState.expectedBaseUrl).origin
 					const actualOrigin = new URL(baseUrl).origin
 					if (expectedOrigin !== actualOrigin) {
-						vscode.window.showErrorMessage(
-							"Requesty OAuth rejected: callback base URL does not match the configured endpoint.",
-						)
+						vscode.window.showErrorMessage(t("common:notifications.requesty_base_url_mismatch"))
 						break
 					}
 				} catch {
-					vscode.window.showErrorMessage("Requesty OAuth rejected: invalid base URL format.")
+					vscode.window.showErrorMessage(t("common:notifications.requesty_invalid_base_url"))
 					break
 				}
 			}

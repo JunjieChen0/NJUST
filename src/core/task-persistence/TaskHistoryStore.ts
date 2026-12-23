@@ -37,7 +37,7 @@ interface HistoryIndex {
  * **Invariants (S-5):** Per-task JSON under `tasks/<id>/` is the source of truth.
  * `_index.json` is a derived cache; `upsert`/`delete`/`reconcile` update the Map then
  * schedule index writes. The in-memory `cache` is bounded by {@link TaskHistoryStore.MAX_CACHED_TASKS}
- * (LRU by access via `get`); evictions drop only memory — disk files are unchanged.
+ * (oldest `ts` first); evictions drop only memory — disk files are unchanged.
  */
 export interface TaskHistoryStoreOptions {
 	/**
@@ -176,12 +176,7 @@ export class TaskHistoryStore {
 	 * Get a single history item by task ID.
 	 */
 	get(taskId: string): HistoryItem | undefined {
-		const v = this.cache.get(taskId)
-		if (v !== undefined) {
-			this.cache.delete(taskId)
-			this.cache.set(taskId, v)
-		}
-		return v
+		return this.cache.get(taskId)
 	}
 
 	/**
@@ -422,13 +417,11 @@ export class TaskHistoryStore {
 	// ────────────────────────────── Private: Index management ──────────────────────────────
 
 	private trimCacheToMaxSize(): void {
-		while (this.cache.size > TaskHistoryStore.MAX_CACHED_TASKS) {
-			const oldest = this.cache.keys().next().value as string | undefined
-			if (oldest === undefined) {
-				break
-			}
-			this.cache.delete(oldest)
+		if (this.cache.size <= TaskHistoryStore.MAX_CACHED_TASKS) {
+			return
 		}
+		const newest = this.getAll().slice(0, TaskHistoryStore.MAX_CACHED_TASKS)
+		this.cache = new Map(newest.map((item) => [item.id, item]))
 	}
 
 	/**

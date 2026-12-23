@@ -1,4 +1,5 @@
 import { reactStrictConfig } from "@njust-ai/config-eslint/react-strict"
+import jsxA11y from "eslint-plugin-jsx-a11y"
 
 /** @type {import("eslint").Linter.Config} */
 export default [
@@ -56,6 +57,15 @@ export default [
 		rules: {
 			"@typescript-eslint/no-explicit-any": "off",
 		},
+	},
+	// Accessibility. Violations that predate these rules are counted per file in
+	// eslint-suppressions.json; after fixing some, run
+	// `pnpm --filter @njust-ai/vscode-webview lint --prune-suppressions`.
+	{
+		files: ["src/**/*.tsx"],
+		ignores: ["src/**/*.spec.tsx", "src/**/*.test.tsx", "src/**/__tests__/**", "src/**/__mocks__/**"],
+		plugins: { "jsx-a11y": jsxA11y },
+		rules: jsxA11y.flatConfigs.recommended.rules,
 	},
 	// TSX components: no-explicit-any kept off due to 687+ existing usages in untyped
 	// third-party integrations. Will be progressively tightened via dedicated PRs.

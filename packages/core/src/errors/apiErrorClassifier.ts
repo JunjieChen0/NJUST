@@ -28,9 +28,14 @@ function asApiErrorLike(error: unknown): ApiErrorLike {
 	return error !== null && typeof error === "object" ? (error as ApiErrorLike) : {}
 }
 
+const MAX_CLASSIFIED_MESSAGE_LENGTH = 4_000
+
 export function classifyApiError(error: unknown): ApiErrorKind {
 	const e = asApiErrorLike(error)
-	const msg = String(e.message ?? "").toLowerCase()
+	// Bounded because the patterns below backtrack on long text, such as an HTML error page.
+	const msg = String(e.message ?? "")
+		.slice(0, MAX_CLASSIFIED_MESSAGE_LENGTH)
+		.toLowerCase()
 	const status = Number(e.status ?? 0)
 	const code = String(e.code ?? "").toLowerCase()
 	const stopReason = String(e.stop_reason ?? e.stopReason ?? "").toLowerCase()

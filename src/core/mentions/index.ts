@@ -22,6 +22,7 @@ import type { SkillContent } from "../../shared/skills"
 import { getErrorMessage } from "../../shared/error-utils"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { logger } from "../../shared/logger"
+import { t } from "../../i18n"
 
 export function openMention(cwd: string, mention?: string): void {
 	if (!mention) {
@@ -33,7 +34,7 @@ export function openMention(cwd: string, mention?: string): void {
 		const relPath = unescapeSpaces(mention.slice(1))
 		const absPath = path.resolve(cwd, relPath)
 		if (isPathOutsideWorkspace(absPath)) {
-			vscode.window.showErrorMessage(`Access denied: path "${mention}" escapes workspace boundary.`)
+			vscode.window.showErrorMessage(t("common:notifications.mention_outside_workspace", { path: mention }))
 			return
 		}
 		if (mention.endsWith("/")) {

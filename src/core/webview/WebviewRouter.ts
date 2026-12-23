@@ -3,6 +3,7 @@ import type * as vscode from "vscode"
 import type { ExtensionMessage, ExtensionState } from "@njust-ai/types"
 
 import { logger } from "../../shared/logger"
+import { ClineMessagesSync } from "./ClineMessagesSync"
 
 /** Warn threshold for serialized webview message payload (1 MB) */
 const PAYLOAD_WARN_BYTES = 1 * 1024 * 1024
@@ -16,14 +17,27 @@ export interface IWebviewRouterHost {
 }
 
 export class WebviewRouter {
+	private readonly messagesSync = new ClineMessagesSync()
+
 	constructor(private readonly host: IWebviewRouterHost) {}
 
-	public async postMessage(message: ExtensionMessage): Promise<void> {
+	/** Call when the webview has no messages yet, or lost track of them. */
+	public enableMessageDeltas(): void {
+		this.messagesSync.enable()
+	}
+
+	public async postMessage(original: ExtensionMessage): Promise<void> {
 		if (this.host.isDisposed()) {
 			return
 		}
 
+		let message = original
 		try {
+			if (message.type === "state" && message.state) {
+				message = { ...message, state: this.messagesSync.encode(message.state) }
+			} else if (message.type === "messageUpdated" && message.clineMessage) {
+				this.messagesSync.markUpdated(message.clineMessage.id)
+			}
 			const serialized = JSON.stringify(message)
 			const sizeBytes = Buffer.byteLength(serialized, "utf-8")
 
@@ -35,7 +49,14 @@ export class WebviewRouter {
 
 				// For state messages, strip known large arrays and retry
 				if (message.type === "state" && message.state) {
-					const { taskHistory: _t, clineMessages: _c, ...truncatedState } = message.state
+					const {
+						taskHistory: _t,
+						clineMessages: _c,
+						clineMessagesDelta: _d,
+						clineMessagesRevision: _r,
+						...truncatedState
+					} = message.state
+					this.messagesSync.invalidate()
 					await this.host.getWebview()?.postMessage({
 						type: "state",
 						state: { ...truncatedState, _truncated: true },
@@ -53,8 +74,10 @@ export class WebviewRouter {
 				)
 			}
 
-			await this.host.getWebview()?.postMessage(message)
+			const delivered = await this.host.getWebview()?.postMessage(message)
+			if (delivered === false) this.messagesSync.invalidate()
 		} catch (error) {
+			this.messagesSync.invalidate()
 			logger.debug("ClineProvider", `postMessageToWebview: view disposed (message type: ${message.type})`, error)
 		}
 	}

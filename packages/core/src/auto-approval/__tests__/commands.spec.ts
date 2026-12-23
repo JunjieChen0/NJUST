@@ -127,3 +127,26 @@ describe("getCommandDecision — integration with dangerous substitution checks"
 		expect(getCommandDecision('echo "${var@P}"', allowedCommands)).toBe("ask_user")
 	})
 })
+
+describe("long or nested commands", () => {
+	it.each([
+		["unclosed expansions with an operator", "${="],
+		["unclosed expansions with a transformation", "${@P"],
+		["unclosed arithmetic", "$(("],
+		["unclosed zsh substitutions", "(=("],
+	])("checks 60 KB of %s without freezing", (_name, part) => {
+		const command = `echo ${part.repeat(60_000 / part.length)}`
+		const start = performance.now()
+
+		getCommandDecision(command, ["echo"])
+
+		expect(performance.now() - start).toBeLessThan(2_000)
+	})
+
+	it.each(["echo $((1)); rm x; echo $((2))", "echo $((1)) && rm x && echo $((2))", "echo $(( (1+2)*3 )); rm x"])(
+		"finds a denied command next to arithmetic in %s",
+		(command) => {
+			expect(getCommandDecision(command, ["*"], ["rm"])).toBe("auto_deny")
+		},
+	)
+})

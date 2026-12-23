@@ -47,6 +47,14 @@ export default [
 					],
 				},
 			],
+			"no-restricted-syntax": [
+				"error",
+				{
+					selector:
+						"CallExpression[callee.object.property.name='window'][callee.property.name=/^show(Error|Warning|Information)Message$/] > :matches(Literal, TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]{2}/]), BinaryExpression).arguments:first-child",
+					message: "Translate user-facing messages with t() from src/i18n.",
+				},
+			],
 			"@typescript-eslint/no-floating-promises": "error",
 			"@typescript-eslint/require-await": "warn",
 			"@typescript-eslint/prefer-optional-chain": "warn",

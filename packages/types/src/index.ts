@@ -1,5 +1,7 @@
 export * from "./api.js"
 export * from "./cli.js"
+export * from "./cline-messages-delta.js"
+export * from "./cline-say-tool.js"
 export * from "./errors.js"
 export * from "./cloud.js"
 export * from "./codebase-index.js"

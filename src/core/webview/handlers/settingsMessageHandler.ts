@@ -31,7 +31,7 @@ import { experimentDefault } from "../../../shared/experiments"
 import { importSettingsWithFeedback, exportSettings } from "../../config/importExport"
 import { debugLog } from "../../../utils/debugLog"
 
-import { MessageRouter, type MessageHandlerContext } from "./MessageRouter"
+import { MessageRouter, type MessageHandler, type MessageHandlerContext } from "./MessageRouter"
 import { handleRenameApiConfiguration, handleUpsertApiConfiguration } from "./providerProfileMessageHandlers"
 import { logger } from "../../../shared/logger"
 import { getErrorMessage } from "../../../shared/error-utils"
@@ -60,8 +60,25 @@ function isSandboxSettingKey(key: string): key is SandboxSettingKey {
 	return Object.prototype.hasOwnProperty.call(SANDBOX_SETTING_KEYS, key)
 }
 
+let pendingApprovalChange: Promise<void> = Promise.resolve()
+
+/**
+ * Runs approval-related handlers one after another. The bypass check compares
+ * stored values, so it must not run while an earlier message is still saving.
+ */
+function inOrder(handler: MessageHandler): MessageHandler {
+	return (context, message) => {
+		const run = pendingApprovalChange.then(() => handler(context, message))
+		// The caller receives `run` and its error; the queue only waits for it to settle.
+		pendingApprovalChange = run.catch((error) => {
+			logger.debug("SettingsMessageHandler", "Settings handler failed", error)
+		})
+		return run
+	}
+}
+
 export function registerSettingsHandlers(router: MessageRouter): void {
-	router.register("updateSettings", handleUpdateSettings)
+	router.register("updateSettings", inOrder(handleUpdateSettings))
 	router.register("updateCloudAgentSettings", handleUpdateCloudAgentSettings)
 	router.register("updateVSCodeSetting", handleUpdateVSCodeSetting)
 	router.register("getVSCodeSetting", handleGetVSCodeSetting)
@@ -85,7 +102,7 @@ export function registerSettingsHandlers(router: MessageRouter): void {
 	router.register("toggleApiConfigPin", handleToggleApiConfigPin)
 	router.register("enhancementApiConfigId", handleEnhancementApiConfigId)
 	router.register("lockApiConfigAcrossModes", handleLockApiConfigAcrossModes)
-	router.register("autoApprovalEnabled", handleAutoApprovalEnabled)
+	router.register("autoApprovalEnabled", inOrder(handleAutoApprovalEnabled))
 	router.register("taskSyncEnabled", handleTaskSyncEnabled)
 	router.register("hasOpenedModeSelector", handleHasOpenedModeSelector)
 	router.register("debugSetting", handleDebugSetting)
@@ -107,17 +124,20 @@ async function handleUpdateSettings(context: MessageHandlerContext, message: Web
 	const { provider, getGlobalState } = context
 	if (!message.updatedSettings) return
 
+	// 必须在保存之前确认，否则弹框期间运行中的任务已经按 bypass 自动批准。
+	const updatedSettings = await confirmBypassTransition(getGlobalState, message.updatedSettings)
+
 	let sandboxSettingsChanged = false
 	try {
-		sandboxSettingsChanged = await persistSandboxSettings(message.updatedSettings)
+		sandboxSettingsChanged = await persistSandboxSettings(updatedSettings)
 	} catch (error) {
 		logger.warn("SettingsMessageHandler", "Failed to save sandbox settings", error)
-		vscode.window.showErrorMessage(`Failed to save sandbox settings: ${getErrorMessage(error)}`)
+		vscode.window.showErrorMessage(t("common:notifications.sandbox_save_failed", { error: getErrorMessage(error) }))
 		// Do NOT return — continue saving non-sandbox settings.
 		// Sandbox settings retain their previous values.
 	}
 
-	for (const [key, value] of Object.entries(message.updatedSettings)) {
+	for (const [key, value] of Object.entries(updatedSettings)) {
 		if (isSandboxSettingKey(key)) continue
 
 		let newValue = value
@@ -250,30 +270,6 @@ async function handleUpdateSettings(context: MessageHandlerContext, message: Web
 		}
 	}
 
-	// Explicit exit from Force Bypass (alwaysAllowAll → false): skip the bypass
-	// confirmation dialog entirely.  Without this guard, switching from an allowed
-	// mode to a restricted mode would trigger a misleading bypass-confirmation
-	// modal because the remaining fine-grained toggles may still be enabled.
-	if (
-		message.updatedSettings &&
-		"alwaysAllowAll" in message.updatedSettings &&
-		message.updatedSettings.alwaysAllowAll === false
-	) {
-		await provider.postStateToWebview()
-		return
-	}
-
-	// 检查是否进入 bypass 模式，若是则弹确认框（取消时自动回退）
-	const bypassOk = await confirmBypassTransition({
-		getValue: getGlobalState,
-		setValue: async (key, value) => provider.contextProxy.setValue(key, value),
-	})
-	if (!bypassOk) {
-		// 用户取消，设置已回退，重新广播回退后的状态
-		await provider.postStateToWebview()
-		return
-	}
-
 	await provider.postStateToWebview()
 }
 
@@ -357,7 +353,7 @@ async function handleUpdateVSCodeSetting(_context: MessageHandlerContext, messag
 		if (ALLOWED_VSCODE_SETTINGS.has(setting)) {
 			await vscode.workspace.getConfiguration().update(setting, value, true)
 		} else {
-			vscode.window.showErrorMessage(`Cannot update restricted VSCode setting: ${setting}`)
+			vscode.window.showErrorMessage(t("common:notifications.setting_restricted", { setting }))
 		}
 	}
 }
@@ -864,16 +860,9 @@ async function handleLockApiConfigAcrossModes(context: MessageHandlerContext, me
 
 async function handleAutoApprovalEnabled(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { updateGlobalState, getGlobalState, provider } = context
-	await updateGlobalState("autoApprovalEnabled", message.bool ?? false)
-
-	// 检查是否进入 bypass 模式
-	const bypassOk = await confirmBypassTransition({
-		getValue: getGlobalState,
-		setValue: async (key, value) => provider.contextProxy.setValue(key, value),
-	})
-	if (!bypassOk) {
-		await provider.postStateToWebview()
-		return
+	const changes = await confirmBypassTransition(getGlobalState, { autoApprovalEnabled: message.bool ?? false })
+	if ("autoApprovalEnabled" in changes) {
+		await updateGlobalState("autoApprovalEnabled", changes.autoApprovalEnabled)
 	}
 
 	await provider.postStateToWebview()
@@ -907,18 +896,20 @@ async function handleOpenAiCodexSignIn(context: MessageHandlerContext, _message:
 			.waitForCallback()
 			.then(async () => {
 				clearOpenAiCodexAuthCache()
-				vscode.window.showInformationMessage("Successfully signed in to OpenAI Codex")
+				vscode.window.showInformationMessage(t("common:notifications.codex_signed_in"))
 				await provider.postStateToWebview()
 			})
 			.catch((error: Error) => {
 				provider.log(`OpenAI Codex OAuth callback failed: ${error}`)
 				if (!String(error).includes("timed out")) {
-					vscode.window.showErrorMessage(`OpenAI Codex sign in failed: ${error.message}`)
+					vscode.window.showErrorMessage(
+						t("common:notifications.codex_sign_in_error", { error: error.message }),
+					)
 				}
 			})
 	} catch (error) {
 		provider.log(`OpenAI Codex OAuth failed: ${error}`)
-		vscode.window.showErrorMessage("OpenAI Codex sign in failed.")
+		vscode.window.showErrorMessage(t("common:notifications.codex_sign_in_failed"))
 	}
 }
 
@@ -928,11 +919,11 @@ async function handleOpenAiCodexSignOut(context: MessageHandlerContext, _message
 		const { openAiCodexOAuthManager } = await import("../../../integrations/openai-codex/oauth")
 		await openAiCodexOAuthManager.clearCredentials()
 		clearOpenAiCodexAuthCache()
-		vscode.window.showInformationMessage("Signed out from OpenAI Codex")
+		vscode.window.showInformationMessage(t("common:notifications.codex_signed_out"))
 		await provider.postStateToWebview()
 	} catch (error) {
 		provider.log(`OpenAI Codex sign out failed: ${error}`)
-		vscode.window.showErrorMessage("OpenAI Codex sign out failed.")
+		vscode.window.showErrorMessage(t("common:notifications.codex_sign_out_failed"))
 	}
 }
 

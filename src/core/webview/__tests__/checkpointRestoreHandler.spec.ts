@@ -5,6 +5,10 @@ import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
 
 // Mock dependencies
+vi.mock("../../../i18n", () => ({
+	t: (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
+}))
+
 vi.mock("../../task-persistence", () => ({
 	saveTaskMessages: vi.fn(),
 }))
@@ -241,7 +245,7 @@ describe("checkpointRestoreHandler", () => {
 
 			// Verify error message was shown
 			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
-				"Error during checkpoint restore: Checkpoint restore failed",
+				'common:notifications.checkpoint_restore_error {"error":"Checkpoint restore failed"}',
 			)
 		})
 	})

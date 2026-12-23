@@ -60,3 +60,15 @@ describe("ChatRow - Cloud Agent read approvals", () => {
 		}
 	})
 })
+
+describe("ChatRow - approvals without a dedicated layout", () => {
+	it.each<[ClineSayTool, string[]]>([
+		[{ tool: "toolPermission", toolName: "config", content: '{ "key": "fontSize" }' }, ["fontSize"]],
+		[{ tool: "web_fetch", path: "https://example.com/page" }, ["https://example.com/page"]],
+	])("shows the request instead of an empty prompt for %j", (tool, expected) => {
+		const { container } = renderApproval(tool)
+		for (const text of ["toolPermission.wantsToUse", ...expected]) {
+			expect(container.textContent).toContain(text)
+		}
+	})
+})

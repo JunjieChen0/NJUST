@@ -303,6 +303,7 @@ export async function handleEmptyAssistantResponse(options: {
 			userContent: currentUserContent,
 			includeFileDetails: false,
 			retryAttempt: currentRetryAttempt + 1,
+			userMessageWasRemoved: true,
 		})
 		return "continue"
 	}

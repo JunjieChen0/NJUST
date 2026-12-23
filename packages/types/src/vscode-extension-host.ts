@@ -6,6 +6,7 @@ import type { HistoryItem } from "./history.js"
 import type { ModeConfig, PromptComponent } from "./mode.js"
 import type { Experiments } from "./experiment.js"
 import type { ClineMessage, QueuedMessage } from "./message.js"
+import type { ClineMessagesDelta } from "./cline-messages-delta.js"
 import type { TodoItem } from "./todo.js"
 import type {
 	CloudUserInfo,
@@ -376,6 +377,11 @@ export type ExtensionState = Pick<
 	 */
 	clineMessagesSeq?: number
 
+	/** Set on message pushes to a webview that supports {@link ClineMessagesDelta}. */
+	clineMessagesRevision?: number
+	/** Replaces `clineMessages` when the webview already holds most of them. */
+	clineMessagesDelta?: ClineMessagesDelta
+
 	/** Mirrored from VS Code setting `njust-ai.saveAllBeforeExecuteCommand` (not persisted in global state). */
 	saveAllBeforeExecuteCommand?: boolean
 
@@ -436,6 +442,7 @@ export interface WebviewMessage {
 		| "getListApiConfiguration"
 		| "customInstructions"
 		| "webviewDidLaunch"
+		| "requestClineMessages"
 		| "newTask"
 		| "askResponse"
 		| "terminalOperation"
@@ -644,6 +651,7 @@ export interface WebviewMessage {
 	settings?: unknown
 	url?: string // For openExternal
 	state?: string // For OAuth state parameter (openRouterOAuthState)
+	messageDeltas?: boolean // webviewDidLaunch: the sender can apply clineMessagesDelta
 	codeVerifier?: string // For OAuth PKCE code_verifier (openRouterOAuthState)
 	oauthProvider?: "openrouter" | "requesty" // Which provider initiated the OAuth flow
 	oauthBaseUrl?: string // The base URL configured at OAuth initiation (for callback binding)
@@ -742,6 +750,7 @@ export const WEBVIEW_MESSAGE_TYPES = [
 	"getListApiConfiguration",
 	"customInstructions",
 	"webviewDidLaunch",
+	"requestClineMessages",
 	"newTask",
 	"askResponse",
 	"terminalOperation",
@@ -996,90 +1005,6 @@ export interface LanguageModelChatSelector {
 	family?: string
 	version?: string
 	id?: string
-}
-
-export interface ClineSayTool {
-	tool:
-		| "editedExistingFile"
-		| "appliedDiff"
-		| "newFileCreated"
-		| "codebaseSearch"
-		| "readFile"
-		| "readCommandOutput"
-		| "listFilesTopLevel"
-		| "listFilesRecursive"
-		| "searchFiles"
-		| "switchMode"
-		| "newTask"
-		| "finishTask"
-		| "send_message"
-		| "agent"
-		| "generateImage"
-		| "imageGenerated"
-		| "runSlashCommand"
-		| "updateTodoList"
-		| "skill"
-		| "web_search"
-		| "web_fetch"
-		| "lsp"
-	path?: string
-	// For readCommandOutput
-	readStart?: number
-	readEnd?: number
-	totalBytes?: number
-	searchPattern?: string
-	matchCount?: number
-	diff?: string
-	content?: string
-	// Original file content before first edit (for merged diff display in FileChangesPanel)
-	originalContent?: string
-	// Unified diff statistics computed by the extension
-	diffStats?: { added: number; removed: number }
-	regex?: string
-	filePattern?: string
-	mode?: string
-	reason?: string
-	isOutsideWorkspace?: boolean
-	isProtected?: boolean
-	additionalFileCount?: number // Number of additional files in the same read_file request
-	lineNumber?: number
-	startLine?: number // Starting line for read_file operations (for navigation on click)
-	query?: string
-	batchFiles?: Array<{
-		path: string
-		lineSnippet: string
-		isOutsideWorkspace?: boolean
-		key: string
-		content?: string
-	}>
-	batchDiffs?: Array<{
-		path: string
-		changeCount: number
-		key: string
-		content: string
-		// Per-file unified diff statistics computed by the extension
-		diffStats?: { added: number; removed: number }
-		diffs?: Array<{
-			content: string
-			startLine?: number
-		}>
-	}>
-	batchDirs?: Array<{
-		path: string
-		recursive: boolean
-		isOutsideWorkspace?: boolean
-		key: string
-	}>
-	question?: string
-	imageData?: string // Base64 encoded image data for generated images
-	// Properties for runSlashCommand tool
-	command?: string
-	args?: string
-	source?: string
-	description?: string
-	todos?: TodoItem[]
-	// Properties for skill tool
-	skill?: string
 }
 
 export interface ClineAskUseMcpServer {

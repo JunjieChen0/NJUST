@@ -103,17 +103,20 @@ function isBaiduSerpJumpHref(href: string): boolean {
 }
 
 function stripHtmlTags(html: string): string {
-	return html
-		.replace(/<!--[\s\S]*?-->/g, "")
-		.replace(/<[^>]*>/g, "")
-		.replace(/&amp;/g, "&")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#x27;/g, "'")
-		.replace(/&#39;/g, "'")
-		.replace(/&nbsp;/g, " ")
-		.replace(/\s+/g, " ")
+	return (
+		html
+			.replace(/<!--[\s\S]*?-->/g, "")
+			.replace(/<[^>]*>/g, "")
+			.replace(/&lt;/g, "<")
+			.replace(/&gt;/g, ">")
+			.replace(/&quot;/g, '"')
+			.replace(/&#x27;/g, "'")
+			.replace(/&#39;/g, "'")
+			.replace(/&nbsp;/g, " ")
+			// Last, so that "&amp;lt;" becomes "&lt;" and not "<".
+			.replace(/&amp;/g, "&")
+			.replace(/\s+/g, " ")
+	)
 }
 
 function extractSnippetFromBlock(block: string, patterns: RegExp[]): string {

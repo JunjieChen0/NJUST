@@ -11,8 +11,6 @@
 	// Turn off tsc task auto detection since we have the necessary tasks as npm scripts
 	"typescript.tsc.autoDetect": "off",
 	"vitest.disableWorkspaceWarning": true,
-	"njust-ai.mcpServer.enabled": false,
-	"njust-ai.mcpServer.port": 3100,
 	"editor.gotoLocation.alternativeDeclarationCommand": "editor.action.revealDefinition",
 	"editor.gotoLocation.alternativeDefinitionCommand": "editor.action.revealDefinition",
 	"editor.gotoLocation.alternativeTypeDefinitionCommand": "editor.action.revealDefinition",

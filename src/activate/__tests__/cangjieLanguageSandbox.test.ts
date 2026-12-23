@@ -30,6 +30,10 @@ const {
 	generateExecutionIdMock: vi.fn(),
 }))
 
+vi.mock("../../i18n", () => ({
+	t: (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
+}))
+
 vi.mock("vscode", async () => {
 	const actual = await vi.importActual<typeof import("vscode")>("vscode")
 	return {
@@ -270,7 +274,7 @@ describe("registerCangjieTestCommands sandbox execution", () => {
 
 		await runTest("math.add", { fsPath: "/two/src/math_test.cj" } as vscode.Uri)
 
-		expect(showErrorMessageSpy).toHaveBeenCalledWith(expect.stringContaining("No Cangjie project"))
+		expect(showErrorMessageSpy).toHaveBeenCalledWith("common:notifications.cangjie_no_project")
 		expect(evaluatePolicyOnlyMock).not.toHaveBeenCalled()
 		expect(runSandboxMock).not.toHaveBeenCalled()
 		expect(createTerminalSpy).not.toHaveBeenCalled()

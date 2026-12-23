@@ -3,6 +3,7 @@ import * as path from "path"
 import * as fs from "fs"
 import * as os from "os"
 import { execFile } from "child_process"
+import { randomUUID } from "crypto"
 import { promisify } from "util"
 import { resolveCangjieToolPath, buildCangjieToolEnv, CJC_CONFIG_KEY } from "./cangjieToolUtils"
 import type { CangjieSymbolIndex } from "./CangjieSymbolIndex"
@@ -18,11 +19,11 @@ async function formatExpandedCangjieWithCjfmt(expanded: string, outputChannel: v
 	const cjfmtPath = resolveCangjieToolPath("cjfmt", "cangjieTools.cjfmtPath")
 	if (!cjfmtPath) return expanded
 
-	const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+	const id = randomUUID()
 	const tmpIn = path.join(os.tmpdir(), `cjc_expand_${id}.cj`)
 	const tmpOut = path.join(os.tmpdir(), `cjc_expand_${id}_out.cj`)
 	try {
-		fs.writeFileSync(tmpIn, expanded, "utf-8")
+		fs.writeFileSync(tmpIn, expanded, { encoding: "utf-8", mode: 0o600, flag: "wx" })
 		await execFileAsync(cjfmtPath, ["-f", tmpIn, "-o", tmpOut], {
 			timeout: 15_000,
 			env: buildCangjieToolEnv() as NodeJS.ProcessEnv,

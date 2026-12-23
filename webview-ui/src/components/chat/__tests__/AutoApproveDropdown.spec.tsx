@@ -178,6 +178,16 @@ describe("AutoApproveDropdown", () => {
 		expect(executeButton).toBeDisabled()
 	})
 
+	it("turns on Force Bypass and auto approval in a single message", () => {
+		renderDropdown({ ...createState(), autoApprovalEnabled: false })
+
+		fireEvent.click(screen.getByTestId("force-bypass-toggle"))
+
+		expect(vi.mocked(vscode.postMessage).mock.calls).toEqual([
+			[{ type: "updateSettings", updatedSettings: { alwaysAllowAll: true, autoApprovalEnabled: true } }],
+		])
+	})
+
 	it("toggles Force Bypass via the switch", () => {
 		const state = createState()
 

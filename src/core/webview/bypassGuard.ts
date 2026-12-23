@@ -7,7 +7,7 @@ import { t } from "../../i18n"
 import { logger } from "../../shared/logger"
 
 /** bypass 进入确认所需的全部 auto-approval 相关 key */
-const BYPASS_KEYS: (keyof GlobalState)[] = [
+const BYPASS_KEYS = [
 	"autoApprovalEnabled",
 	"alwaysAllowAll",
 	"alwaysAllowExecute",
@@ -19,31 +19,25 @@ const BYPASS_KEYS: (keyof GlobalState)[] = [
 	"alwaysAllowMcp",
 	"alwaysAllowModeSwitch",
 	"alwaysAllowSubtasks",
-]
+] as const satisfies readonly (keyof GlobalState)[]
 
-interface BypassGuardDeps {
-	getValue: <K extends keyof GlobalState>(key: K) => GlobalState[K] | undefined
-	setValue: <K extends keyof GlobalState>(key: K, value: GlobalState[K]) => Promise<void>
-}
+type GetValue = <K extends keyof GlobalState>(key: K) => GlobalState[K] | undefined
 
 /**
- * 在设置更新后检查是否进入了 bypass 模式。
- * 如果是从 default → bypass 的转换，弹出确认对话框。
- * 用户取消时自动回退所有 auto-approval 设置。
- *
- * @returns true 如果最终处于 bypass 模式（已确认）或不在 bypass 模式；
- *          false 如果用户取消了切换（设置已回退）
+ * 在保存设置之前调用。如果这次改动会让权限从 default 变成 bypass，先弹框确认。
+ * 用户取消时返回去掉所有 auto-approval key 的改动，其余设置照常保存。
  */
-export async function confirmBypassTransition(deps: BypassGuardDeps): Promise<boolean> {
-	const state = collectBypassState(deps)
-	const newMode = computePermissionMode(state)
+export async function confirmBypassTransition<T extends object>(getValue: GetValue, changes: T): Promise<T> {
+	const current = Object.fromEntries(BYPASS_KEYS.map((key) => [key, getValue(key)]))
+	const next: Partial<GlobalState> = { ...current, ...changes }
 
-	if (newMode !== "bypass") {
-		return true // 不在 bypass 模式，无需确认
+	const entersBypass = computePermissionMode(current) !== "bypass" && computePermissionMode(next) === "bypass"
+	// 无人值守时没有人能回答弹框，权限由 CLI 启动参数明确给出。
+	const isUnattended = (next.unattendedMode ?? getValue("unattendedMode")) === true
+	if (!entersBypass || isUnattended) {
+		return changes
 	}
 
-	// 检查是否是刚进入 bypass（通过检查之前保存的快照）
-	// 因为设置已经保存了，我们直接弹确认框让用户确认
 	const confirmed = await vscode.window.showWarningMessage(
 		t("chat:bypassMode.confirmTitle"),
 		{
@@ -55,35 +49,10 @@ export async function confirmBypassTransition(deps: BypassGuardDeps): Promise<bo
 
 	if (confirmed) {
 		logger.info("BypassGuard", "User confirmed bypass mode")
-		return true
+		return changes
 	}
 
-	// 用户取消 → 回退所有 bypass 相关设置
-	logger.info("BypassGuard", "User cancelled bypass mode, reverting settings")
-	await revertBypassSettings(deps)
-	return false
-}
-
-function collectBypassState(deps: BypassGuardDeps): Parameters<typeof computePermissionMode>[0] {
-	return {
-		autoApprovalEnabled: deps.getValue("autoApprovalEnabled") as boolean | undefined,
-		alwaysAllowAll: deps.getValue("alwaysAllowAll") as boolean | undefined,
-		alwaysAllowExecute: deps.getValue("alwaysAllowExecute") as boolean | undefined,
-		alwaysAllowWrite: deps.getValue("alwaysAllowWrite") as boolean | undefined,
-		alwaysAllowWriteOutsideWorkspace: deps.getValue("alwaysAllowWriteOutsideWorkspace") as boolean | undefined,
-		alwaysAllowWriteProtected: deps.getValue("alwaysAllowWriteProtected") as boolean | undefined,
-		alwaysAllowReadOnly: deps.getValue("alwaysAllowReadOnly") as boolean | undefined,
-		alwaysAllowReadOnlyOutsideWorkspace: deps.getValue("alwaysAllowReadOnlyOutsideWorkspace") as
-			| boolean
-			| undefined,
-		alwaysAllowMcp: deps.getValue("alwaysAllowMcp") as boolean | undefined,
-		alwaysAllowModeSwitch: deps.getValue("alwaysAllowModeSwitch") as boolean | undefined,
-		alwaysAllowSubtasks: deps.getValue("alwaysAllowSubtasks") as boolean | undefined,
-	}
-}
-
-async function revertBypassSettings(deps: BypassGuardDeps): Promise<void> {
-	for (const key of BYPASS_KEYS) {
-		await deps.setValue(key, false)
-	}
+	logger.info("BypassGuard", "User cancelled bypass mode, keeping previous approval settings")
+	const bypassKeys: ReadonlySet<string> = new Set(BYPASS_KEYS)
+	return Object.fromEntries(Object.entries(changes).filter(([key]) => !bypassKeys.has(key))) as T
 }

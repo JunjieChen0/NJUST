@@ -23,4 +23,11 @@ describe("classifyApiError", () => {
 	] as const)("classifies %o as %s", (error, kind) => {
 		expect(classifyApiError(error)).toBe(kind)
 	})
+
+	it("classifies a very long message without freezing", () => {
+		const start = performance.now()
+
+		expect(classifyApiError({ status: 500, message: "filetoo".repeat(50_000) })).toBe("server_error")
+		expect(performance.now() - start).toBeLessThan(2_000)
+	})
 })

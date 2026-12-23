@@ -27,6 +27,7 @@ import { latestDeliveryMessage } from "../../verification/verificationMessages"
 
 export function registerTaskHandlers(router: MessageRouter): void {
 	router.register("webviewDidLaunch", handleWebviewDidLaunch)
+	router.register("requestClineMessages", handleRequestClineMessages)
 	router.register("newTask", handleNewTask)
 	router.register("clearTask", handleClearTask)
 	router.register("cancelTask", handleCancelTask)
@@ -159,7 +160,7 @@ async function doDeleteConfirm(
 					operation: "delete",
 				})
 			} else {
-				vscode.window.showWarningMessage("No checkpoint found before this message")
+				vscode.window.showWarningMessage(t("common:notifications.checkpoint_none_before"))
 			}
 		} else {
 			const saved = new Map<number, Record<string, unknown>>()
@@ -249,7 +250,7 @@ async function doEditConfirm(
 				})
 				return
 			} else {
-				vscode.window.showWarningMessage("No checkpoint found before this message")
+				vscode.window.showWarningMessage(t("common:notifications.checkpoint_none_before"))
 			}
 		}
 		let delIdx = messageIndex
@@ -295,8 +296,14 @@ async function doEditConfirm(
 
 // ── Registered handlers ──
 
-async function handleWebviewDidLaunch(context: MessageHandlerContext, _message: WebviewMessage): Promise<void> {
+async function handleRequestClineMessages(context: MessageHandlerContext): Promise<void> {
+	context.provider.webviewRouter.enableMessageDeltas()
+	await context.provider.postStateToWebviewWithoutTaskHistory()
+}
+
+async function handleWebviewDidLaunch(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider, updateGlobalState } = context
+	if (message.messageDeltas) provider.webviewRouter.enableMessageDeltas()
 	const customModes = await provider.customModesManager.getCustomModes()
 	await updateGlobalState("customModes", customModes)
 	void provider.postStateToWebview()
@@ -350,7 +357,7 @@ async function handleNewTask(context: MessageHandlerContext, message: WebviewMes
 		await context.provider.postMessageToWebview({ type: "invoke", invoke: "newChat" })
 	} catch (error) {
 		await context.provider.postMessageToWebview({ type: "invoke", invoke: "newChat" })
-		vscode.window.showErrorMessage(`Failed to create task: ${getErrorMessage(error)}`)
+		vscode.window.showErrorMessage(t("common:notifications.task_create_failed", { error: getErrorMessage(error) }))
 	}
 }
 

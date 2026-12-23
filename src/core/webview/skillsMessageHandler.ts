@@ -65,7 +65,7 @@ export async function handleCreateSkill(
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		provider.log(`Error creating skill: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to create skill: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.skill_create_failed", { error: errorMessage }))
 		return undefined
 	}
 }
@@ -101,7 +101,7 @@ export async function handleDeleteSkill(
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		provider.log(`Error deleting skill: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to delete skill: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.skill_delete_failed", { error: errorMessage }))
 		return undefined
 	}
 }
@@ -137,7 +137,7 @@ export async function handleMoveSkill(
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		provider.log(`Error moving skill: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to move skill: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.skill_move_failed", { error: errorMessage }))
 		return undefined
 	}
 }
@@ -172,7 +172,7 @@ export async function handleUpdateSkillModes(
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		provider.log(`Error updating skill modes: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to update skill modes: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.skill_update_modes_failed", { error: errorMessage }))
 		return undefined
 	}
 }
@@ -204,6 +204,6 @@ export function handleOpenSkillFile(provider: ClineProvider, message: WebviewMes
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		provider.log(`Error opening skill file: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to open skill file: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.skill_open_failed", { error: errorMessage }))
 	}
 }

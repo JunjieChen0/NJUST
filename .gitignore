@@ -92,6 +92,7 @@ webview-ui/vite-out.txt
 .qoder/repowiki/
 .vercel
 .njust-ai/mcp.json
+.njust-ai/tool-results/
 
 # Claude Code local skills and settings
 .claude/skills/

@@ -158,6 +158,11 @@ export interface ExtensionStateContextType extends ExtensionState {
 
 export const ExtensionStateContext = createContext<ExtensionStateContextType | undefined>(undefined)
 
+/** True when a delta builds on messages this webview does not hold. */
+const isMissingBaseMessages = (prevState: ExtensionState, newState: Partial<ExtensionState>) =>
+	newState.clineMessagesDelta !== undefined &&
+	newState.clineMessagesDelta.baseRevision !== prevState.clineMessagesRevision
+
 export const mergeExtensionState = (prevState: ExtensionState, newState: Partial<ExtensionState>) => {
 	const { customModePrompts: prevCustomModePrompts, experiments: prevExperiments, ...prevRest } = prevState
 
@@ -181,6 +186,7 @@ export const mergeExtensionState = (prevState: ExtensionState, newState: Partial
 		customModePrompts: newCustomModePrompts,
 		customSupportPrompts,
 		experiments: newExperiments,
+		clineMessagesDelta,
 		...newRest
 	} = newState
 
@@ -198,7 +204,17 @@ export const mergeExtensionState = (prevState: ExtensionState, newState: Partial
 	// state pushes. If a stale push arrives after a newer one, its clineMessages would
 	// overwrite the newer messages. The sequence number prevents this by only applying
 	// clineMessages when the incoming seq is strictly greater than the last applied seq.
-	if (
+	// A webview that receives deltas orders message pushes by revision instead.
+	if (clineMessagesDelta) {
+		if (isMissingBaseMessages(prevState, newState)) {
+			rest.clineMessagesRevision = prevState.clineMessagesRevision
+		} else {
+			const messages = prevState.clineMessages.slice(0, clineMessagesDelta.length)
+			for (const { index, message } of clineMessagesDelta.changed) messages[index] = message
+			rest.clineMessages = messages
+		}
+	} else if (
+		newState.clineMessagesRevision === undefined &&
 		newState.clineMessagesSeq !== undefined &&
 		prevState.clineMessagesSeq !== undefined &&
 		newState.clineMessagesSeq <= prevState.clineMessagesSeq &&
@@ -360,7 +376,12 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 			switch (message.type) {
 				case "state": {
 					const newState = narrow<Partial<ExtensionState>>(message.state)
-					setState((prevState) => mergeExtensionState(prevState, newState ?? {}))
+					setState((prevState) => {
+						if (isMissingBaseMessages(prevState, newState ?? {})) {
+							vscode.postMessage({ type: "requestClineMessages" })
+						}
+						return mergeExtensionState(prevState, newState ?? {})
+					})
 					setShowWelcome(!checkExistKey(newState?.apiConfiguration))
 					setDidHydrateState(true)
 					// Update alwaysAllowFollowupQuestions if present in state message
@@ -518,7 +539,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 	}, [])
 
 	useEffect(() => {
-		vscode.postMessage({ type: "webviewDidLaunch" })
+		vscode.postMessage({ type: "webviewDidLaunch", messageDeltas: true })
 	}, [])
 
 	const contextValue = useMemo<ExtensionStateContextType>(

@@ -1,13 +1,14 @@
 /**
  * check-any-gate.mjs
  *
- * CI gate for "UnsafeAny / casting" hygiene. Counts three distinct dangerous
+ * CI gate for "UnsafeAny / casting" hygiene. Counts four distinct dangerous
  * patterns across the production code tree and fails if any one of them grows
  * beyond its recorded baseline:
  *
  *   1. eslint-disable @typescript-eslint/no-explicit-any  → escape hatch for `any`
  *   2. literal `UnsafeAny` token usage                    → project-wide alias for `any`
  *   3. `as unknown as` double-casts                       → opaque cross-module boundary cast
+ *   4. bare `any` in webview-ui production code           → ESLint does not report it in .tsx files
  *
  * Each pattern has its own baseline file in scripts/ so refactors that improve
  * one pattern can be locked in independently. New PRs must not raise *any* of
@@ -30,7 +31,7 @@ const rootDir = resolve(__dirname, "..")
 
 // ── Pattern definitions ────────────────────────────────────────────
 
-/** @typedef {{ name: string, baselineFile: string, regex: RegExp, description: string }} Pattern */
+/** @typedef {{ name: string, baselineFile: string, regex: RegExp, description: string, dirs?: string[], skipTests?: boolean }} Pattern */
 
 /** @type {Pattern[]} */
 const PATTERNS = [
@@ -56,6 +57,14 @@ const PATTERNS = [
 		regex: /\bas\s+unknown\s+as\b/g,
 		description: "`as unknown as` double-casts",
 	},
+	{
+		name: "webview-any",
+		baselineFile: join(__dirname, ".webview-any-baseline"),
+		regex: /:\s*any\b|\bas\s+any\b|<any\b|\bany\[\]|,\s*any>/g,
+		description: "bare `any` types in webview-ui",
+		dirs: ["webview-ui"],
+		skipTests: true,
+	},
 ]
 
 // Directories to scan (production code only, no node_modules)
@@ -63,6 +72,8 @@ const SCAN_DIRS = ["src", "packages", "apps", "webview-ui"]
 
 // File extensions to scan
 const EXTENSIONS = [".ts", ".tsx", ".mjs"]
+
+const TEST_FILE = /(?:__tests__|__mocks__)\/|\.(?:spec|test)\.tsx?$/
 
 /** Files that legitimately contain a pattern and should be excluded from counting. */
 const EXCLUDE_FILES = new Set([
@@ -140,8 +151,8 @@ function writeBaseline(baselineFile, count) {
 function scanPattern(pattern) {
 	let totalCount = 0
 	const perDir = {}
-	for (const dir of SCAN_DIRS) {
-		const files = getAllFiles(dir)
+	for (const dir of pattern.dirs ?? SCAN_DIRS) {
+		const files = getAllFiles(dir).filter((file) => !pattern.skipTests || !TEST_FILE.test(file))
 		let dirCount = 0
 		for (const file of files) {
 			dirCount += countMatchesInFile(file, pattern.regex)

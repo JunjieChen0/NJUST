@@ -222,7 +222,7 @@ vi.mock("../../../core/prompts/sections/cangjie-context", () => ({
 }))
 
 vi.mock("../../../i18n", () => ({
-	t: (key: string) => key,
+	t: (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
 }))
 
 vi.mock("../../../shared/package", () => ({
@@ -370,7 +370,7 @@ describe("cangjieCommands", () => {
 		mockExistsSync.mockReturnValue(false)
 		mockShowInputBox.mockResolvedValue("demo_app")
 		mockShowQuickPick.mockResolvedValue({ label: "executable", projectType: "executable" })
-		mockShowWarningMessage.mockResolvedValue("Initialize")
+		mockShowWarningMessage.mockResolvedValue("common:notifications.cangjie_initialize")
 		mockResolveCangjieToolPath.mockReturnValue("C:\\sdk\\cjpm.exe")
 		registerCangjieCommands(mockContext, mockLspClient)
 		const command = mockRegisterCommand.mock.calls.find((c: any) => c[0] === "njust-ai.cangjieInitializeProject")
@@ -397,16 +397,16 @@ describe("cangjieCommands", () => {
 		mockExistsSync.mockReturnValue(false)
 		mockShowInputBox.mockResolvedValue("demo_app")
 		mockShowQuickPick.mockResolvedValue({ label: "dynamic", projectType: "dynamic" })
-		mockShowWarningMessage.mockResolvedValue("Cancel")
+		mockShowWarningMessage.mockResolvedValue("common:answers.cancel")
 		registerCangjieCommands(mockContext, mockLspClient)
 		const command = mockRegisterCommand.mock.calls.find((c: any) => c[0] === "njust-ai.cangjieInitializeProject")
 
 		await command[1]()
 
 		expect(mockShowWarningMessage).toHaveBeenCalledWith(
-			'Initialize Cangjie project "demo_app" as dynamic in /ws?',
-			"Initialize",
-			"Cancel",
+			'common:notifications.cangjie_confirm_initialize {"name":"demo_app","type":"dynamic","path":"/ws"}',
+			"common:notifications.cangjie_initialize",
+			"common:answers.cancel",
 		)
 		expect(mockResolveCangjieToolPath).not.toHaveBeenCalled()
 		expect(mockCreateTerminal).not.toHaveBeenCalled()
@@ -416,7 +416,7 @@ describe("cangjieCommands", () => {
 		mockExistsSync.mockReturnValue(false)
 		mockShowInputBox.mockResolvedValue("demo_app")
 		mockShowQuickPick.mockResolvedValue({ label: "static", projectType: "static" })
-		mockShowWarningMessage.mockResolvedValue("Initialize")
+		mockShowWarningMessage.mockResolvedValue("common:notifications.cangjie_initialize")
 		mockResolveCangjieToolPath.mockReturnValue(undefined)
 		mockShowErrorMessage.mockResolvedValue("buttons.cangjie_lsp.open_settings")
 		registerCangjieCommands(mockContext, mockLspClient)
@@ -443,9 +443,7 @@ describe("cangjieCommands", () => {
 
 		await command[1]()
 
-		expect(mockShowInformationMessage).toHaveBeenCalledWith(
-			"This workspace already contains cjpm.toml; initialization was skipped.",
-		)
+		expect(mockShowInformationMessage).toHaveBeenCalledWith("common:notifications.cangjie_already_initialized")
 		expect(mockShowInputBox).not.toHaveBeenCalled()
 		expect(mockCreateTerminal).not.toHaveBeenCalled()
 	})
@@ -458,7 +456,7 @@ describe("cangjieCommands", () => {
 
 		await command[1]()
 
-		expect(mockShowErrorMessage).toHaveBeenCalledWith("Invalid Cangjie package name.")
+		expect(mockShowErrorMessage).toHaveBeenCalledWith("common:notifications.cangjie_invalid_package")
 		expect(mockShowQuickPick).not.toHaveBeenCalled()
 		expect(mockCreateTerminal).not.toHaveBeenCalled()
 	})
@@ -528,7 +526,7 @@ describe("cangjieCommands", () => {
 
 		await command[1]()
 
-		expect(mockShowErrorMessage).toHaveBeenCalledWith("No valid cjpm.toml found in the current workspace.")
+		expect(mockShowErrorMessage).toHaveBeenCalledWith("common:notifications.cangjie_no_valid_cjpm")
 		expect(mockBuildCompactProjectOverviewSection).not.toHaveBeenCalled()
 		expect(mockBuildProjectPackageValidationSection).not.toHaveBeenCalled()
 	})
@@ -569,9 +567,7 @@ describe("cangjieCommands", () => {
 
 		await command[1]()
 
-		expect(mockShowInformationMessage).toHaveBeenCalledWith(
-			"No Cangjie eval trace entries found in this workspace.",
-		)
+		expect(mockShowInformationMessage).toHaveBeenCalledWith("common:notifications.cangjie_no_eval_trace")
 	})
 
 	it("registers generate test file command", () => {

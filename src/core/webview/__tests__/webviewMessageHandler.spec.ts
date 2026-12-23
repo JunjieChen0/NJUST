@@ -134,11 +134,13 @@ vi.mock("fs/promises", () => {
 			mkdir: mockMkdir,
 			readFile: mockReadFile,
 			writeFile: mockWriteFile,
+			mkdtemp: async (prefix: string) => `${prefix}random`,
 		},
 		rm: mockRm,
 		mkdir: mockMkdir,
 		readFile: mockReadFile,
 		writeFile: mockWriteFile,
+		mkdtemp: async (prefix: string) => `${prefix}random`,
 	}
 })
 
@@ -1090,7 +1092,7 @@ describe("webviewMessageHandler - downloadErrorDiagnostics", () => {
 			values: {},
 		} as any)
 
-		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("No active task to generate diagnostics for")
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("common:notifications.diagnostics_no_task")
 		expect(generateErrorDiagnostics).not.toHaveBeenCalled()
 	})
 })

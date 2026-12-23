@@ -659,6 +659,7 @@ describe("handleEmptyAssistantResponse", () => {
 			userContent: defaultContent,
 			includeFileDetails: false,
 			retryAttempt: 1,
+			userMessageWasRemoved: true,
 		})
 	})
 

@@ -41,6 +41,31 @@ export function parseCommand(command: string): string[] {
 }
 
 /**
+ * Replaces each `$((...))` whose parentheses balance. Commands between two such
+ * expressions stay visible, as in `echo $((1)); rm file; echo $((2))`.
+ */
+function replaceArithmetic(command: string, replace: (match: string) => string): string {
+	let result = ""
+	let position = 0
+	for (;;) {
+		const start = command.indexOf("$((", position)
+		if (start === -1) break
+		let depth = 2
+		let end = start + 3
+		for (; end < command.length && depth > 0; end++) {
+			if (command[end] === "(") depth++
+			else if (command[end] === ")") depth--
+		}
+		if (depth > 0) break
+		// `$((a) b)` is a command substitution that starts with a subshell.
+		const match = command.slice(start, end)
+		result += command.slice(position, start) + (match.endsWith("))") ? replace(match) : match)
+		position = end
+	}
+	return result + command.slice(position)
+}
+
+/**
  * Parse a single line of commands.
  */
 function parseCommandLine(command: string): string[] {
@@ -63,7 +88,7 @@ function parseCommandLine(command: string): string[] {
 
 	// Handle arithmetic expressions: $((...)) pattern
 	// Match the entire arithmetic expression including nested parentheses
-	processedCommand = processedCommand.replace(/\$\(\([^)]*(?:\)[^)]*)*\)\)/g, (match) => {
+	processedCommand = replaceArithmetic(processedCommand, (match) => {
 		arithmeticExpressions.push(match)
 		return `__ARITH_${arithmeticExpressions.length - 1}__`
 	})

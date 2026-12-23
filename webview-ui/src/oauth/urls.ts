@@ -7,16 +7,11 @@ export function getCallbackUrl(provider: string, uriScheme?: string) {
 
 /**
  * Generate a cryptographically random state string for OAuth CSRF protection.
- * Uses crypto.getRandomValues when available, falls back to Math.random.
  */
 function generateRandomState(): string {
-	if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
-		const arr = new Uint8Array(16)
-		globalThis.crypto.getRandomValues(arr)
-		return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("")
-	}
-	// Fallback (less secure but acceptable for VS Code webview context)
-	return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("")
+	const arr = new Uint8Array(16)
+	globalThis.crypto.getRandomValues(arr)
+	return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
 /**

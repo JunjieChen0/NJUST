@@ -356,7 +356,7 @@ async function runCangjieGenerateTestFile(
 async function runCjpmCommand(cjpmArg: string): Promise<void> {
 	const cwd = findCjpmRoot()
 	if (!cwd) {
-		vscode.window.showErrorMessage("No Cangjie project with cjpm.toml is open.")
+		vscode.window.showErrorMessage(t("common:notifications.cangjie_no_project"))
 		return
 	}
 
@@ -480,20 +480,20 @@ async function runCjpmCommand(cjpmArg: string): Promise<void> {
 		logger.debug("CangjieCommands", "Command execution failed", error)
 		const message = error instanceof Error ? error.message : String(error)
 		outputChannel?.appendLine(`\n[Sandbox execution failed: ${message}]`)
-		vscode.window.showErrorMessage(`Cangjie command failed: ${message}`)
+		vscode.window.showErrorMessage(t("common:notifications.cangjie_command_failed", { error: message }))
 	}
 }
 
 async function runCangjieInitializeProject(): Promise<void> {
 	const folder = vscode.workspace.workspaceFolders?.[0]
 	if (!folder) {
-		vscode.window.showErrorMessage("No workspace folder open.")
+		vscode.window.showErrorMessage(t("common:notifications.no_workspace_folder"))
 		return
 	}
 
 	const cwd = folder.uri.fsPath
 	if (fs.existsSync(path.join(cwd, "cjpm.toml"))) {
-		vscode.window.showInformationMessage("This workspace already contains cjpm.toml; initialization was skipped.")
+		vscode.window.showInformationMessage(t("common:notifications.cangjie_already_initialized"))
 		return
 	}
 
@@ -508,7 +508,7 @@ async function runCangjieInitializeProject(): Promise<void> {
 	if (!name) return
 	const normalizedName = name.trim()
 	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(normalizedName)) {
-		vscode.window.showErrorMessage("Invalid Cangjie package name.")
+		vscode.window.showErrorMessage(t("common:notifications.cangjie_invalid_package"))
 		return
 	}
 
@@ -527,12 +527,17 @@ async function runCangjieInitializeProject(): Promise<void> {
 		{ placeHolder: "Select the Cangjie project output type" },
 	)
 	if (!typePick) return
+	const initialize = t("common:notifications.cangjie_initialize")
 	const confirmation = await vscode.window.showWarningMessage(
-		`Initialize Cangjie project "${normalizedName}" as ${typePick.projectType} in ${cwd}?`,
-		"Initialize",
-		"Cancel",
+		t("common:notifications.cangjie_confirm_initialize", {
+			name: normalizedName,
+			type: typePick.projectType,
+			path: cwd,
+		}),
+		initialize,
+		t("common:answers.cancel"),
 	)
-	if (confirmation !== "Initialize") return
+	if (!confirmation || confirmation !== initialize) return
 
 	const cjpmPath = resolveCangjieToolPath("cjpm", "cangjieTools.cjpmPath")
 	if (!cjpmPath) {
@@ -592,7 +597,7 @@ export function registerCangjieCommands(
 		vscode.commands.registerCommand("njust-ai.cangjieViewEvalTrace", async () => {
 			const cwd = findWorkspaceRoot()
 			if (!cwd) {
-				vscode.window.showErrorMessage("No workspace folder open.")
+				vscode.window.showErrorMessage(t("common:notifications.no_workspace_folder"))
 				return
 			}
 
@@ -614,7 +619,7 @@ export function registerCangjieCommands(
 			channel.show(true)
 
 			if (summary.totalEntries === 0) {
-				void vscode.window.showInformationMessage("No Cangjie eval trace entries found in this workspace.")
+				void vscode.window.showInformationMessage(t("common:notifications.cangjie_no_eval_trace"))
 			}
 		}),
 	)
@@ -623,13 +628,13 @@ export function registerCangjieCommands(
 		vscode.commands.registerCommand("njust-ai.cangjieViewProjectStructure", async () => {
 			const cwd = findWorkspaceRoot()
 			if (!cwd) {
-				vscode.window.showErrorMessage("No workspace folder open.")
+				vscode.window.showErrorMessage(t("common:notifications.no_workspace_folder"))
 				return
 			}
 
 			const projectInfo = await parseCjpmToml(cwd)
 			if (!projectInfo) {
-				vscode.window.showErrorMessage("No valid cjpm.toml found in the current workspace.")
+				vscode.window.showErrorMessage(t("common:notifications.cangjie_no_valid_cjpm"))
 				return
 			}
 
@@ -811,9 +816,9 @@ export function registerCangjieCommands(
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand("njust-ai.cangjieRestartLsp", async () => {
-			vscode.window.showInformationMessage("Restarting Cangjie Language Server…")
+			vscode.window.showInformationMessage(t("common:notifications.cangjie_lsp_restarting"))
 			await lspClient.restart()
-			vscode.window.showInformationMessage("Cangjie Language Server restarted.")
+			vscode.window.showInformationMessage(t("common:notifications.cangjie_lsp_restarted"))
 		}),
 	)
 
@@ -831,7 +836,7 @@ export function registerCangjieCommands(
 		vscode.commands.registerCommand("njust-ai.cangjieProfile", async () => {
 			const cwd = findCjpmRoot()
 			if (!cwd) {
-				vscode.window.showErrorMessage("No cjpm project found.")
+				vscode.window.showErrorMessage(t("common:notifications.cangjie_no_cjpm_project"))
 				return
 			}
 			const result = await profiler.profile(cwd)
@@ -839,7 +844,9 @@ export function registerCangjieCommands(
 				profiler.applyHeatMap(result)
 				await profiler.showProfileSummary(result)
 			} else {
-				vscode.window.showErrorMessage(`Profiling failed: ${result.output.slice(0, 200)}`)
+				vscode.window.showErrorMessage(
+					t("common:notifications.cangjie_profiling_failed", { error: result.output.slice(0, 200) }),
+				)
 			}
 		}),
 	)

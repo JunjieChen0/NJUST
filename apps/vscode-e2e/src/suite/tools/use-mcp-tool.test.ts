@@ -1,3 +1,4 @@
+import { createHash } from "crypto"
 import * as assert from "assert"
 import * as fs from "fs/promises"
 import * as path from "path"
@@ -73,7 +74,14 @@ suite("NJUST_AI use_mcp_tool Tool", function () {
 					: path.join(os.homedir(), ".local", "share", "NJUST_AI", "MCP")
 		await fs.mkdir(mcpServersDir, { recursive: true })
 		const trustedPath = path.join(mcpServersDir, "trusted_workspaces.json")
-		await fs.writeFile(trustedPath, JSON.stringify({ trustedWorkspaces: [workspaceDir] }, null, 2))
+		// Same rule as fingerprint() in src/services/mcp/McpWorkspaceTrust.ts.
+		const fingerprint = createHash("sha256")
+			.update(JSON.stringify(Object.entries(mcpConfig.mcpServers.filesystem)))
+			.digest("hex")
+		await fs.writeFile(
+			trustedPath,
+			JSON.stringify({ projects: { [path.normalize(workspaceDir)]: { filesystem: fingerprint } } }, null, 2),
+		)
 
 		console.log("MCP test files created in:", workspaceDir)
 		console.log("Test files:", testFiles)

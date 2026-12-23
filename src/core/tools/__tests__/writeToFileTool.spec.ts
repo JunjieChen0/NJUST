@@ -486,8 +486,8 @@ describe("writeToFileTool", () => {
 
 	describe("user interaction", () => {
 		it("reverts changes when user rejects approval", async () => {
-			mockAskApproval.mockImplementation((...args: any[]) =>
-				args.length === 1 ? Promise.resolve(true) : Promise.resolve(false),
+			mockAskApproval.mockImplementation((_type: string, message?: string) =>
+				Promise.resolve(message?.includes('"toolPermission"') ?? false),
 			)
 
 			await executeWriteFileTool({})
