@@ -12,17 +12,17 @@
 			"id": "GHSA-42h4-gpjh-8xhf",
 			"package": "domutils",
 			"paths": ["src>cheerio>domutils"],
-			"reason": "removeSubsets() is slow only when it is given many context nodes. No fix exists for domutils 3.x, and cheerio 1.2.0 (latest) still requires domutils ^3.2.2; forcing domutils 4 breaks its selectors (adapter.isTag is not a function). cheerio is used only by WebFetchTool, whose queries always start from the single document root, so removeSubsets() never receives a large node list. Re-evaluate when a cheerio release depends on domutils >= 4.1.0 or when WebFetchTool stops using cheerio.",
+			"reason": "removeSubsets() is slow only when one call receives many nodes. No fix exists for domutils 3.x (fixed in 4.1.0), and cheerio 1.2.0 (latest) does not work with domutils 4: forcing it fails with \"adapter.isTag is not a function\". WebFetchTool uses only $(selector), .remove(), .html() and .text(); measured on cheerio 1.0.0 / domutils 3.2.2 with crafted pages, each call received at most 1 node, while a control $(\"i\").find(\"span\") passed 400. The other cheerio consumers, @vscode/vsce and ovsx, run only during development and publishing on this repository's own files. Remove this exception by upgrading once a cheerio release supports domutils >= 4.1.0.",
 			"owner": "repo-maintainers",
-			"expires": "2027-03-23"
+			"expires": "2027-03-31"
 		},
 		{
 			"id": "GHSA-67qx-9g9r-35qr",
 			"package": "domutils",
 			"paths": ["src>cheerio>domutils"],
-			"reason": "getFeed() can exhaust memory on nested feed items. No fix exists for domutils 3.x, and cheerio 1.2.0 (latest) still requires domutils ^3.2.2; forcing domutils 4 breaks its selectors (adapter.isTag is not a function). cheerio is used only by WebFetchTool, which never calls getFeed() or htmlparser2's parseFeed(). Re-evaluate when a cheerio release depends on domutils >= 4.1.0 or when WebFetchTool stops using cheerio.",
+			"reason": "Only getFeed() is affected, and this project's code never calls it. No fix exists for domutils 3.x (fixed in 4.1.0), and cheerio 1.2.0 (latest) does not work with domutils 4: forcing it fails with \"adapter.isTag is not a function\". The other cheerio consumers, @vscode/vsce and ovsx, run only during development and publishing on this repository's own files. Remove this exception by upgrading once a cheerio release supports domutils >= 4.1.0.",
 			"owner": "repo-maintainers",
-			"expires": "2027-03-23"
+			"expires": "2027-03-31"
 		}
 	]
 }

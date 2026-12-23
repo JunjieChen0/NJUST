@@ -48,5 +48,5 @@ node scripts/vulnerability-report.js < audit.json
 ## 已知例外
 
 - `@lmstudio/sdk>zod`：SDK 仍固定 `zod ^3.22.4`，与工作区 zod 4 冲突。详见 `security/audit-exceptions.json` 中 `GHSA-mrhx-c7xc-m3w5`，到期 2027-03-31。
-- `cheerio>domutils`：`cheerio` 最新版 1.2.0 仍依赖 `domutils ^3.2.2`，3.x 没有修复版，强制覆盖到 4.x 会使选择器报错，因此不加 override。详见 `security/audit-exceptions.json` 中 `GHSA-42h4-gpjh-8xhf` 与 `GHSA-67qx-9g9r-35qr`，到期 2027-03-23。
+- `cheerio>domutils`：`cheerio` 最新版 1.2.0 仍依赖 `domutils ^3.2.2`，3.x 没有修复版，强制覆盖到 4.x 会使选择器报错，因此不加 override。详见 `security/audit-exceptions.json` 中 `GHSA-42h4-gpjh-8xhf` 与 `GHSA-67qx-9g9r-35qr`，到期 2027-03-31。
 - 22 条 `>=` 浮动范围集中在 ESLint 与 `minimatch` 生态，属于"让传递依赖取较新补丁"的临时手段，非长期方案。
