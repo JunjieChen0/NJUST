@@ -57,7 +57,9 @@ export default [
 			],
 			"@typescript-eslint/no-floating-promises": "error",
 			"@typescript-eslint/require-await": "warn",
-			"@typescript-eslint/prefer-optional-chain": "warn",
+			// Style-only, and its rewrites can change behavior: `a && a.x === y` and
+			// `a?.x === y` differ when `a` and `y` are both undefined.
+			"@typescript-eslint/prefer-optional-chain": "off",
 		},
 	},
 	{
