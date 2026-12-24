@@ -567,6 +567,85 @@ describe("TaskStreamConsumer timeout handling", () => {
 		expect(result.action).toBe("done")
 	})
 
+	describe("while the tool handler is still running", () => {
+		const finalize = (host: TaskExecutorHost) =>
+			finalizeStreamResponse({
+				task: host,
+				toolCallParser,
+				placeFinalizedStreamingToolUse: noopFinalizeToolUse,
+				consumptionResult: {
+					assistantMessage: "Running",
+					reasoningMessage: "",
+					pendingGroundingSources: [],
+					action: "proceed",
+				},
+				requestProfileId: "test-running-tool",
+				lastApiReqIndex: -1,
+				retryAttempt: 0,
+				currentUserContent: [],
+				stack: [],
+			})
+
+		const createRunningHost = () => {
+			const host = createMockHost({ userMessageContentReady: false, presentAssistantMessageLocked: true })
+			;(host as any).assistantMessageContent = [
+				{ type: "tool_use", name: "execute_command", params: { command: "npm test" }, id: "tu_1" },
+			]
+			return host
+		}
+
+		it("keeps waiting for a user who has not answered the approval yet", async () => {
+			const pWaitFor = vi.mocked((await import("p-wait-for")).default)
+			const host = createRunningHost()
+			let stoppedWaitingEarly: unknown
+			pWaitFor.mockRejectedValueOnce(new Error("Timeout")).mockImplementationOnce((async (
+				condition: () => boolean,
+				options?: { timeout?: number },
+			) => {
+				stoppedWaitingEarly = condition() || options?.timeout !== undefined
+				host.userMessageContentReady = true
+				host.presentAssistantMessageLocked = false
+				expect(condition()).toBe(true)
+			}) as any)
+
+			await finalize(host)
+
+			expect(stoppedWaitingEarly).toBe(false)
+			expect(host.pushToolResultToUserContent).not.toHaveBeenCalled()
+		})
+
+		it("reports a timeout when the handler ends without a result", async () => {
+			const pWaitFor = vi.mocked((await import("p-wait-for")).default)
+			const host = createRunningHost()
+			pWaitFor.mockRejectedValueOnce(new Error("Timeout")).mockImplementationOnce((async (
+				condition: () => boolean,
+			) => {
+				host.presentAssistantMessageLocked = false
+				expect(condition()).toBe(true)
+			}) as any)
+
+			await finalize(host)
+
+			expect(host.pushToolResultToUserContent).toHaveBeenCalledWith(
+				expect.objectContaining({ tool_use_id: "tu_1", is_error: true }),
+			)
+		})
+
+		it("stops waiting when the task is cancelled", async () => {
+			const pWaitFor = vi.mocked((await import("p-wait-for")).default)
+			const host = createRunningHost()
+			pWaitFor.mockRejectedValueOnce(new Error("Timeout")).mockImplementationOnce((async (
+				condition: () => boolean,
+			) => {
+				host.abort = true
+				expect(condition()).toBe(true)
+			}) as any)
+
+			await expect(finalize(host)).rejects.toMatchObject({ name: "TaskAbortedError" })
+			expect(host.pushToolResultToUserContent).not.toHaveBeenCalled()
+		})
+	})
+
 	it("injects a timeout error for other pending tools", async () => {
 		const pWaitFor = (await import("p-wait-for")).default as any
 		pWaitFor.mockRejectedValueOnce(new Error("Timeout"))

@@ -807,7 +807,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		return this.msgMgr.overwriteClineMessages(newMessages)
 	}
 
-	private async updateClineMessage(message: ClineMessage) {
+	async updateClineMessage(message: ClineMessage) {
 		return this.msgMgr.updateClineMessage(message)
 	}
 

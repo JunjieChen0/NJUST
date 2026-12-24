@@ -722,26 +722,38 @@ export async function finalizeStreamResponse(config: FinalizeConfig): Promise<Fi
 				}),
 			})
 		} catch (_timeoutErr) {
-			const pendingToolBlocks = t.assistantMessageContent.filter(
-				(b): b is ToolUse | McpToolUse =>
-					(b.type === "tool_use" || b.type === "mcp_tool_use") &&
-					!!b.id &&
-					!t.userMessageContent.some(
-						(r) => r.type === "tool_result" && r.tool_use_id === sanitizeToolUseId(b.id!),
-					),
-			)
-
-			const isAttemptCompletionWaitingForUser =
-				pendingToolBlocks.some((b) => b.name === "attempt_completion") &&
-				t.clineMessages.some((m) => m.type === "ask" && m.ask === "completion_result" && !m.isAnswered)
-
-			if (isAttemptCompletionWaitingForUser) {
-				logger.info(
-					"TaskStreamConsumer",
-					"userMessageContentReady timed out, but attempt_completion is waiting for user confirmation. Continuing to wait without timeout.",
+			const getPendingToolBlocks = () =>
+				t.assistantMessageContent.filter(
+					(b): b is ToolUse | McpToolUse =>
+						(b.type === "tool_use" || b.type === "mcp_tool_use") &&
+						!!b.id &&
+						!t.userMessageContent.some(
+							(r) => r.type === "tool_result" && r.tool_use_id === sanitizeToolUseId(b.id!),
+						),
 				)
 
-				await pWaitFor(() => t.userMessageContentReady || t.abort || t.abandoned || t.taskCompleted)
+			const isAttemptCompletionWaitingForUser =
+				getPendingToolBlocks().some((b) => b.name === "attempt_completion") &&
+				t.clineMessages.some((m) => m.type === "ask" && m.ask === "completion_result" && !m.isAnswered)
+
+			// The lock is held for as long as a tool handler runs, including while it waits for the
+			// user's approval or for a long command. Such a tool is not stuck, so keep waiting.
+			if (isAttemptCompletionWaitingForUser || t.presentAssistantMessageLocked) {
+				logger.info(
+					"TaskStreamConsumer",
+					isAttemptCompletionWaitingForUser
+						? "userMessageContentReady timed out, but attempt_completion is waiting for user confirmation. Continuing to wait without timeout."
+						: "userMessageContentReady timed out, but a tool is still running or awaiting approval. Continuing to wait without timeout.",
+				)
+
+				await pWaitFor(
+					() =>
+						t.userMessageContentReady ||
+						t.abort ||
+						t.abandoned ||
+						t.taskCompleted ||
+						(!isAttemptCompletionWaitingForUser && !t.presentAssistantMessageLocked),
+				)
 
 				if (t.abort || t.abandoned) {
 					// Only force ERROR if not already in a terminal state, avoiding
@@ -751,7 +763,11 @@ export async function finalizeStreamResponse(config: FinalizeConfig): Promise<Fi
 					}
 					throw new TaskAbortedError(t.taskId, t.instanceId)
 				}
-			} else {
+			}
+
+			// Only a handler that ended without producing a result is reported as timed out.
+			if (!isAttemptCompletionWaitingForUser && !t.presentAssistantMessageLocked && !t.userMessageContentReady) {
+				const pendingToolBlocks = getPendingToolBlocks()
 				logger.error(
 					"TaskStreamConsumer",
 					`userMessageContentReady timed out after ${USER_MESSAGE_CONTENT_READY_TIMEOUT_MS}ms ` +

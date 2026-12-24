@@ -33,12 +33,9 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 		t: (key: string, options?: { version?: string }) => {
 			const translations: Record<string, string> = {
 				"chat:announcement.release.heading": "What's New:",
-				"chat:announcement.release.cangjieToolchain":
-					"Cangjie toolchain integration: improved cjpm/cjfmt/cjlint workflow support.",
-				"chat:announcement.release.cangjieContext":
-					"Context management enhancements for Cangjie projects with more stable compaction behavior.",
-				"chat:announcement.release.cangjieWelcome":
-					"Updated welcome and onboarding experience for NJUST_AI.",
+				"chat:announcement.release.approvals": "Deletes and commits always ask first.",
+				"chat:announcement.release.projectSettings": "Projects cannot change security settings.",
+				"chat:announcement.release.mcpToken": "MCP Tools Server requires a token.",
 			}
 
 			if (key === "chat:announcement.title") {
@@ -55,19 +52,9 @@ describe("Announcement", () => {
 		render(<Announcement hideAnnouncement={vi.fn()} />)
 
 		expect(screen.getByText("NJUST_AI 2026.4.30 Released")).toBeInTheDocument()
-		expect(
-			screen.getByText(
-				"Cangjie toolchain integration: improved cjpm/cjfmt/cjlint workflow support.",
-			),
-		).toBeInTheDocument()
-		expect(
-			screen.getByText(
-				"Context management enhancements for Cangjie projects with more stable compaction behavior.",
-			),
-		).toBeInTheDocument()
-		expect(
-			screen.getByText("Updated welcome and onboarding experience for NJUST_AI."),
-		).toBeInTheDocument()
+		expect(screen.getByText("Deletes and commits always ask first.")).toBeInTheDocument()
+		expect(screen.getByText("Projects cannot change security settings.")).toBeInTheDocument()
+		expect(screen.getByText("MCP Tools Server requires a token.")).toBeInTheDocument()
 	})
 
 	it("renders exactly three release highlight bullets", () => {

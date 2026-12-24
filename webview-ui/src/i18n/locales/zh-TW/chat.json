@@ -423,9 +423,9 @@
 		"support": "",
 		"release": {
 			"heading": "新增功能：",
-			"cangjieToolchain": "倉頡工具鏈整合：新增 cjfmt 格式化器、cjlint 診斷檢查、cjpm 任務管理，實現完整的倉頡開發工作流。",
-			"cangjieContext": "AI 上下文增強：Cangjie Dev 模式下自動注入相關標準函式庫文件、智慧錯誤診斷與修復建議、程式碼審查清單。",
-			"cangjieWelcome": "全新歡迎介面：重新設計的歡迎頁面和功能提示，專為倉頡語言開發打造。"
+			"approvals": "核准更安全：刪除檔案、git commit 和其他難以復原的命令現在一律先詢問，即使開啟了「全部核准」。",
+			"projectSettings": "開啟專案更安全：專案不能再修改命令允許清單等安全設定，專案的 MCP 伺服器有變更時需要你核准。",
+			"mcpToken": "MCP 工具伺服器現在必須使用存取權杖。如果你正在使用它，請執行「MCP Tools Server: Copy Access Token」命令，並將權杖加入你的 MCP 用戶端。"
 		}
 	},
 	"reasoning": {
@@ -550,8 +550,8 @@
 		"openSettings": "開啟設定"
 	},
 	"bypassMode": {
-		"title": "安全模式已啟動",
-		"description": "所有操作已設定為自動批准，無需確認",
+		"title": "「全部核准」已開啟",
+		"description": "大多數操作不再詢問。刪除檔案、git commit 和其他難以復原的命令仍會先詢問。",
 		"dismiss": "關閉警告"
 	},
 	"apiConfigSelector": {

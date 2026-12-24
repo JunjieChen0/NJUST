@@ -133,6 +133,43 @@ describe("TaskAskSayHandler", () => {
 			})
 		})
 
+		const createHostRef = (state: { unattendedMode?: boolean }) => ({
+			deref: () => ({
+				getState: async () => state,
+				postMessageToWebview: vi.fn().mockResolvedValue(undefined),
+			}),
+		})
+
+		it.each(["tool", "command", "use_mcp_server", "followup", "resume_task"] as const)(
+			"waits for the user as long as it takes on %s",
+			async (type) => {
+				const host = createHost({ hostRef: createHostRef({}) })
+				const handler = new TaskAskSayHandler(host)
+				const settled = vi.fn()
+				const pending = handler.ask(type, "waiting", false)
+				void pending.then(settled, settled)
+				try {
+					await vi.advanceTimersByTimeAsync(10 * 60_000)
+					expect(settled).not.toHaveBeenCalled()
+					handler.handleWebviewAskResponse("yesButtonClicked")
+					await vi.advanceTimersByTimeAsync(100)
+					expect(await pending).toMatchObject({ response: "yesButtonClicked" })
+				} finally {
+					host.abort = true
+					await vi.advanceTimersByTimeAsync(100)
+					await pending.catch(() => undefined)
+				}
+			},
+		)
+
+		it("still gives up on approvals nobody can answer in unattended mode", async () => {
+			const host = createHost({ hostRef: createHostRef({ unattendedMode: true }) })
+			const pending = new TaskAskSayHandler(host).ask("command", "npm test", false)
+			const result = pending.catch((error: Error) => error)
+			await vi.advanceTimersByTimeAsync(121_000)
+			expect(await result).toMatchObject({ name: "TimeoutError" })
+		})
+
 		it("keeps the timeout for API retry confirmation", async () => {
 			const pending = new TaskAskSayHandler(createHost()).ask("api_req_failed", "retry?", false)
 			const result = pending.catch((error: Error) => error)

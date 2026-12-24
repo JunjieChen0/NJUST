@@ -24,6 +24,7 @@ import {
 	buildToolDescription,
 	validateToolUseBlock,
 	checkToolRepetition,
+	reportToolProgress,
 	tryEagerBatch,
 } from "./toolUseHelpers"
 
@@ -224,11 +225,7 @@ export async function handleToolUseBlock(cline: Task, block: ToolUse): Promise<B
 
 		pushToolResult(formatResponse.toolError(errorString))
 	}
-	const reportProgress: ToolCallbacks["reportProgress"] = async (status) => {
-		await cline
-			.ask("tool", JSON.stringify({ tool: "progress", text: status?.text }), true, status)
-			.catch(() => undefined)
-	}
+	const reportProgress: ToolCallbacks["reportProgress"] = (status) => reportToolProgress(cline, status)
 
 	if (!block.partial) {
 		const isCustomTool = stateExperiments?.customTools && customToolRegistry.has(block.name)

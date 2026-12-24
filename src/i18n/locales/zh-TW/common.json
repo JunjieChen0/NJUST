@@ -184,7 +184,9 @@
 		"run_code": {
 			"matlab_live_script_unsupported": "不支援 MATLAB Live Script (.mlx)。",
 			"matlab_not_detected": "未偵測到 MATLAB 執行環境。"
-		}
+		},
+		"init_checkpoint_fail_long_time": "檢查點初始化已超過 {{timeout}} 秒，因此此工作已停用檢查點。你可以關閉檢查點，或在檢查點設定中延長等待時間。",
+		"attempt_completion_tool_failed": "無法執行 attempt_completion，因為本輪中先前的工具呼叫失敗了。請在嘗試完成前解決工具失敗問題。"
 	},
 	"warnings": {
 		"no_terminal_content": "沒有選擇終端機內容",
@@ -282,13 +284,15 @@
 		"cloud_agent": {
 			"compile_no_fix": "編譯通過，無需修復。",
 			"task_completed": "Cloud Agent 任務完成。"
-		}
+		},
+		"path_copied_to_clipboard": "圖片路徑已複製到剪貼簿"
 	},
 	"answers": {
 		"yes": "是",
 		"no": "否",
 		"remove": "刪除",
-		"keep": "保留"
+		"keep": "保留",
+		"cancel": "取消"
 	},
 	"buttons": {
 		"save": "儲存",
@@ -573,5 +577,10 @@
 		"run_unsupported_file": "不支援的檔案類型：{{type}}",
 		"settings_imported_with_issues_one": "設定已成功匯入，其中 {{count}} 個設定檔在匯入時發生問題。詳情請見開發人員工具主控台。",
 		"settings_imported_with_issues_other": "設定已成功匯入，其中 {{count}} 個設定檔在匯入時發生問題。詳情請見開發人員工具主控台。"
+	},
+	"bypassMode": {
+		"confirmTitle": "要開啟「全部核准」嗎？",
+		"confirmDetail": "開啟後，AI 執行幾乎所有操作前都不再詢問你，包含修改檔案、執行命令和使用 MCP 工具。刪除檔案、git commit 和其他難以復原的命令仍會先詢問。",
+		"confirmAction": "開啟"
 	}
 }

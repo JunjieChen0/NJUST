@@ -16,7 +16,7 @@ vi.mock("react-i18next", () => ({
 	initReactI18next: { type: "3rdParty", init: () => {} },
 }))
 
-function renderApproval(tool: ClineSayTool) {
+function renderApproval(tool: { tool: string }) {
 	const message: ClineMessage = {
 		type: "ask",
 		ask: "tool",
@@ -70,5 +70,12 @@ describe("ChatRow - approvals without a dedicated layout", () => {
 		for (const text of ["toolPermission.wantsToUse", ...expected]) {
 			expect(container.textContent).toContain(text)
 		}
+	})
+})
+
+describe("ChatRow - progress entries in saved tasks", () => {
+	it("shows nothing", () => {
+		const { container } = renderApproval({ tool: "progress" })
+		expect(container.textContent).toBe("")
 	})
 })

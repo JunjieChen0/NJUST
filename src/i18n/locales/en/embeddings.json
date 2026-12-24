@@ -26,7 +26,8 @@
 	"scanner": {
 		"unknownErrorProcessingFile": "Unknown error processing file {{filePath}}",
 		"unknownErrorDeletingPoints": "Unknown error deleting points for {{filePath}}",
-		"failedToProcessBatchWithError": "Failed to process batch after {{maxRetries}} attempts: {{errorMessage}}"
+		"failedToProcessBatchWithError": "Failed to process batch after {{maxRetries}} attempts: {{errorMessage}}",
+		"batchDeleteError": "Failed to delete index data for {{count}} file(s)"
 	},
 	"vectorStore": {
 		"qdrantConnectionFailed": "Failed to connect to Qdrant vector database. Please ensure Qdrant is running and accessible at {{qdrantUrl}}. Error: {{errorMessage}}",
@@ -72,5 +73,9 @@
 		"indexingRequiresWorkspace": "Indexing requires an open workspace folder",
 		"indexingStopped": "Indexing stopped by user.",
 		"indexingStoppedPartial": "Indexing stopped. Partial index data preserved."
+	},
+	"textWithPrefixExceedsTokenLimit": "Text at index {{index}} exceeds the maximum token limit after adding the query prefix ({{estimatedTokens}} > {{maxTokens}}). Using the original text.",
+	"openai": {
+		"invalidResponseFormat": "Invalid response format from OpenAI"
 	}
 }

@@ -1,9 +1,11 @@
 import { z } from "zod"
 
+// The generated manifest is built from the parsed value, so unknown fields must be kept. Dropping a
+// setting's `scope`, for example, would let a workspace override it.
 const viewsContainerSchema = z.record(
 	z.string(),
 	z.array(
-		z.object({
+		z.looseObject({
 			id: z.string(),
 			title: z.string(),
 			icon: z.string(),
@@ -16,7 +18,7 @@ export type ViewsContainer = z.infer<typeof viewsContainerSchema>
 const viewsSchema = z.record(
 	z.string(),
 	z.array(
-		z.object({
+		z.looseObject({
 			type: z.string(),
 			id: z.string(),
 			name: z.string(),
@@ -27,7 +29,7 @@ const viewsSchema = z.record(
 export type Views = z.infer<typeof viewsSchema>
 
 const commandsSchema = z.array(
-	z.object({
+	z.looseObject({
 		command: z.string(),
 		title: z.string(),
 		category: z.string().optional(),
@@ -37,7 +39,7 @@ const commandsSchema = z.array(
 
 export type Commands = z.infer<typeof commandsSchema>
 
-const menuItemSchema = z.object({
+const menuItemSchema = z.looseObject({
 	group: z.string().optional(),
 	command: z.string().optional(),
 	submenu: z.string().optional(),
@@ -51,7 +53,7 @@ const menusSchema = z.record(z.string(), z.array(menuItemSchema))
 export type Menus = z.infer<typeof menusSchema>
 
 const submenusSchema = z.array(
-	z.object({
+	z.looseObject({
 		id: z.string(),
 		label: z.string(),
 	}),
@@ -60,7 +62,7 @@ const submenusSchema = z.array(
 export type Submenus = z.infer<typeof submenusSchema>
 
 const keybindingsSchema = z.array(
-	z.object({
+	z.looseObject({
 		command: z.string(),
 		key: z.string().optional(),
 		mac: z.string().optional(),
@@ -72,7 +74,7 @@ const keybindingsSchema = z.array(
 
 export type Keybindings = z.infer<typeof keybindingsSchema>
 
-const configurationPropertySchema = z.object({
+const configurationPropertySchema = z.looseObject({
 	type: z.union([
 		z.literal("string"),
 		z.literal("array"),
@@ -81,7 +83,7 @@ const configurationPropertySchema = z.object({
 		z.literal("number"),
 	]),
 	items: z
-		.object({
+		.looseObject({
 			type: z.string(),
 		})
 		.optional(),
@@ -93,7 +95,7 @@ const configurationPropertySchema = z.object({
 
 export type ConfigurationProperty = z.infer<typeof configurationPropertySchema>
 
-const configurationSchema = z.object({
+const configurationSchema = z.looseObject({
 	title: z.string(),
 	properties: z.record(z.string(), configurationPropertySchema),
 })

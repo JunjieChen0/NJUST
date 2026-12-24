@@ -4,4 +4,4 @@ import type { ExtensionState } from "@njust-ai/types"
 export type TaskHostState = Omit<
 	ExtensionState,
 	"clineMessages" | "renderContext" | "hasOpenedModeSelector" | "version" | "shouldShowAnnouncement"
->
+> & { unattendedMode?: boolean }

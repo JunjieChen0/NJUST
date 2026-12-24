@@ -42,14 +42,14 @@ describe("confirmBypassTransition", () => {
 	})
 
 	it("进入 bypass 时确认，用户同意则原样返回改动", async () => {
-		answer("chat:bypassMode.confirmAction")
+		answer("common:bypassMode.confirmAction")
 		const changes = { alwaysAllowAll: true }
 
 		await expect(confirmBypassTransition(reader({ autoApprovalEnabled: true }), changes)).resolves.toEqual(changes)
 		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
-			"chat:bypassMode.confirmTitle",
+			"common:bypassMode.confirmTitle",
 			expect.objectContaining({ modal: true }),
-			"chat:bypassMode.confirmAction",
+			"common:bypassMode.confirmAction",
 		)
 	})
 

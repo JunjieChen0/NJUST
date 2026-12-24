@@ -284,7 +284,7 @@ export function generatePackageJson({
 			menus: transformArrayRecord<Menus>(menus, from, to, ["command", "submenu", "when"]),
 			submenus: transformArray(submenus, from, to, "id"),
 			configuration: {
-				title: configuration.title,
+				...configuration,
 				properties: transformRecord<Configuration["properties"]>(configuration.properties, from, to),
 			},
 		},
