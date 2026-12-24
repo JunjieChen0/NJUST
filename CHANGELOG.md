@@ -1,5 +1,29 @@
 # NJUST_AI Changelog
 
+## 2026.12.0
+
+### Minor Changes
+
+- Add profile-scoped model fallback: `fallbackProvider` / `fallbackConfig` in provider settings, `FallbackApiHandler` with first-chunk failure accounting, Task wiring with per-task reset and chat notification, and nested-fallback stripping to prevent recursive handler chains.
+- Security hardening for approvals and the built-in MCP Tools Server.
+- **Breaking:** the MCP Tools Server now always requires a Bearer token, including on localhost, and no longer accepts requests from web pages. A token is generated on first start; run "MCP Tools Server: Copy Access Token" and add it to your MCP clients.
+- Deletes, `git commit`, force pushes, `git reset --hard` and similar commands now need confirmation in bypass mode, including their PowerShell and cmd.exe forms, and are refused when bypass runs unattended.
+- Allowlisted commands ask first when they would write their output to a file.
+- Git metadata and hooks, CI workflows, `.njust-ai/` and nested configuration folders are write-protected, also in bypass mode. Enable auto-approval of protected files to skip the prompt.
+- Cloud Agent searches skip credential files, and its read approvals show what will be accessed.
+- Unattended mode set by the CLI now reaches the approval checks.
+
+### Patch Changes
+
+- Add support for OpenAI `gpt-5.4-mini` and `gpt-5.4-nano` models.
+- Approval prompts and questions stay open until you answer. They used to disappear after about 30 seconds, and commands that ran longer than that were reported to the AI as timed out while still running.
+- The confirmation for turning on Approve All now shows its text instead of internal names, and the banner says which actions still ask.
+- Tool progress is shown on the tool's own message instead of as a separate entry in the chat.
+- Nightly builds keep the scope and limits of every setting.
+- The last messages of a task are no longer lost when several saves happen at once. An older save could finish last and overwrite newer messages.
+- A Cangjie verification card recovers after its evidence was briefly unavailable, instead of losing its accept and reject buttons for good.
+- Security and robustness fixes from the full review: store fallback-provider credentials in SecretStorage instead of plaintext global state, refuse verification overrides in unattended runs (CLI `--print`/stream, evals) instead of hanging, correct workspace sensitive-file patterns for trailing arguments and redirects, report concurrency-slot rejections instead of silently dropping tool calls, preserve `statusCode` in provider errors, force approval while `permissionRules` is malformed even if another rule source allows the tool, and tighten the state-sequence, memory-store, and CI gate edge cases.
+
 ## 2026.11.7
 
 - 任务流程：为子任务 `maxTurns` 增加运行时硬限制（计数、终止并交回父任务），不再只依赖提示词约束。
