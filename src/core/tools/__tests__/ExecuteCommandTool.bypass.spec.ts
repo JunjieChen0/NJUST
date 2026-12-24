@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { isIrreversibleCommand } from "../../auto-approval"
+import { needsConfirmationInBypass } from "../../auto-approval"
 
 /**
  * Direct tests for the catastrophic-command patterns that still require
@@ -11,7 +11,7 @@ import { isIrreversibleCommand } from "../../auto-approval"
  * asserts both the "must block" and "must not block" directions.
  */
 describe("commands that keep confirmation in bypass mode", () => {
-	const matches = isIrreversibleCommand
+	const matches = needsConfirmationInBypass
 
 	describe("recursive/forced rm", () => {
 		const blocked = [
@@ -30,8 +30,8 @@ describe("commands that keep confirmation in bypass mode", () => {
 			})
 		}
 
-		it("does not block plain rm of a single file", () => {
-			expect(matches("rm foo.txt")).toBe(false)
+		it("blocks plain rm of a single file", () => {
+			expect(matches("rm foo.txt")).toBe(true)
 		})
 	})
 

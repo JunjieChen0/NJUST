@@ -14,7 +14,7 @@ import { logger } from "../shared/logger.js"
 import { isWriteToolAction, isReadOnlyToolAction } from "./tools.js"
 import { isMcpToolAlwaysAllowed } from "./mcp.js"
 import { getCommandDecision } from "./commands.js"
-import { isIrreversibleCommand } from "./commandPolicy.js"
+import { isIrreversibleCommand, needsConfirmationInBypass } from "./commandPolicy.js"
 import { classifyBashCommand } from "./bashClassifier.js"
 import { matchPatternRules, type PatternRule } from "./patternRules.js"
 
@@ -77,14 +77,14 @@ export async function checkAutoApproval({
 	// In disallowed modes the toggle is silently ignored (falls through to
 	// per-category checks below).
 	//
-	// Exception: irreversible commands and writes to protected files still need a
+	// Exception: deletes, commits, irreversible commands and writes to protected files still need a
 	// person, even when bypass is active. Unattended runs have nobody to ask, so they are refused instead.
 	if (
 		state.alwaysAllowAll === true &&
 		state.mode &&
 		(ALWAYS_ALLOW_ALL_MODES as readonly string[]).includes(state.mode)
 	) {
-		if (ask === "command" && text && isIrreversibleCommand(text)) {
+		if (ask === "command" && text && needsConfirmationInBypass(text)) {
 			return { decision: state.unattendedMode === true ? "deny" : "ask" }
 		}
 		if (ask === "tool" && isProtected && state.alwaysAllowWriteProtected !== true) {
@@ -240,5 +240,5 @@ export async function checkAutoApproval({
 }
 
 export { AutoApprovalHandler } from "./AutoApprovalHandler.js"
-export { isIrreversibleCommand } from "./commandPolicy.js"
+export { needsConfirmationInBypass } from "./commandPolicy.js"
 export { containsDangerousSubstitution, getCommandDecision, getSingleCommandDecision } from "./commands.js"

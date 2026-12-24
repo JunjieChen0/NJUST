@@ -352,16 +352,21 @@ describe("executeCommandTool", () => {
 			return decision
 		}
 
-		it.each(["git reset --hard", "git clean -fd", "git push origin -f", "rm -r src", "Remove-Item -Recurse src"])(
-			"stops at the prompt for %s",
-			async (command) => {
-				expect(await runInBypass(command)).toBe("ask")
-				expect(TerminalRegistry.getOrCreateTerminal).not.toHaveBeenCalled()
-			},
-		)
+		it.each([
+			"git reset --hard",
+			"git clean -fd",
+			"git push origin -f",
+			"rm -r src",
+			"Remove-Item -Recurse src",
+			"rm a.txt",
+			"git commit -m update",
+		])("stops at the prompt for %s", async (command) => {
+			expect(await runInBypass(command)).toBe("ask")
+			expect(TerminalRegistry.getOrCreateTerminal).not.toHaveBeenCalled()
+		})
 
-		it("runs git commit without a prompt", async () => {
-			expect(await runInBypass("git commit -m update")).toBeUndefined()
+		it("runs a routine command without a prompt", async () => {
+			expect(await runInBypass("git status")).toBeUndefined()
 			expect(TerminalRegistry.getOrCreateTerminal).toHaveBeenCalled()
 		})
 	})

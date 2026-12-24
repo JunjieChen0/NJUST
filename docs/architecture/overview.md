@@ -272,7 +272,7 @@ flowchart TB
     - **MCP 与 Agent**：`UseMcpToolTool`、`accessMcpResourceTool`、`AgentTool`
     - **Skill**：`SkillTool`（按名称加载 SKILL.md 到上下文）
     - **杂项**：`LSPTool`（LSP 查询）、`RunSlashCommandTool`、`BriefTool`、`SleepTool`、`ConfigTool`、`NotebookEditTool`、`WorktreeTool`、`UpdateTodoListTool`
-- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链。规则动作为 `allow` / `deny` / `ask`，权限模式为 `default` / `auto` / `bypass` / `ask`；`bypass` 下显式 `deny`、`ask` 规则仍然生效，不可逆命令（`packages/core/src/auto-approval/commandPolicy.ts`）仍需确认；分类器默认关闭，开启后在 `bypass` 下也生效。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
+- **权限系统**（`src/core/tools/permissions/`）：分层规则引擎 + 可插拔分类器链。规则动作为 `allow` / `deny` / `ask`，权限模式为 `default` / `auto` / `bypass` / `ask`；`bypass` 下显式 `deny`、`ask` 规则仍然生效，删除、提交和不可逆命令（`packages/core/src/auto-approval/commandPolicy.ts`）仍需确认；分类器默认关闭，开启后在 `bypass` 下也生效。Task 创建时通过 `createTaskPermissionEngine`（`permissionEngineConfig.ts`）读取 workspace `njust-ai.permissionRules` / `njust-ai.permissionClassifierEnabled`；配置非法时整体 fail-closed 为“所有工具都需询问”，权限模式刷新失败同样降级为 `ask`。
 - **自动批准**（实现位于 `packages/core/src/auto-approval/`，由 `src/core/auto-approval/` 引入）：扩展设置界面中的 `alwaysAllow*` 开关控制哪些操作可跳过审批，快捷键 `Ctrl+Alt+A`（macOS `Cmd+Alt+A`）快速切换策略。
 
 ### 6. MCP 子系统

@@ -120,23 +120,24 @@ describe("checkAutoApproval - main entry", () => {
 			"rmdir /s /q mydir",
 			"Remove-Item -Recurse src",
 			"del *.ts",
+			"rm somefile.txt",
+			"Remove-Item -Path C:\\temp\\a.txt",
+			"del myfile.txt",
+			'del"C:\\path\\to\\file"',
+			"git commit -m 'update'",
 		])("asks before '%s', and refuses it when nobody can answer", async (text) => {
 			const decide = (patch = {}) => checkAutoApproval({ state: bypassState(patch), ask: "command", text })
 			expect((await decide()).decision).toBe("ask")
 			expect((await decide({ unattendedMode: true })).decision).toBe("deny")
 		})
 
-		it.each([
-			"rm somefile.txt",
-			"Remove-Item -Path C:\\temp\\a.txt",
-			"del myfile.txt",
-			'del"C:\\path\\to\\file"',
-			"git commit -m 'update'",
-			'echo "rm important.txt"',
-		])("does not interrupt '%s'", async (text) => {
-			const result = await checkAutoApproval({ state: bypassState(), ask: "command", text })
-			expect(result.decision).toBe("approve")
-		})
+		it.each(["rm somefile.txt", "git commit -m 'update'"])(
+			"still lets the '*' wildcard allow '%s' without bypass",
+			async (text) => {
+				const state = baseState({ alwaysAllowExecute: true, allowedCommands: ["*"] })
+				expect((await checkAutoApproval({ state, ask: "command", text })).decision).toBe("approve")
+			},
+		)
 
 		it("asks when only the '*' wildcard would allow an irreversible command", async () => {
 			const decide = (patch: Record<string, unknown>) =>

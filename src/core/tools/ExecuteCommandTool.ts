@@ -38,7 +38,7 @@ import { normalizeDotSlashCommandForWindowsShell } from "../../utils/hostShellCo
 import { BaseTerminal } from "../../integrations/terminal/BaseTerminal"
 import { wrapAsError } from "../../shared/error-utils"
 import { BaseTool, ToolCallbacks, type ValidationResult } from "./BaseTool"
-import { isIrreversibleCommand } from "../auto-approval"
+import { needsConfirmationInBypass } from "../auto-approval"
 import { recordSecurityMetric } from "../security/metrics"
 import { checkCommandSafety } from "./helpers/commandSafety"
 import { logger } from "../../shared/logger"
@@ -219,12 +219,12 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 				return
 			}
 
-			// A small set of catastrophic, effectively irreversible patterns that
+			// Deletes, commits and effectively irreversible patterns
 			// demand explicit confirmation even in bypass mode. Bypass mode is an
 			// opt-in "skip routine confirmations" mode, not a license to silently
 			// run commands that destroy work or shared state. When matched we keep
 			// the normal approval flow regardless of bypass.
-			const requiresConfirmationEvenInBypass = isIrreversibleCommand(canonicalCommand)
+			const requiresConfirmationEvenInBypass = needsConfirmationInBypass(canonicalCommand)
 
 			if (safetyCheck.requiresConfirmation) {
 				if (!isBypassMode) {

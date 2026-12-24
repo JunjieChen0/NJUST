@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { isIrreversibleCommand, mayWriteFiles } from "../commandPolicy.js"
+import { isIrreversibleCommand, mayWriteFiles, needsConfirmationInBypass } from "../commandPolicy.js"
 
 describe("isIrreversibleCommand", () => {
 	it.each([
@@ -100,6 +100,41 @@ describe("isIrreversibleCommand", () => {
 	it("asks about a segment too long to check, but not about long multi-line scripts", () => {
 		expect(isIrreversibleCommand(`echo ${"x".repeat(10_000)}`)).toBe(true)
 		expect(isIrreversibleCommand("echo hello\n".repeat(5_000))).toBe(false)
+	})
+})
+
+describe("needsConfirmationInBypass", () => {
+	it.each([
+		"rm a.txt",
+		"/bin/rm a.txt",
+		"del a.txt",
+		'del"C:\\a b"',
+		"rmdir empty",
+		"Remove-Item a.txt",
+		"npm test && rm a.txt",
+		'bash -c "rm a.txt"',
+		"git rm a.txt",
+		"git commit -am x",
+		"git -C repo commit",
+		'"C:\\Program Files\\Git\\cmd\\git.exe" commit -m x',
+		"git add . && git commit -m x",
+		"git reset --hard",
+	])("asks before %s", (command) => {
+		expect(needsConfirmationInBypass(command)).toBe(true)
+	})
+
+	it.each([
+		"git status",
+		"git log --grep commit",
+		"git commit-graph verify",
+		"git push origin main",
+		"docker run --rm image",
+		"npm run rm-cache",
+		"npm run format",
+		"cat src/rm.ts",
+		"echo hello",
+	])("does not interrupt %s", (command) => {
+		expect(needsConfirmationInBypass(command)).toBe(false)
 	})
 })
 

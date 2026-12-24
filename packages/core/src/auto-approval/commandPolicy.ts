@@ -9,8 +9,8 @@ const DELETE_ARGS = String.raw`(?:(?!${DELETE})[^\n;&|])*`
 const pattern = (source: string) => new RegExp(source, "i")
 
 /**
- * Bulk deletion or lost history: needs a human even in bypass mode.
- * Single-file deletes and `git commit` are deliberately not listed.
+ * Bulk deletion or lost history: a bare "*" allowlist entry does not cover these.
+ * See `needsConfirmationInBypass` for the wider list that applies in bypass mode.
  *
  * This is a guard against accidents, not a security boundary: scripts and
  * interpreters can still delete files. Run untrusted tasks in the Docker sandbox.
@@ -60,6 +60,13 @@ const MAX_SEGMENT_LENGTH = 8_192
 export function isIrreversibleCommand(command: string): boolean {
 	if (command.split(/[\n;&|]/).some((segment) => segment.length > MAX_SEGMENT_LENGTH)) return true
 	return IRREVERSIBLE_COMMAND_PATTERNS.some((entry) => entry.test(command))
+}
+
+const DELETE_OR_COMMIT_PATTERNS: readonly RegExp[] = [pattern(DELETE), pattern(String.raw`${GIT}commit(?=$|[\s;&|"'])`)]
+
+/** Commands that need a human even in bypass mode: every delete and commit, plus the irreversible ones. */
+export function needsConfirmationInBypass(command: string): boolean {
+	return isIrreversibleCommand(command) || DELETE_OR_COMMIT_PATTERNS.some((entry) => entry.test(command))
 }
 
 /**
