@@ -28,6 +28,23 @@ describe("verification card updates", () => {
 		expect(message.verification?.overall).toBe("no_record")
 		expect(message.verification?.acceptance).toBe("no_delivery")
 	})
+	it("restores the card once evidence that was briefly unavailable can be read again", async () => {
+		const message: ClineMessage = { id: "m", ts: 1, type: "say", say: "completion_result", verification: summary }
+		const unavailable: VerificationSummary = {
+			overall: "no_record",
+			acceptance: "no_delivery",
+			build: { state: "not_run" },
+			test: { state: "not_run" },
+		}
+		const currentSummary = vi.fn().mockResolvedValueOnce(unavailable).mockResolvedValueOnce(summary)
+		const host = { clineMessages: [message], currentSummary, update: vi.fn(), save: vi.fn() }
+
+		await refreshVerificationMessage(host)
+		expect(message.verification).toMatchObject({ overall: "no_record", claimId: "claim" })
+
+		await refreshVerificationMessage(host)
+		expect(message.verification).toMatchObject(summary)
+	})
 	it("updates and persists the latest delivery after code changes", async () => {
 		const first: ClineMessage = { id: "1", ts: 1, type: "say", say: "completion_result", verification: summary }
 		const latest: ClineMessage = { ...first, id: "2", ts: 2 }

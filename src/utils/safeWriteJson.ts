@@ -19,8 +19,13 @@ export interface SafeWriteJsonOptions {
 
 const REPLACE_BLOCKED_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"])
 
+/** The latest pending save of each file in this process. */
+const pendingWrites = new Map<string, Promise<void>>()
+
 /**
  * Safely writes JSON data to a file.
+ * - Runs saves of the same file one after another. The lock alone does not keep their order: a save
+ *   that has to retry can finish after a newer one and bring back old data.
  * - Creates parent directories if they don't exist
  * - Uses 'proper-lockfile' for inter-process advisory locking to prevent concurrent writes to the same path.
  * - Writes to a temporary file first.
@@ -36,6 +41,24 @@ const REPLACE_BLOCKED_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "
 
 async function safeWriteJson(filePath: string, data: unknown, options?: SafeWriteJsonOptions): Promise<void> {
 	const absoluteFilePath = path.resolve(filePath)
+	const write = () => writeJsonLocked(absoluteFilePath, data, options)
+	// A failed save is reported to its own caller and must not stop the next one.
+	const current = (pendingWrites.get(absoluteFilePath) ?? Promise.resolve()).then(write, write)
+	pendingWrites.set(absoluteFilePath, current)
+	try {
+		await current
+	} finally {
+		if (pendingWrites.get(absoluteFilePath) === current) {
+			pendingWrites.delete(absoluteFilePath)
+		}
+	}
+}
+
+async function writeJsonLocked(
+	absoluteFilePath: string,
+	data: unknown,
+	options: SafeWriteJsonOptions | undefined,
+): Promise<void> {
 	let releaseLock = async () => {} // Initialized to a no-op
 
 	// For directory creation

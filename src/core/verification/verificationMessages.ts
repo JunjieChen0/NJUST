@@ -30,7 +30,9 @@ export async function refreshVerificationMessage(host: {
 	const message = latestVerificationMessage(host.clineMessages)
 	if (!summary || !message || (summary.claimId !== undefined && message.verification?.claimId !== summary.claimId))
 		return
-	message.verification = { ...summary, terminal: message.verification?.terminal }
+	// Evidence that cannot be read right now has no claimId. Keep the card's own, or it could never be restored.
+	const claimId = summary.claimId ?? message.verification?.claimId
+	message.verification = { ...summary, claimId, terminal: message.verification?.terminal }
 	await host.update(message)
 	await host.save()
 }

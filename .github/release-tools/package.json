@@ -1,0 +1,14 @@
+{
+	"name": "release-tools",
+	"private": true,
+	"description": "Pinned tools for marketplace-publish.yml. Kept apart from the workspace because vsce 4 needs Node.js 22.",
+	"engines": {
+		"node": ">=22"
+	},
+	"dependencies": {
+		"@vscode/vsce": "4.1.1"
+	},
+	"overrides": {
+		"minimatch": "^11.0.8"
+	}
+}

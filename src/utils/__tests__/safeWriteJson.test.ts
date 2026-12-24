@@ -525,4 +525,24 @@ describe("safeWriteJson", () => {
 			expect.objectContaining({ message: "Rollback rename failed" }),
 		)
 	})
+
+	it("writes overlapping saves of one file in the order they were made", async () => {
+		const first = safeWriteJson(currentTestFilePath, { save: 1 })
+		const second = safeWriteJson(currentTestFilePath, { save: 2 })
+		await first
+		const third = safeWriteJson(currentTestFilePath, { save: 3 })
+		await Promise.all([second, third])
+
+		expect(JSON.parse(await fs.readFile(currentTestFilePath, "utf8"))).toEqual({ save: 3 })
+	})
+
+	it("keeps saving after an earlier save of the same file failed", async () => {
+		vi.mocked(fs.writeFile).mockRejectedValueOnce(new Error("Write failed"))
+		const failed = safeWriteJson(currentTestFilePath, { save: 1 })
+		const next = safeWriteJson(currentTestFilePath, { save: 2 })
+
+		await expect(failed).rejects.toThrow("Write failed")
+		await next
+		expect(JSON.parse(await fs.readFile(currentTestFilePath, "utf8"))).toEqual({ save: 2 })
+	})
 })
