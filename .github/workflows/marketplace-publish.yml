@@ -1,8 +1,11 @@
 name: Publish Extension
 
+# Runs on `main` itself, not on the merged pull request: GitHub reports those runs as
+# `refs/pull/<n>/merge`, which the `production` environment rejects.
 on:
-  pull_request:
-    types: [closed]
+  push:
+    branches: [main]
+    paths: [src/package.json]
   workflow_dispatch:
 
 permissions:
@@ -14,19 +17,45 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GIT_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'main' }}
+  # Every job uses the same commit, even if `main` moves while a release waits for approval.
+  GIT_REF: ${{ github.sha }}
 
 jobs:
-  quality-gate:
+  # `src/package.json` also changes for other reasons, such as dependency updates.
+  # Only a version that has no tag yet is released.
+  check-version:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    if: >
-        ( github.event_name == 'pull_request' &&
-        github.event.pull_request.merged == true &&
-        github.event.pull_request.base.ref == 'main' &&
-        contains(github.event.pull_request.title, 'Changeset version bump') ) ||
-        github.event_name == 'workflow_dispatch'
+    outputs:
+      unreleased: ${{ steps.check.outputs.unreleased }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ env.GIT_REF }}
+      - name: Check whether this version is already released
+        id: check
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./src/package.json').version")
+          # Exit code 2 means "no such tag". Any other failure must stop the run.
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/v${version}" || status=$?
+          case "$status" in
+            0) unreleased=false ;;
+            2) unreleased=true ;;
+            *) echo "ERROR: could not read the tags of this repository"; exit 1 ;;
+          esac
+          echo "Version ${version}: unreleased=${unreleased}"
+          echo "unreleased=${unreleased}" >> "$GITHUB_OUTPUT"
+
+  quality-gate:
+    needs: check-version
+    if: needs.check-version.outputs.unreleased == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       vsix_version: ${{ steps.package.outputs.vsix_version }}
       vsix_sha256: ${{ steps.checksum.outputs.vsix_sha256 }}
@@ -111,12 +140,6 @@ jobs:
     permissions:
       contents: write # Required for pushing tags and creating releases.
       id-token: write # Lets the Marketplace verify this workflow, so no token is stored.
-    if: >
-        ( github.event_name == 'pull_request' &&
-        github.event.pull_request.merged == true &&
-        github.event.pull_request.base.ref == 'main' &&
-        contains(github.event.pull_request.title, 'Changeset version bump') ) ||
-        github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
