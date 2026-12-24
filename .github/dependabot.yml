@@ -11,6 +11,16 @@ updates:
       timezone: UTC
     open-pull-requests-limit: 5
     versioning-strategy: increase-if-necessary
+    # One package with an unmet peer dependency makes other updates in its group fail too.
+    ignore:
+      # Must match the minimum VS Code version in `engines.vscode`.
+      - dependency-name: "@types/vscode"
+      # Needs the same version of @trpc/server, which is only installed as a peer. Update both by hand;
+      # security updates are still proposed.
+      - dependency-name: "@trpc/client"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # Newer versions need TypeScript 6.
+      - dependency-name: "@vitest/eslint-plugin"
     groups:
       production-dependencies:
         dependency-type: production
