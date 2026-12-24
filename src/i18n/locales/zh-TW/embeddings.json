@@ -26,7 +26,8 @@
 	"scanner": {
 		"unknownErrorProcessingFile": "處理檔案 {{filePath}} 時發生未知錯誤",
 		"unknownErrorDeletingPoints": "刪除 {{filePath}} 的資料點時發生未知錯誤",
-		"failedToProcessBatchWithError": "嘗試 {{maxRetries}} 次後批次處理失敗：{{errorMessage}}"
+		"failedToProcessBatchWithError": "嘗試 {{maxRetries}} 次後批次處理失敗：{{errorMessage}}",
+		"batchDeleteError": "刪除 {{count}} 個檔案的索引資料失敗"
 	},
 	"vectorStore": {
 		"qdrantConnectionFailed": "連接 Qdrant 向量資料庫失敗。請確保 Qdrant 正在執行並可在 {{qdrantUrl}} 存取。錯誤：{{errorMessage}}",
@@ -72,5 +73,9 @@
 		"indexingRequiresWorkspace": "索引需要開啟的工作區資料夾",
 		"indexingStopped": "使用者已停止索引。",
 		"indexingStoppedPartial": "索引已停止。部分索引資料已保留。"
+	},
+	"textWithPrefixExceedsTokenLimit": "索引 {{index}} 處的文字在加上查詢前綴後超過最大權杖限制 ({{estimatedTokens}} > {{maxTokens}})。將使用原始文字。",
+	"openai": {
+		"invalidResponseFormat": "OpenAI 傳回無效的回應格式"
 	}
 }

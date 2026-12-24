@@ -184,7 +184,9 @@
 		"run_code": {
 			"matlab_live_script_unsupported": "MATLAB Live Script (.mlx) is not supported.",
 			"matlab_not_detected": "MATLAB runtime not detected."
-		}
+		},
+		"init_checkpoint_fail_long_time": "Checkpoint initialization has taken more than {{timeout}} seconds, so checkpoints are disabled for this task. You can disable checkpoints or extend the waiting time in the checkpoint settings.",
+		"attempt_completion_tool_failed": "Cannot execute attempt_completion because a previous tool call failed in this turn. Please address the tool failure before attempting completion."
 	},
 	"warnings": {
 		"no_terminal_content": "No terminal content selected",
@@ -282,13 +284,15 @@
 		"cloud_agent": {
 			"compile_no_fix": "Compilation succeeded, no fix needed.",
 			"task_completed": "Cloud Agent task completed."
-		}
+		},
+		"path_copied_to_clipboard": "Image path copied to clipboard"
 	},
 	"answers": {
 		"yes": "Yes",
 		"no": "No",
 		"remove": "Remove",
-		"keep": "Keep"
+		"keep": "Keep",
+		"cancel": "Cancel"
 	},
 	"buttons": {
 		"save": "Save",
@@ -565,5 +569,10 @@
 		"run_unsupported_file": "Unsupported file type: {{type}}",
 		"settings_imported_with_issues_one": "Settings imported successfully. 1 profile had issues during import. See Developer Tools console for details.",
 		"settings_imported_with_issues_other": "Settings imported successfully. {{count}} profiles had issues during import. See Developer Tools console for details."
+	},
+	"bypassMode": {
+		"confirmTitle": "Turn on Approve All?",
+		"confirmDetail": "The AI will take almost every action without asking first, including editing files, running commands and using MCP tools. Deleting files, git commits and other commands that are hard to undo will still ask.",
+		"confirmAction": "Turn On"
 	}
 }

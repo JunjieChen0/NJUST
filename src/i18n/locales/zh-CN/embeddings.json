@@ -26,7 +26,8 @@
 	"scanner": {
 		"unknownErrorProcessingFile": "处理文件 {{filePath}} 时出现未知错误",
 		"unknownErrorDeletingPoints": "删除 {{filePath}} 的数据点时出现未知错误",
-		"failedToProcessBatchWithError": "尝试 {{maxRetries}} 次后批次处理失败：{{errorMessage}}"
+		"failedToProcessBatchWithError": "尝试 {{maxRetries}} 次后批次处理失败：{{errorMessage}}",
+		"batchDeleteError": "删除 {{count}} 个文件的索引数据失败"
 	},
 	"vectorStore": {
 		"qdrantConnectionFailed": "连接 Qdrant 向量数据库失败。请确保 Qdrant 正在运行并可在 {{qdrantUrl}} 访问。错误：{{errorMessage}}",
@@ -72,5 +73,9 @@
 		"indexingRequiresWorkspace": "索引需要打开的工作区文件夹",
 		"indexingStopped": "用户已停止索引。",
 		"indexingStoppedPartial": "索引已停止。部分索引数据已保留。"
+	},
+	"textWithPrefixExceedsTokenLimit": "索引 {{index}} 处的文本在添加查询前缀后超过最大令牌限制 ({{estimatedTokens}} > {{maxTokens}})。将使用原始文本。",
+	"openai": {
+		"invalidResponseFormat": "OpenAI 返回无效的响应格式"
 	}
 }

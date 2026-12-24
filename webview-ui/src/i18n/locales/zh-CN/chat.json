@@ -398,9 +398,9 @@
 		"support": "",
 		"release": {
 			"heading": "新增功能：",
-			"cangjieToolchain": "仓颉工具链集成：新增 cjfmt 格式化器、cjlint 诊断检查、cjpm 任务管理，实现完整的仓颉开发工作流。",
-			"cangjieContext": "AI 上下文增强：Cangjie Dev 模式下自动注入相关标准库文档、智能错误诊断与修复建议、代码审查清单。",
-			"cangjieWelcome": "全新欢迎界面：重新设计的欢迎页面和功能提示，专为仓颉语言开发打造。"
+			"approvals": "审批更安全：删除文件、git commit 和其他难以撤销的命令现在总会先询问，即使开启了“全部批准”。",
+			"projectSettings": "打开项目更安全：项目不能再修改命令白名单等安全设置，项目的 MCP 服务器发生变化时需要你批准。",
+			"mcpToken": "MCP 工具服务器现在必须使用访问令牌。如果你在使用它，请运行“MCP Tools Server: Copy Access Token”命令，并把令牌添加到你的 MCP 客户端。"
 		}
 	},
 	"costs": {
@@ -560,8 +560,8 @@
 		"openSettings": "打开设置"
 	},
 	"bypassMode": {
-		"title": "安全模式已激活",
-		"description": "所有操作已设置为自动批准，无需确认",
+		"title": "“全部批准”已开启",
+		"description": "大多数操作不再询问。删除文件、git commit 和其他难以撤销的命令仍会先询问。",
 		"dismiss": "关闭警告"
 	},
 	"apiConfigSelector": {

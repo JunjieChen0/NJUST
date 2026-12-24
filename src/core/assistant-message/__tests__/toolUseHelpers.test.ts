@@ -1,6 +1,6 @@
 ﻿import { describe, it, expect, vi } from "vitest"
 import type { ToolUse } from "../../../../shared/tools"
-import type { ModeConfig } from "@njust-ai/types"
+import type { ClineMessage, ModeConfig } from "@njust-ai/types"
 
 const mockReadFileTool = {
 	getReadFileToolDescription: vi.fn((_name: string, params: any) => {
@@ -19,7 +19,7 @@ vi.mock("@njust-ai/telemetry", () => ({
 	TelemetryService: { reportError: vi.fn() },
 }))
 
-const { buildToolDescription } = await import("../toolUseHelpers")
+const { buildToolDescription, reportToolProgress } = await import("../toolUseHelpers")
 
 function makeBlock(name: string, params: Record<string, string> = {}, nativeArgs?: unknown): ToolUse {
 	return {
@@ -30,6 +30,30 @@ function makeBlock(name: string, params: Record<string, string> = {}, nativeArgs
 		nativeArgs: nativeArgs as never,
 	}
 }
+
+describe("reportToolProgress", () => {
+	const status = { icon: "terminal", text: "Waiting for command approval" }
+
+	it("updates the message of the current tool call instead of adding one", async () => {
+		const command: ClineMessage = { ts: 1, type: "ask", ask: "command", text: "npm test", partial: true }
+		const task = { clineMessages: [command], updateClineMessage: vi.fn().mockResolvedValue(undefined) }
+
+		await reportToolProgress(task, status)
+
+		expect(task.clineMessages).toEqual([{ ...command, progressStatus: status }])
+		expect(task.updateClineMessage).toHaveBeenCalledWith(command)
+	})
+
+	it("leaves other messages alone", async () => {
+		const text: ClineMessage = { ts: 1, type: "say", say: "text", text: "Hello" }
+		const task = { clineMessages: [text], updateClineMessage: vi.fn() }
+
+		await reportToolProgress(task, status)
+
+		expect(task.clineMessages).toEqual([{ ts: 1, type: "say", say: "text", text: "Hello" }])
+		expect(task.updateClineMessage).not.toHaveBeenCalled()
+	})
+})
 
 describe("buildToolDescription", () => {
 	it("formats execute_command", () => {

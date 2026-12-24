@@ -659,6 +659,9 @@ export const ToolRow = ({
 					)}
 				</>
 			)
+		// Saved by versions that added a message for every progress update. There is nothing to show.
+		case "progress":
+			return null
 		default: {
 			// No dedicated layout. Show the request itself, so that nobody approves an empty prompt.
 			const { tool: toolId, toolName, content, ...details } = tool

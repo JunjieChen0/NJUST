@@ -324,7 +324,7 @@
 		"enabled": "Auto-Approve Enabled",
 		"all": {
 			"label": "Approve All",
-			"description": "Automatically approve all operations including read, write, execute, MCP, mode switch, and subtasks without requiring any user confirmation. Use with extreme caution."
+			"description": "Automatically approve almost all operations, including read, write, execute, MCP, mode switch, and subtasks. Deleting files, git commits and other commands that are hard to undo still ask for confirmation. Use with extreme caution."
 		},
 		"readOnly": {
 			"label": "Read",

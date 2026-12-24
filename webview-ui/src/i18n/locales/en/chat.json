@@ -420,9 +420,9 @@
 		"support": "",
 		"release": {
 			"heading": "What's New:",
-			"cangjieToolchain": "Cangjie Toolchain Integration: Added cjfmt formatter, cjlint diagnostics, and cjpm Task Provider for a complete Cangjie development workflow.",
-			"cangjieContext": "AI Context Enhancement: Cangjie Dev mode now auto-injects relevant stdlib docs, smart error diagnostics with fix suggestions, and code review checklists.",
-			"cangjieWelcome": "New Welcome Experience: Redesigned welcome screen and tips tailored for Cangjie language development."
+			"approvals": "Safer approvals: deleting files, git commits and other commands that are hard to undo now always ask first, even with Approve All on.",
+			"projectSettings": "Safer projects: a project can no longer change security settings such as the command allowlist, and changes to a project's MCP servers need your approval.",
+			"mcpToken": "MCP Tools Server now requires an access token. If you use it, run \"MCP Tools Server: Copy Access Token\" and add the token to your MCP clients."
 		}
 	},
 	"reasoning": {
@@ -547,8 +547,8 @@
 		"openSettings": "Open Settings"
 	},
 	"bypassMode": {
-		"title": "Security Mode Active",
-		"description": "All operations auto-approved — no confirmation for any action",
+		"title": "Approve All is on",
+		"description": "Most actions run without asking. Deleting files, git commits and other commands that are hard to undo still ask.",
 		"dismiss": "Dismiss"
 	},
 	"apiConfigSelector": {

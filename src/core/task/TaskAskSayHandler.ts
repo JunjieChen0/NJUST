@@ -29,7 +29,7 @@ import { AskIgnoredError } from "./AskIgnoredError"
 import { TaskAbortedError } from "./TaskErrors"
 import { checkAutoApproval } from "../auto-approval"
 
-/** Maximum wait for asks other than completion feedback. */
+/** Maximum time ask() waits when nobody is there to answer. */
 const ASK_RESPONSE_TIMEOUT_MS = 120_000
 
 export class TaskAskSayHandler {
@@ -126,6 +126,12 @@ export class TaskAskSayHandler {
 				timeouts.push(this.host.autoApprovalTimeoutRef)
 			}
 
+			// Completion is idle while the user reviews it; a timeout must not restart inference.
+			// Approvals and questions stay open for as long as the user needs to decide.
+			const canWaitForUser =
+				type === "completion_result" ||
+				(state !== undefined && state.unattendedMode !== true && type !== "api_req_failed")
+
 			const isBlocking = !(this.host.askResponse !== undefined || this.host.lastMessageTs !== askTs)
 			const isMessageQueued = !this.host.messageQueueService.isEmpty()
 			const shouldDrainQueuedMessageForAsk = type !== "command_output"
@@ -200,8 +206,7 @@ export class TaskAskSayHandler {
 				},
 				{
 					interval: 100,
-					// Completion is idle while the user reviews it; a timeout must not restart inference.
-					timeout: type === "completion_result" ? Number.POSITIVE_INFINITY : ASK_RESPONSE_TIMEOUT_MS,
+					timeout: canWaitForUser ? Number.POSITIVE_INFINITY : ASK_RESPONSE_TIMEOUT_MS,
 				},
 			)
 

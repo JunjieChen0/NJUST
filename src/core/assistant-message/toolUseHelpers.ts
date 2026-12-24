@@ -1,6 +1,6 @@
 import { serializeError } from "serialize-error"
 import { Anthropic } from "@anthropic-ai/sdk"
-import type { ToolName, ClineAsk, ExtensionState } from "@njust-ai/types"
+import type { ToolName, ClineAsk, ExtensionState, ToolProgressStatus } from "@njust-ai/types"
 import { TelemetryEventName } from "@njust-ai/types"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { customToolRegistry } from "@njust-ai/core/custom-tools"
@@ -27,9 +27,23 @@ import { markUserContentReadyIfDrained } from "./streamState"
 /**
  * Calls that a batch checked but did not run because they need the user's approval.
  * A batch never prompts, because a prompt is dropped when another call in the batch
- * reports progress; these run serially.
+ * adds a message; these run serially.
  */
 const callsAwaitingApproval = new WeakSet<ToolUse>()
+
+/**
+ * Shows progress on the message of the current tool call. It must not add a message of its own:
+ * that would split a command from its approval prompt and output.
+ */
+export async function reportToolProgress(
+	cline: Pick<Task, "clineMessages" | "updateClineMessage">,
+	status: ToolProgressStatus,
+): Promise<void> {
+	const lastMessage = cline.clineMessages.at(-1)
+	if (lastMessage?.type !== "ask") return
+	lastMessage.progressStatus = status
+	await cline.updateClineMessage(lastMessage)
+}
 
 export function applyToolResultTokenBudget(cline: Task, text: string): string {
 	const contextWindow = cline.api.getModel().info?.contextWindow ?? 200_000
@@ -391,11 +405,8 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 							cascadeStop = true
 						}
 					}
-					const reportProgress: ToolCallbacks["reportProgress"] = async (status) => {
-						await cline
-							.ask("tool", JSON.stringify({ tool: "progress", text: status?.text }), true, status)
-							.catch(() => undefined)
-					}
+					const reportProgress: ToolCallbacks["reportProgress"] = (status) =>
+						reportToolProgress(cline, status)
 					try {
 						await handleConcurrencySafeToolUse(
 							cline,

@@ -39,12 +39,12 @@ export async function confirmBypassTransition<T extends object>(getValue: GetVal
 	}
 
 	const confirmed = await vscode.window.showWarningMessage(
-		t("chat:bypassMode.confirmTitle"),
+		t("common:bypassMode.confirmTitle"),
 		{
 			modal: true,
-			detail: t("chat:bypassMode.confirmDetail"),
+			detail: t("common:bypassMode.confirmDetail"),
 		},
-		t("chat:bypassMode.confirmAction"),
+		t("common:bypassMode.confirmAction"),
 	)
 
 	if (confirmed) {

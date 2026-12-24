@@ -34,6 +34,32 @@ describe("Nightly manifest from the real extension", () => {
 		expect(generated.contributes[key]).toEqual(source.contributes[key])
 	})
 
+	// A dropped `scope` would let a project's .vscode/settings.json override security settings.
+	it("keeps every field of every setting", () => {
+		const renamed = Object.fromEntries(
+			Object.entries(source.contributes.configuration.properties).map(([key, property]) => [
+				key.replace("njust-ai", "njust-ai-nightly"),
+				property,
+			]),
+		)
+		expect(generated.contributes.configuration).toEqual({ ...source.contributes.configuration, properties: renamed })
+	})
+
+	it.each(["viewsContainers", "views", "commands", "menus", "submenus", "keybindings"])(
+		"keeps every field of %s",
+		(key) => {
+			const fieldNames = (value: unknown): unknown =>
+				Array.isArray(value)
+					? value.map(fieldNames)
+					: value && typeof value === "object"
+						? Object.values(value).every((child) => Array.isArray(child))
+							? Object.values(value).map(fieldNames)
+							: Object.keys(value).sort()
+						: undefined
+			expect(fieldNames(generated.contributes[key])).toEqual(fieldNames(source.contributes[key]))
+		},
+	)
+
 	it("still renames commands, views and configuration for Nightly", () => {
 		expect(generated.name).toBe("njust-ai-nightly")
 		expect(generated.contributes.commands).toContainEqual(

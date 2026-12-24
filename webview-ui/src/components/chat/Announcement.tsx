@@ -39,9 +39,9 @@ const Announcement = ({ hideAnnouncement }: AnnouncementProps) => {
 					<div className="mb-4">
 						<p className="mb-3">{t("chat:announcement.release.heading")}</p>
 						<ul className="list-disc list-inside text-sm space-y-1.5">
-							<li>{t("chat:announcement.release.cangjieToolchain")}</li>
-							<li>{t("chat:announcement.release.cangjieContext")}</li>
-							<li>{t("chat:announcement.release.cangjieWelcome")}</li>
+							<li>{t("chat:announcement.release.approvals")}</li>
+							<li>{t("chat:announcement.release.projectSettings")}</li>
+							<li>{t("chat:announcement.release.mcpToken")}</li>
 						</ul>
 					</div>
 				</div>

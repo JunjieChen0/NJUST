@@ -189,7 +189,9 @@
 		"run_code": {
 			"matlab_live_script_unsupported": "不支持 MATLAB Live Script (.mlx)。",
 			"matlab_not_detected": "未检测到 MATLAB 运行环境。"
-		}
+		},
+		"init_checkpoint_fail_long_time": "存档点初始化已超过 {{timeout}} 秒，因此本任务已禁用存档点。你可以关闭存档点，或在存档点设置中延长等待时间。",
+		"attempt_completion_tool_failed": "无法执行 attempt_completion，因为本轮中先前的工具调用失败了。请在尝试完成前解决工具失败问题。"
 	},
 	"warnings": {
 		"no_terminal_content": "没有选择终端内容",
@@ -287,13 +289,15 @@
 		"cloud_agent": {
 			"compile_no_fix": "编译通过，无需修复。",
 			"task_completed": "Cloud Agent 任务完成。"
-		}
+		},
+		"path_copied_to_clipboard": "图片路径已复制到剪贴板"
 	},
 	"answers": {
 		"yes": "是",
 		"no": "否",
 		"remove": "删除",
-		"keep": "保留"
+		"keep": "保留",
+		"cancel": "取消"
 	},
 	"buttons": {
 		"save": "保存",
@@ -578,5 +582,10 @@
 		"run_unsupported_file": "不支持的文件类型：{{type}}",
 		"settings_imported_with_issues_one": "设置已成功导入，其中 {{count}} 个配置在导入时出现问题。详情见开发者工具控制台。",
 		"settings_imported_with_issues_other": "设置已成功导入，其中 {{count}} 个配置在导入时出现问题。详情见开发者工具控制台。"
+	},
+	"bypassMode": {
+		"confirmTitle": "要开启“全部批准”吗？",
+		"confirmDetail": "开启后，AI 执行几乎所有操作前都不再询问你，包括修改文件、运行命令和使用 MCP 工具。删除文件、git commit 和其他难以撤销的命令仍会先询问。",
+		"confirmAction": "开启"
 	}
 }
