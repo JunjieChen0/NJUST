@@ -410,6 +410,11 @@ export async function tryEagerBatch(cline: Task): Promise<boolean> {
 						)
 					} catch (error) {
 						if (!(error instanceof AskIgnoredError)) throw error
+						logger.debug(
+							"ToolUse",
+							`Left ${toolBlock.name} (${toolBlock.id}) for individual approval`,
+							error,
+						)
 					}
 				}
 				for (const batch of batches) {

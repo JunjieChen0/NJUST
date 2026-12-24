@@ -40,6 +40,16 @@ describe("isIrreversibleCommand", () => {
 		"chmod -R 777 .",
 		'psql -c "DROP TABLE users"',
 		":(){ :|:& };:",
+		"/bin/rm -rf build",
+		"/usr/bin/git reset --hard",
+		"sudo /usr/bin/find . -delete",
+		"./bin/rm *",
+		"\\rm -rf build",
+		"'/bin/rm' -rf build",
+		"C:\\tools\\git.exe push --force",
+		'"C:\\Program Files\\Git\\cmd\\git.exe" reset --hard',
+		'"/usr/bin/find" . -delete',
+		'& "C:\\Windows\\System32\\format.com" D:',
 		"[High risk] Confirm before running this command:\ngit reset --hard\n\nReasons: x",
 	])("requires confirmation for %s", (command) => {
 		expect(isIrreversibleCommand(command)).toBe(true)
@@ -71,6 +81,10 @@ describe("isIrreversibleCommand", () => {
 		"truncate -s 100 a",
 		"powershell -ExecutionPolicy Bypass -File x.ps1",
 		"git show HEAD:src/rm.ts",
+		"/bin/rm a.txt",
+		"cat docs/git/reset.md",
+		"ls /usr/lib/git-core",
+		"node scripts/format.js d:",
 	])("does not interrupt %s", (command) => {
 		expect(isIrreversibleCommand(command)).toBe(false)
 	})

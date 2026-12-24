@@ -73,7 +73,7 @@ const SCAN_DIRS = ["src", "packages", "apps", "webview-ui"]
 // File extensions to scan
 const EXTENSIONS = [".ts", ".tsx", ".mjs"]
 
-const TEST_FILE = /(?:__tests__|__mocks__)\/|\.(?:spec|test)\.tsx?$/
+const TEST_FILE = /(?:(?:__tests__|__mocks__)\/.*|\.(?:spec|test))\.(?:tsx?|mjs)$/
 
 /** Files that legitimately contain a pattern and should be excluded from counting. */
 const EXCLUDE_FILES = new Set([

@@ -1,8 +1,11 @@
-const START = String.raw`(?:^|[\s;&|("'{])`
+// A program name, optionally with its folder: rm, /bin/rm, "C:\Program Files\Git\cmd\git.exe"
+const START = String.raw`(?:^|[\s;&|("'{])(?:[^\s;&|("'{]*[\\/](?![^\s;&|("'{\\/]*[\\/]))?`
 const VALUE = String.raw`(?:"[^"]*"|[^\s"]\S*)`
-const GIT = String.raw`${START}git(?:\.exe)?(?:\s+(?:-[cC]\s+${VALUE}|--[\w-]+(?:=${VALUE})?|-[pP]))*\s+`
+const GIT = String.raw`${START}git(?:\.exe)?["']?(?:\s+(?:-[cC]\s+${VALUE}|--[\w-]+(?:=${VALUE})?|-[pP]))*\s+`
 const ARGS = String.raw`[^\n;&|]*`
 const DELETE = String.raw`${START}(?:rm|rmdir|rd|del|erase|Remove-Item|ri)(?:\.exe)?(?=[\s"'/])`
+// Arguments up to the next delete command, which is checked on its own. Keeps repeated names cheap.
+const DELETE_ARGS = String.raw`(?:(?!${DELETE})[^\n;&|])*`
 const pattern = (source: string) => new RegExp(source, "i")
 
 /**
@@ -14,26 +17,33 @@ const pattern = (source: string) => new RegExp(source, "i")
  */
 const IRREVERSIBLE_COMMAND_PATTERNS: readonly RegExp[] = [
 	// Recursive or forced: rm -rf, Remove-Item -Recurse
-	pattern(String.raw`${DELETE}${ARGS}\s["']?-(?:[dfirv]*[rf][dfirv]*|re\w*|fo\w*|-recursive|-force)(?=$|[\s;&|"':])`),
+	pattern(
+		String.raw`${DELETE}${DELETE_ARGS}\s["']?-(?:[dfirv]*[rf][dfirv]*|re\w*|fo\w*|-recursive|-force)(?=$|[\s;&|"':])`,
+	),
 	// cmd.exe recursion: rd /s /q, del/s
-	pattern(String.raw`${DELETE}(?:${ARGS}\s)?(?:/[a-z])*/s(?:/[a-z])*(?=$|[\s;&|"'])`),
+	pattern(String.raw`${DELETE}(?:${DELETE_ARGS}\s)?(?:/[a-z])*/s(?:/[a-z])*(?=$|[\s;&|"'])`),
 	// Wildcards: del *.ts
-	pattern(String.raw`${DELETE}${ARGS}\*`),
-	pattern(String.raw`${START}(?:shred|Clear-Disk|Format-Volume|diskpart|mkfs[.\w]*)(?=$|\s)`),
-	pattern(String.raw`${START}format(?:\.com)?\s+[a-z]:`),
-	pattern(String.raw`${START}find\s${ARGS}\s-delete\b`),
-	pattern(String.raw`${START}truncate\s+(?:-s\s*|--size[=\s]\s*)0\b`),
-	// The end-of-word check exempts --force-with-lease and --force-if-includes.
-	pattern(String.raw`${GIT}push\b${ARGS}\s(?:-[a-z]*f[a-z]*|-d|--force|--delete|--mirror|\+\S+)(?=$|[\s;&|"'])`),
-	pattern(String.raw`${GIT}reset\b${ARGS}\s--hard\b`),
-	pattern(String.raw`${GIT}clean\b${ARGS}\s(?:-[a-z]*[fdx][a-z]*|--force)(?=$|[\s;&|"'])`),
-	pattern(String.raw`${GIT}checkout\b${ARGS}\s(?:--|\.|-f|--force)(?=$|[\s;&|"'])`),
-	pattern(String.raw`${GIT}restore\b(?!${ARGS}\s--staged\b)`),
+	pattern(String.raw`${DELETE}${DELETE_ARGS}\*`),
+	pattern(String.raw`${START}(?:shred|Clear-Disk|Format-Volume|diskpart|mkfs[.\w]*)(?=$|[\s"'])`),
+	pattern(String.raw`${START}format(?:\.com)?["']?\s+[a-z]:`),
+	pattern(String.raw`${START}find["']?\s${ARGS}\s-delete\b`),
+	pattern(String.raw`${START}truncate["']?\s+(?:-s\s*|--size[=\s]\s*)0\b`),
+	new RegExp(
+		String.raw`${GIT}(?:${[
+			// The end-of-word check exempts --force-with-lease and --force-if-includes.
+			String.raw`push\b${ARGS}\s(?:-[a-z]*f[a-z]*|-d|--force|--delete|--mirror|\+\S+)(?=$|[\s;&|"'])`,
+			String.raw`reset\b${ARGS}\s--hard\b`,
+			String.raw`clean\b${ARGS}\s(?:-[a-z]*[fdx][a-z]*|--force)(?=$|[\s;&|"'])`,
+			String.raw`checkout\b${ARGS}\s(?:--|\.|-f|--force)(?=$|[\s;&|"'])`,
+			String.raw`restore\b(?!${ARGS}\s--staged\b)`,
+			String.raw`stash\s+(?:drop|clear)\b`,
+		].join("|")})`,
+		"i",
+	),
 	// Case-sensitive: `git branch -d` refuses to drop unmerged work.
 	new RegExp(String.raw`${GIT}branch\b${ARGS}\s-D\b`),
-	pattern(String.raw`${GIT}stash\s+(?:drop|clear)\b`),
 	// Encoded PowerShell hides what it runs.
-	pattern(String.raw`${START}(?:powershell|pwsh)(?:\.exe)?\s${ARGS}[-/]e(?:c|nc\w*)?\s`),
+	pattern(String.raw`${START}(?:powershell|pwsh)(?:\.exe)?["']?\s${ARGS}[-/]e(?:c|nc\w*)?\s`),
 	pattern(String.raw`\bchmod\s+(?:-R\s+)?0?777\b`),
 	pattern(String.raw`\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b`),
 	pattern(String.raw`\bTRUNCATE\s+(?:TABLE\s+)?[\w"[]`),
