@@ -49,7 +49,7 @@ jobs:
         run: pnpm test
       # Build the ONLY artifact that gets published. The publish job downloads
       # this exact VSIX instead of re-running `pnpm vsix`, so the bytes verified
-      # here are the bytes shipped to Marketplace / Open VSX / GitHub Releases.
+      # here are the bytes shipped to Marketplace / GitHub Releases.
       - name: Package and verify extension
         id: package
         run: |
@@ -106,10 +106,11 @@ jobs:
     needs: quality-gate
     runs-on: ubuntu-latest
     # Protected environment: configure required reviewers for `production` in
-    # repository settings. This gates the use of publishing secrets.
+    # repository settings. A release starts only after one of them approves.
     environment: production
     permissions:
       contents: write # Required for pushing tags and creating releases.
+      id-token: write # Lets the Marketplace verify this workflow, so no token is stored.
     if: >
         ( github.event_name == 'pull_request' &&
         github.event.pull_request.merged == true &&
@@ -121,11 +122,16 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           ref: ${{ env.GIT_REF }}
-      # Needed for `pnpm exec vsce/ovsx` below. This installs dependencies but
-      # deliberately does NOT re-run `pnpm vsix`: the published bytes come only
-      # from the quality-gate artifact.
-      - name: Setup Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
+      # vsce 4 needs Node.js 22, while the workspace is pinned to Node.js 20. Only the
+      # publishing tool is installed here, from its own lockfile and without install
+      # scripts. The published bytes come only from the quality-gate artifact.
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.24.0"
+      - name: Install publishing tool
+        working-directory: .github/release-tools
+        run: npm ci --ignore-scripts --omit=optional
       - name: Download verified VSIX artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -151,22 +157,20 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+      # Trusted Publishing: the Marketplace policy for this publisher must name this
+      # repository, this workflow file and the `production` environment.
+      - name: Publish Extension
+        run: |
+          set -euo pipefail
+          # Publish the exact verified artifact. vsce does not re-package it.
+          .github/release-tools/node_modules/.bin/vsce publish --oidc -i "bin/njust-ai-${VSIX_VERSION}.vsix"
+          echo "Successfully published version ${VSIX_VERSION} to VS Code Marketplace"
+      # After publishing, so that a failed publish can be re-run without a leftover tag.
       - name: Create and Push Git Tag
         run: |
           git tag -a "v${VSIX_VERSION}" -m "Release v${VSIX_VERSION}"
           git push origin "v${VSIX_VERSION}"
           echo "Successfully created and pushed git tag v${VSIX_VERSION}"
-      - name: Publish Extension
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: |
-          set -euo pipefail
-          vsix="bin/njust-ai-${VSIX_VERSION}.vsix"
-          # Publish the exact verified artifact. Neither tool re-packages it.
-          pnpm exec vsce publish --no-dependencies -i "$vsix"
-          pnpm exec ovsx publish --no-dependencies "$vsix"
-          echo "Successfully published version ${VSIX_VERSION} to VS Code Marketplace / Open VSX"
       - name: Create GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

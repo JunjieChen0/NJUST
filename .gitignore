@@ -4,6 +4,7 @@ out
 out-*
 node_modules
 package-lock.json
+!.github/release-tools/package-lock.json
 coverage/
 mock/
 
