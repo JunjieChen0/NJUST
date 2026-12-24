@@ -47,6 +47,16 @@ describe("checkAutoApproval tool routing", () => {
 		}
 	})
 
+	it("never auto-approves reads chosen by the remote Cloud Agent", async () => {
+		const state = baseState({ alwaysAllowReadOnly: true })
+		for (const tool of ["readFile", "listFilesTopLevel", "listFilesRecursive", "searchFiles"]) {
+			const decide = (source?: string) =>
+				checkAutoApproval({ state, ask: "tool", text: JSON.stringify({ tool, path: "src", source }) })
+			await expect(decide("cloud-agent")).resolves.toEqual({ decision: "ask" })
+			await expect(decide()).resolves.toEqual({ decision: "approve" })
+		}
+	})
+
 	it("asks outside-workspace read when 读取 outside is off", async () => {
 		const state = baseState({
 			alwaysAllowReadOnly: true,

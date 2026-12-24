@@ -1,4 +1,5 @@
 import axios from "axios"
+// Never run multi-node queries such as $(...).find() on fetched pages: the domutils exceptions in security/audit-exceptions.json rely on it.
 import * as cheerio from "cheerio"
 import net from "node:net"
 import TurndownService from "turndown"

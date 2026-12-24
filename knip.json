@@ -11,9 +11,7 @@
 		"apps/cli/scripts/**",
 		"apps/web-njust-ai/next-sitemap.config.cjs",
 		".arts/**",
-		".vscode/**",
-		"test-mcp-*.mjs",
-		"test-mcp-*.cjs"
+		".vscode/**"
 	],
 	"workspaces": {
 		"src": {

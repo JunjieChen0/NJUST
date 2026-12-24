@@ -413,6 +413,32 @@ describe("TaskHistoryStore", () => {
 		})
 	})
 
+	describe("cache limit", () => {
+		it("keeps the newest tasks after repeated restarts", async () => {
+			const limit = 20
+			vi.spyOn(TaskHistoryStore, "MAX_CACHED_TASKS", "get").mockReturnValue(limit)
+			const items = Array.from({ length: limit + 5 }, (_, i) => makeHistoryItem({ id: `task-${i}`, ts: i + 1 }))
+			const tasksDir = path.join(tmpDir, "tasks")
+			await Promise.all(
+				items.map(async (item) => {
+					await fs.mkdir(path.join(tasksDir, item.id), { recursive: true })
+					await fs.writeFile(path.join(tasksDir, item.id, GlobalFileNames.historyItem), JSON.stringify(item))
+				}),
+			)
+
+			for (let restart = 0; restart < 3; restart++) {
+				const reopened = new TaskHistoryStore(tmpDir)
+				await reopened.initialize()
+				const all = reopened.getAll()
+				await reopened.disposeAsync()
+
+				expect(all).toHaveLength(limit)
+				expect(all[0]!.id).toBe(`task-${limit + 4}`)
+				expect(all.at(-1)!.id).toBe("task-5")
+			}
+		})
+	})
+
 	describe("invalidate()", () => {
 		it("re-reads a task from disk", async () => {
 			await store.initialize()

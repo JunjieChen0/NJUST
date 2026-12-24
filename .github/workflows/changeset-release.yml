@@ -1,10 +1,9 @@
 name: Changeset Release
-run-name: Changeset Release ${{ github.actor != 'R00-B0T' && '- Create PR' || '- Update Changelog' }}
 
 on:
   workflow_dispatch:
   pull_request:
-    types: [closed, opened, labeled]
+    types: [closed]
 
 permissions:
   contents: read
@@ -14,13 +13,13 @@ env:
   GIT_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'main' }}
 
 jobs:
-  # Job 1: Create version bump PR when changesets are merged to main
+  # Create the version bump PR when changesets are merged to main. A maintainer
+  # reviews and merges it, which starts marketplace-publish.yml.
   changeset-pr-version-bump:
     if: >
       ( github.event_name == 'pull_request' &&
       github.event.pull_request.merged == true &&
-      github.event.pull_request.base.ref == 'main' &&
-      github.actor != 'R00-B0T' ) ||
+      github.event.pull_request.base.ref == 'main' ) ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -54,106 +53,3 @@ jobs:
           version: pnpm changeset:version # This performs the changeset version bump
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Job 2: Process version bump PR created by R00-B0T
-  changeset-pr-edit-approve:
-    name: Auto approve and merge Bump version PRs
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    if: >
-        github.event_name == 'pull_request' &&
-        github.event.pull_request.base.ref == 'main' &&
-        github.actor == 'R00-B0T' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        contains(github.event.pull_request.title, 'Changeset version bump')
-    steps:
-      - name: Determine checkout ref
-        id: checkout-ref
-        run: |
-          echo "Event action: ${{ github.event.action }}"
-          echo "Actor: ${{ github.actor }}"
-          echo "Head ref: ${{ github.head_ref }}"
-          echo "PR SHA: ${{ github.event.pull_request.head.sha }}"
-
-          if [[ "${{ github.event.action }}" == "opened" && "${{ github.actor }}" == "R00-B0T" ]]; then
-            echo "Using branch ref: ${{ github.head_ref }}"  
-            echo "git_ref=${{ github.head_ref }}" >> $GITHUB_OUTPUT
-          else
-            echo "Using SHA ref: ${{ github.event.pull_request.head.sha }}"
-            echo "git_ref=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Checkout Repo
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          fetch-depth: 0
-          ref: ${{ steps.checkout-ref.outputs.git_ref }}
-
-      # Commit and push changelog updates
-      - name: Push Changelog updates
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'changelog-ready') }}
-        run: |
-          git config user.name "R00-B0T"
-          git config user.email github-actions@github.com
-          echo "Running git add and commit..."
-          git add CHANGELOG.md
-          git commit -m "Updating CHANGELOG.md format"
-          git status
-          echo "--------------------------------------------------------------------------------"
-          echo "Pushing to remote..."
-          echo "--------------------------------------------------------------------------------"
-          git push
-
-      # Add label to indicate changelog has been formatted
-      - name: Add changelog-ready label
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'changelog-ready') }}
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              labels: ['changelog-ready']
-            });
-
-      # Verify PR only touches expected files (defense against actor spoofing)
-      - name: Verify PR file changes
-        if: contains(github.event.pull_request.labels.*.name, 'changelog-ready')
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          echo "Checking changed files..."
-          CHANGED_FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-          echo "$CHANGED_FILES"
-          
-          UNEXPECTED=$(echo "$CHANGED_FILES" | grep -vE '^(CHANGELOG\.md|(.+/)?package\.json|(.+/)?package-lock\.json|\.changeset/.+)$' || true)
-          if [ -n "$UNEXPECTED" ]; then
-            echo "ERROR: PR contains unexpected files:"
-            echo "$UNEXPECTED"
-            exit 1
-          fi
-          echo "File changes verified - only version bump files modified."
-
-      # Auto-approve PR only after it has been labeled and verified
-      - name: Auto approve PR
-        if: >
-          contains(github.event.pull_request.labels.*.name, 'changelog-ready') &&
-          github.actor == 'R00-B0T' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          contains(github.event.pull_request.title, 'Changeset version bump')
-        uses: hmarr/auto-approve-action@f0939ea97e9205ef24d872e76833fa908a770363 # v4
-        with:
-          review-message: "I'm approving since it's a bump version PR"
-      
-      # Auto-merge PR
-      - name: Automerge on PR
-        if: false # Needs enablePullRequestAutoMerge in repo settings to work contains(github.event.pull_request.labels.*.name, 'changelog-ready')
-        run: gh pr merge --auto --merge ${{ github.event.pull_request.number }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

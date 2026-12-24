@@ -58,7 +58,7 @@ vi.mock("../../../integrations/terminal/Terminal", () => ({
 	},
 }))
 vi.mock("../../bypassGuard", () => ({
-	confirmBypassTransition: vi.fn(),
+	confirmBypassTransition: vi.fn(async (_getValue: unknown, changes: object) => changes),
 }))
 vi.mock("../../../api/providers/openai", () => ({ getOpenAiModels: vi.fn() }))
 vi.mock("../../../api/providers/vscode-lm", () => ({ getVsCodeLmModels: vi.fn() }))
@@ -319,7 +319,7 @@ describe("settingsMessageHandler", () => {
 	})
 })
 
-describe("settingsMessageHandler — P0 bypass-exit guard", () => {
+describe("settingsMessageHandler — bypass confirmation order", () => {
 	let router: MessageRouter
 	let context: ReturnType<typeof createMockContext>
 
@@ -330,46 +330,60 @@ describe("settingsMessageHandler — P0 bypass-exit guard", () => {
 		registerSettingsHandlers(router)
 	})
 
-	it("skips confirmBypassTransition when only alwaysAllowAll is set to false", async () => {
-		await router.route(context, {
-			type: "updateSettings",
-			updatedSettings: { alwaysAllowAll: false },
-		} as any)
+	it("saves nothing until the user has answered", async () => {
+		let answer!: (changes: object) => void
+		vi.mocked(confirmBypassTransition).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as never)
 
-		expect(confirmBypassTransition).not.toHaveBeenCalled()
-		expect(context.provider.postStateToWebview).toHaveBeenCalledOnce()
-	})
-
-	it("skips confirmBypassTransition when alwaysAllowAll:false is sent alongside all other toggles true", async () => {
-		;(context.getGlobalState as any).mockImplementation((key: string) => {
-			if (key === "autoApprovalEnabled") return true
-			if (key === "alwaysAllowExecute") return true
-			if (key === "alwaysAllowWrite") return true
-			if (key === "alwaysAllowReadOnly") return true
-			if (key === "alwaysAllowMcp") return true
-			if (key === "alwaysAllowModeSwitch") return true
-			if (key === "alwaysAllowSubtasks") return true
-			return undefined
-		})
-
-		await router.route(context, {
-			type: "updateSettings",
-			updatedSettings: { alwaysAllowAll: false },
-		} as any)
-
-		expect(confirmBypassTransition).not.toHaveBeenCalled()
-		expect(context.provider.postStateToWebview).toHaveBeenCalledOnce()
-	})
-
-	it("calls confirmBypassTransition when entering bypass mode (alwaysAllowAll:true)", async () => {
-		vi.mocked(confirmBypassTransition).mockResolvedValue(true)
-
-		await router.route(context, {
+		const saving = router.route(context, {
 			type: "updateSettings",
 			updatedSettings: { alwaysAllowAll: true },
 		} as any)
+		await new Promise((resolve) => setImmediate(resolve))
+		expect(context.provider.contextProxy.setValue).not.toHaveBeenCalled()
 
-		expect(confirmBypassTransition).toHaveBeenCalledOnce()
+		answer({ alwaysAllowAll: true })
+		await saving
+		expect(context.provider.contextProxy.setValue).toHaveBeenCalledWith("alwaysAllowAll", true)
+	})
+
+	it("saves only what the guard returns when the user cancels", async () => {
+		vi.mocked(confirmBypassTransition).mockResolvedValueOnce({ allowedMaxRequests: 5 } as never)
+
+		await router.route(context, {
+			type: "updateSettings",
+			updatedSettings: { alwaysAllowAll: true, allowedMaxRequests: 5 },
+		} as any)
+
+		expect(vi.mocked(context.provider.contextProxy.setValue).mock.calls).toEqual([["allowedMaxRequests", 5]])
+		expect(context.provider.postStateToWebview).toHaveBeenCalledOnce()
+	})
+
+	it("does not turn on auto approval when the user cancels", async () => {
+		vi.mocked(confirmBypassTransition).mockResolvedValueOnce({} as never)
+
+		await router.route(context, { type: "autoApprovalEnabled", bool: true } as any)
+
+		expect(context.updateGlobalState).not.toHaveBeenCalled()
+		expect(context.provider.postStateToWebview).toHaveBeenCalledOnce()
+	})
+
+	it("evaluates the second message only after the first one is saved", async () => {
+		let finishSaving!: () => void
+		vi.mocked(context.provider.contextProxy.setValue).mockReturnValueOnce(
+			new Promise<void>((resolve) => (finishSaving = resolve)),
+		)
+
+		const first = router.route(context, {
+			type: "updateSettings",
+			updatedSettings: { alwaysAllowAll: true },
+		} as any)
+		const second = router.route(context, { type: "autoApprovalEnabled", bool: true } as any)
+		await new Promise((resolve) => setImmediate(resolve))
+		expect(confirmBypassTransition).toHaveBeenCalledTimes(1)
+
+		finishSaving()
+		await Promise.all([first, second])
+		expect(confirmBypassTransition).toHaveBeenCalledTimes(2)
 	})
 })
 

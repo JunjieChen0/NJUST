@@ -54,6 +54,7 @@
 	"settings.permissionClassifierEnabled.description": "Enable the built-in static pattern classifier as an extra safety net in the permission pipeline (blocks dangerous shell commands, sensitive file access, network operations and secrets even in bypass mode). When disabled, only explicit permission rules are evaluated.",
 	"command.triggerInlineCompletion.title": "Trigger Inline Completion",
 	"command.inlineCompletionDiagnostics.title": "Inline Completion: Check API Configuration",
+	"command.copyMcpServerToken.title": "MCP Tools Server: Copy Access Token",
 	"settings.inlineCompletion.enabled.description": "Enable/disable inline code completion (ghost code).",
 	"settings.inlineCompletion.triggerDelayMs.description": "Delay in milliseconds before triggering completion automatically.",
 	"settings.inlineCompletion.maxLines.description": "Maximum number of lines for completion suggestions.",

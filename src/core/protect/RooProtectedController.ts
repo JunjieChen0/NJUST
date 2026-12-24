@@ -2,31 +2,40 @@ import path from "path"
 import { promises as fs } from "fs"
 import ignore, { Ignore } from "ignore"
 import { logger } from "../../shared/logger"
+import { canonicalWindowsPathSegment } from "../../utils/windowsPathSegment"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 
 export const SHIELD_SYMBOL = "\u{1F6E1}"
 
 /**
- * Controls write access to Njust-AI configuration files by enforcing protection patterns.
- * Prevents auto-approved modifications to sensitive Njust-AI configuration files.
+ * Controls write access to files that steer the agent or run code later: Njust-AI
+ * configuration, Git metadata and hooks, and CI workflows.
+ * Prevents auto-approved modifications to them.
  */
 export class RooProtectedController {
 	private cwd: string
 	private ignoreInstance: Ignore
 
-	// Predefined list of protected Njust-AI configuration patterns
+	// Gitignore syntax: a pattern without a slash matches at any depth.
 	private static readonly PROTECTED_PATTERNS = [
 		".rooignore",
 		".roomodes",
 		".roorules*",
 		".clinerules*",
-		".njust_ai/**",
-		".vscode/**",
+		"**/.njust_ai/**",
+		"**/.njust-ai/**",
+		"**/.vscode/**",
 		"*.code-workspace",
 		".rooprotected", // For future use
 		"AGENTS.md",
 		"AGENT.md",
+		"AGENTS.local.md",
+		".git", // a file in worktrees and submodules, a directory otherwise
+		".husky",
+		".githooks",
+		"**/.github/workflows/**",
+		"**/.github/actions/**",
 	]
 
 	constructor(cwd: string) {
@@ -64,7 +73,7 @@ export class RooProtectedController {
 			}
 
 			// Use ignore library to check if file matches any protected pattern
-			return this.ignoreInstance.ignores(relativePath)
+			return this.ignoreInstance.ignores(relativePath.split("/").map(canonicalWindowsPathSegment).join("/"))
 		} catch (error) {
 			// Fail-closed: if we can't determine protection status, assume protected
 			logger.warn(
@@ -130,7 +139,7 @@ export class RooProtectedController {
 	 * Get display message for protected file operations
 	 */
 	getProtectionMessage(): string {
-		return "This is a Njust-AI configuration file and requires approval for modifications"
+		return "This is a protected configuration, Git or CI file and requires approval for modifications"
 	}
 
 	/**
@@ -139,7 +148,7 @@ export class RooProtectedController {
 	 */
 	getInstructions(): string {
 		const patterns = RooProtectedController.PROTECTED_PATTERNS.join(", ")
-		return `# Protected Files\n\n(The following Njust-AI configuration file patterns are write-protected and always require approval for modifications, regardless of autoapproval settings. When using list_files, you'll notice a ${SHIELD_SYMBOL} next to files that are write-protected.)\n\nProtected patterns: ${patterns}`
+		return `# Protected Files\n\n(The following configuration, Git and CI file patterns are write-protected and require approval for modifications, even when other writes are auto-approved. When using list_files, you'll notice a ${SHIELD_SYMBOL} next to files that are write-protected.)\n\nProtected patterns: ${patterns}`
 	}
 
 	/**

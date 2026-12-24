@@ -41,6 +41,46 @@ export function parseCommand(command: string): string[] {
 }
 
 /**
+ * Replaces each `$((...))` whose parentheses balance. Commands between two such
+ * expressions stay visible, as in `echo $((1)); rm file; echo $((2))`.
+ */
+function replaceArithmetic(command: string, replace: (match: string) => string): string {
+	let result = ""
+	let position = 0
+	for (;;) {
+		const start = command.indexOf("$((", position)
+		if (start === -1) break
+		let depth = 2
+		let end = start + 3
+		for (; end < command.length && depth > 0; end++) {
+			if (command[end] === "(") depth++
+			else if (command[end] === ")") depth--
+		}
+		if (depth > 0) break
+		// `$((a) b)` is a command substitution that starts with a subshell.
+		const match = command.slice(start, end)
+		result += command.slice(position, start) + (match.endsWith("))") ? replace(match) : match)
+		position = end
+	}
+	return result + command.slice(position)
+}
+
+/**
+ * Replaces every `pattern` match, all of which must end with `closer`. Nothing after
+ * the last closer can match, and searching there for each unclosed opener is quadratic:
+ * a few dozen kilobytes would freeze the extension.
+ */
+function replaceClosed(
+	command: string,
+	pattern: RegExp,
+	closer: string,
+	replace: (match: string, inner: string) => string,
+): string {
+	const end = command.lastIndexOf(closer) + 1
+	return command.slice(0, end).replace(pattern, replace) + command.slice(end)
+}
+
+/**
  * Parse a single line of commands.
  */
 function parseCommandLine(command: string): string[] {
@@ -63,26 +103,26 @@ function parseCommandLine(command: string): string[] {
 
 	// Handle arithmetic expressions: $((...)) pattern
 	// Match the entire arithmetic expression including nested parentheses
-	processedCommand = processedCommand.replace(/\$\(\([^)]*(?:\)[^)]*)*\)\)/g, (match) => {
+	processedCommand = replaceArithmetic(processedCommand, (match) => {
 		arithmeticExpressions.push(match)
 		return `__ARITH_${arithmeticExpressions.length - 1}__`
 	})
 
 	// Handle $[...] arithmetic expressions (alternative syntax)
-	processedCommand = processedCommand.replace(/\$\[[^\]]*\]/g, (match) => {
+	processedCommand = replaceClosed(processedCommand, /\$\[[^\]]*\]/g, "]", (match) => {
 		arithmeticExpressions.push(match)
 		return `__ARITH_${arithmeticExpressions.length - 1}__`
 	})
 
 	// Handle parameter expansions: ${...} patterns (including array indexing)
 	// This covers ${var}, ${var:-default}, ${var:+alt}, ${#var}, ${var%pattern}, etc.
-	processedCommand = processedCommand.replace(/\$\{[^}]+\}/g, (match) => {
+	processedCommand = replaceClosed(processedCommand, /\$\{[^}]+\}/g, "}", (match) => {
 		parameterExpansions.push(match)
 		return `__PARAM_${parameterExpansions.length - 1}__`
 	})
 
 	// Handle process substitutions: <(...) and >(...)
-	processedCommand = processedCommand.replace(/[<>]\(([^)]+)\)/g, (_, inner) => {
+	processedCommand = replaceClosed(processedCommand, /[<>]\(([^)]+)\)/g, ")", (_, inner) => {
 		subshells.push(inner.trim())
 		return `__SUBSH_${subshells.length - 1}__`
 	})
@@ -101,15 +141,13 @@ function parseCommandLine(command: string): string[] {
 	})
 
 	// Then handle subshell commands $() and back-ticks
-	processedCommand = processedCommand
-		.replace(/\$\((.*?)\)/g, (_, inner) => {
-			subshells.push(inner.trim())
-			return `__SUBSH_${subshells.length - 1}__`
-		})
-		.replace(/`(.*?)`/g, (_, inner) => {
-			subshells.push(inner.trim())
-			return `__SUBSH_${subshells.length - 1}__`
-		})
+	processedCommand = replaceClosed(processedCommand, /\$\((.*?)\)/g, ")", (_, inner) => {
+		subshells.push(inner.trim())
+		return `__SUBSH_${subshells.length - 1}__`
+	}).replace(/`(.*?)`/g, (_, inner) => {
+		subshells.push(inner.trim())
+		return `__SUBSH_${subshells.length - 1}__`
+	})
 
 	// Then handle quoted strings
 	processedCommand = processedCommand.replace(/"[^"]*"/g, (match) => {

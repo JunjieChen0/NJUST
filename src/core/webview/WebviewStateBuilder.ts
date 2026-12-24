@@ -42,7 +42,7 @@ import { SandboxExecutionService } from "../../services/sandbox"
 export type ClineProviderState = Omit<
 	ExtensionState,
 	"clineMessages" | "renderContext" | "hasOpenedModeSelector" | "version" | "shouldShowAnnouncement"
->
+> & { unattendedMode?: boolean }
 
 export interface IWebviewStateHost {
 	contextProxy: ContextProxy
@@ -224,6 +224,7 @@ export async function getState(host: IWebviewStateHost): Promise<ClineProviderSt
 		taskHistory: host.taskHistory.initialized ? host.taskHistoryStore.getAll() : [],
 		allowedCommands: stateValues.allowedCommands,
 		deniedCommands: stateValues.deniedCommands,
+		unattendedMode: stateValues.unattendedMode,
 		mcpServers: host.mcpHub?.getAllServers() ?? [],
 		enhancementApiConfigId: stateValues.enhancementApiConfigId,
 		customModes,

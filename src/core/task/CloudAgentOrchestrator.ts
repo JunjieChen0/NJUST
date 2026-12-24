@@ -32,6 +32,7 @@ import {
 } from "../../services/cloud-agent/auth-context"
 import { getDeviceToken } from "../../services/cloud-agent/deviceToken"
 import { DeferredLifecycleGuard } from "../../services/cloud-agent/DeferredLifecycleGuard"
+import { buildDeferredReadApproval } from "../../services/cloud-agent/deferredReadApproval"
 import { createTaskResourceScopeId } from "../../services/sandbox"
 
 export type { ICloudAgentHost } from "./interfaces/ICloudAgentHost"
@@ -773,18 +774,9 @@ export class CloudAgentOrchestrator {
 		// explicit approval for these read-only tools unless the user has
 		// deliberately opted out. See sensitivePath.ts for the hard denylist
 		// that applies regardless of this setting.
-		if (
-			behavior.confirmDeferredReadTools &&
-			(call.tool === "read_file" || call.tool === "list_files" || call.tool === "search_files")
-		) {
-			const target = this.getDeferredStringArg(call, "path") ?? "."
-			const toolJson = JSON.stringify({
-				tool: call.tool,
-				path: target,
-				...("regex" in call.arguments ? { regex: this.getDeferredStringArg(call, "regex") } : {}),
-				source: "cloud-agent",
-			})
-			const askResult = await this.host.ask("tool", toolJson, false)
+		const readApproval = behavior.confirmDeferredReadTools ? buildDeferredReadApproval(call) : undefined
+		if (readApproval) {
+			const askResult = await this.host.ask("tool", JSON.stringify(readApproval), false)
 			if (askResult.text) {
 				await this.host.say("user_feedback", askResult.text, askResult.images)
 			}

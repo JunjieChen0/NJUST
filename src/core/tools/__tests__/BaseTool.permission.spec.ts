@@ -88,7 +88,7 @@ describe("BaseTool permission gating", () => {
 
 		await tool.handle(task, block, callbacks)
 
-		expect(askApproval).toHaveBeenCalledWith("tool")
+		expect(askApproval).toHaveBeenCalledWith("tool", expect.stringContaining('"toolName":"read_file"'))
 		expect(tool.executed).toBe(true)
 	})
 
@@ -148,7 +148,7 @@ describe("BaseTool permission gating", () => {
 		await tool.handle(task, block, callbacks)
 
 		expect(tool.executed).toBe(true)
-		expect(askApproval).toHaveBeenCalledWith("tool")
+		expect(askApproval).toHaveBeenCalledWith("tool", expect.stringContaining('"toolName":"read_file"'))
 	})
 
 	it("records performance metrics in finally", async () => {

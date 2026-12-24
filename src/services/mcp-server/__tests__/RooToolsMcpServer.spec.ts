@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from "vitest"
-import crypto from "crypto"
 import http from "http"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
@@ -42,7 +41,7 @@ describe("RooToolsMcpServer — body size limit", () => {
 	})
 })
 
-describe("RooToolsMcpServer CORS origin", () => {
+describe("RooToolsMcpServer request gate", () => {
 	beforeAll(() => {
 		nock.enableNetConnect("127.0.0.1")
 	})
@@ -51,100 +50,121 @@ describe("RooToolsMcpServer CORS origin", () => {
 		nock.disableNetConnect()
 	})
 
-	async function startServer(bindAddress: string, authToken?: string) {
+	const VALID_AUTH = { Authorization: "Bearer secret-token" }
+	const INITIALIZE = JSON.stringify({
+		jsonrpc: "2.0",
+		id: 1,
+		method: "initialize",
+		params: {
+			protocolVersion: "2025-03-26",
+			capabilities: {},
+			clientInfo: { name: "request-gate-test", version: "1.0.0" },
+		},
+	})
+
+	/** 发送初始化请求。使用 Node http 模块绕过 nock 的 fetch 拦截器。 */
+	function request(port: number, headers: Record<string, string>, method = "POST"): Promise<http.IncomingMessage> {
+		return new Promise((resolve, reject) => {
+			const req = http.request(
+				{
+					hostname: "127.0.0.1",
+					port,
+					path: "/mcp",
+					method,
+					headers: {
+						"Content-Type": "application/json",
+						Accept: "application/json, text/event-stream",
+						...headers,
+					},
+				},
+				(res) => {
+					res.resume()
+					resolve(res)
+				},
+			)
+			req.setTimeout(3_000, () => req.destroy(new Error("request timed out")))
+			req.on("error", reject)
+			// A string body would make Node send the headers as UTF-8 and alter non-ASCII values.
+			req.end(method === "POST" ? Buffer.from(INITIALIZE) : undefined)
+		})
+	}
+
+	async function withServer(bindAddress: string, run: (port: number) => Promise<void>): Promise<void> {
 		const server = new RooToolsMcpServer({
 			workspacePath: process.cwd(),
 			port: 0,
 			bindAddress,
-			authToken,
+			authToken: "secret-token", // gitleaks:allow
 		})
-
 		await server.start()
-		const address = internals(server).httpServer.address()
-		return { server, port: address.port }
+		try {
+			await run(internals(server).httpServer.address().port)
+		} finally {
+			await server.stop()
+		}
 	}
 
-	/** OPTIONS 请求，使用 Node http 模块绕过 nock 的 fetch 拦截器。 */
-	function optionsRequest(
-		host: string,
-		port: number,
-		origin: string,
-		authHeader?: string,
-	): Promise<http.IncomingMessage> {
-		return new Promise((resolve, reject) => {
-			const headers: Record<string, string> = { Origin: origin }
-			if (authHeader) headers.Authorization = authHeader
-			const req = http.request({ hostname: host, port, path: "/mcp", method: "OPTIONS", headers }, (res) =>
-				resolve(res),
-			)
-			req.on("error", reject)
-			req.end()
+	it.each(["127.0.0.1", "0.0.0.0"])("rejects browser-originated requests when bound to %s", async (bindAddress) => {
+		await withServer(bindAddress, async (port) => {
+			for (const origin of ["null", "https://agent.example", `http://127.0.0.1:${port}`]) {
+				for (const method of ["POST", "OPTIONS"]) {
+					const res = await request(port, { ...VALID_AUTH, Origin: origin }, method)
+					expect(res.statusCode).toBe(403)
+					expect(Object.keys(res.headers).filter((name) => name.startsWith("access-control-"))).toEqual([])
+				}
+			}
 		})
-	}
-
-	it("never reflects an untrusted Origin, even when bound beyond localhost", async () => {
-		const { server, port } = await startServer("0.0.0.0", "secret-token")
-
-		try {
-			// OPTIONS is now authenticated first; send a valid Bearer token so
-			// the request reaches the CORS headers. The Origin must NOT be echoed.
-			const res = await optionsRequest("127.0.0.1", port, "https://agent.example", "Bearer secret-token")
-			expect(res.statusCode).toBe(204)
-			expect(res.headers["access-control-allow-origin"]).toBe("null")
-		} finally {
-			await server.stop()
-		}
 	})
 
-	it("rejects unauthenticated OPTIONS preflight", async () => {
-		const { server, port } = await startServer("0.0.0.0", "secret-token")
-
-		try {
-			const res = await optionsRequest("127.0.0.1", port, "https://agent.example")
-			expect(res.statusCode).toBe(401)
-		} finally {
-			await server.stop()
-		}
+	it("rejects a rebound Host header on a local bind", async () => {
+		await withServer("127.0.0.1", async (port) => {
+			for (const host of ["attacker.example", `attacker.example:${port}`, "127.0.0.1.attacker.example"]) {
+				expect((await request(port, { ...VALID_AUTH, Host: host })).statusCode).toBe(403)
+			}
+		})
 	})
 
-	it("uses null origin for localhost-only server", async () => {
-		const { server, port } = await startServer("127.0.0.1")
-
-		try {
-			const res = await optionsRequest("127.0.0.1", port, "https://agent.example")
-			expect(res.headers["access-control-allow-origin"]).toBe("null")
-		} finally {
-			await server.stop()
-		}
-	})
-})
-
-describe("RooToolsMcpServer — auth comparison", () => {
-	function verifyAuth(authHeader: string | undefined, token: string): boolean {
-		if (!authHeader) return false
-		const expected = `Bearer ${token}`
-		if (authHeader.length !== expected.length) return false
-		return crypto.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expected))
-	}
-
-	it("accepts valid Bearer token", () => {
-		expect(verifyAuth("Bearer secret-token", "secret-token")).toBe(true)
+	it("accepts loopback hosts with a valid token", async () => {
+		await withServer("127.0.0.1", async (port) => {
+			for (const host of [`127.0.0.1:${port}`, `LOCALHOST:${port}`, `[::1]:${port}`]) {
+				expect((await request(port, { ...VALID_AUTH, Host: host })).statusCode).toBe(200)
+			}
+		})
 	})
 
-	it("rejects wrong token", () => {
-		expect(verifyAuth("Bearer wrong-token", "secret-token")).toBe(false)
+	it("accepts any host on a non-local bind because the token is mandatory", async () => {
+		await withServer("0.0.0.0", async (port) => {
+			expect((await request(port, { ...VALID_AUTH, Host: "build-box.lan" })).statusCode).toBe(200)
+		})
 	})
 
-	it("rejects missing auth header", () => {
-		expect(verifyAuth(undefined, "secret-token")).toBe(false)
+	it.each([
+		["missing", undefined],
+		["wrong", "Bearer wrong!-token"],
+		["without the Bearer prefix", "secret-token"],
+		["of a different length", "Bearer short"],
+		["non-ASCII with the same length", "Bearer s\u00e9cret-token"],
+	])("rejects a token that is %s", async (_label, authorization) => {
+		await withServer("127.0.0.1", async (port) => {
+			const headers: Record<string, string> = authorization ? { Authorization: authorization } : {}
+			expect((await request(port, headers)).statusCode).toBe(401)
+		})
 	})
 
-	it("rejects auth header without Bearer prefix", () => {
-		expect(verifyAuth("secret-token", "secret-token")).toBe(false)
+	it("does not answer OPTIONS as a preflight", async () => {
+		await withServer("127.0.0.1", async (port) => {
+			expect((await request(port, VALID_AUTH, "OPTIONS")).statusCode).toBe(405)
+		})
 	})
 
-	it("rejects tokens of different length — constant-time safe", () => {
-		expect(verifyAuth("Bearer short", "very-long-token-value")).toBe(false)
+	it("refuses to start without a token, even on localhost", async () => {
+		const server = new RooToolsMcpServer({
+			workspacePath: process.cwd(),
+			port: 0,
+			bindAddress: "127.0.0.1",
+			authToken: "",
+		})
+		await expect(server.start()).rejects.toThrow("authToken is required")
 	})
 })
 
@@ -169,6 +189,7 @@ describe("RooToolsMcpServer access controllers", () => {
 				workspacePath: process.cwd(),
 				port: 0,
 				bindAddress: "127.0.0.1",
+				authToken: "secret-token", // gitleaks:allow
 				...overrides,
 			}),
 		)

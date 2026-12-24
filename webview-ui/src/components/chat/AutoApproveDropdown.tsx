@@ -57,12 +57,19 @@ export const AutoApproveDropdown = ({ disabled = false, triggerClassName = "" }:
 	// Toggle Force Bypass on/off
 	const handleBypassToggle = React.useCallback(() => {
 		const newValue = !alwaysAllowAll
+		const enablesAutoApproval = newValue && !autoApprovalEnabled
 		setAlwaysAllowAll(newValue)
-		vscode.postMessage({ type: "updateSettings", updatedSettings: { alwaysAllowAll: newValue } })
+		// One message, so the extension can confirm or reject both changes together.
+		vscode.postMessage({
+			type: "updateSettings",
+			updatedSettings: {
+				alwaysAllowAll: newValue,
+				...(enablesAutoApproval ? { autoApprovalEnabled: true } : {}),
+			},
+		})
 
-		if (newValue && !autoApprovalEnabled) {
+		if (enablesAutoApproval) {
 			setAutoApprovalEnabled(true)
-			vscode.postMessage({ type: "autoApprovalEnabled", bool: true })
 		}
 	}, [alwaysAllowAll, autoApprovalEnabled, setAlwaysAllowAll, setAutoApprovalEnabled])
 
@@ -120,6 +127,7 @@ export const AutoApproveDropdown = ({ disabled = false, triggerClassName = "" }:
 			alwaysAllowWriteOutsideWorkspace: true,
 			alwaysAllowWriteProtected: true,
 			allowedCommands: ["*"],
+			autoApprovalEnabled: true,
 		}
 
 		vscode.postMessage({ type: "updateSettings", updatedSettings })
@@ -136,13 +144,8 @@ export const AutoApproveDropdown = ({ disabled = false, triggerClassName = "" }:
 		setSaveAllBeforeExecuteCommand(true)
 		setAlwaysAllowFollowupQuestions(true)
 		setAllowedCommands(["*"])
-
-		if (!autoApprovalEnabled) {
-			setAutoApprovalEnabled(true)
-			vscode.postMessage({ type: "autoApprovalEnabled", bool: true })
-		}
+		setAutoApprovalEnabled(true)
 	}, [
-		autoApprovalEnabled,
 		setAllowedCommands,
 		setAlwaysAllowExecute,
 		setAlwaysAllowFollowupQuestions,

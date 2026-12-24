@@ -176,7 +176,11 @@ jobs:
 
           # Extract changelog for current version
           echo "Extracting changelog for version ${current_package_version}"
-          changelog_content=$(sed -n "/## \\[${current_package_version}\\]/,/## \\[/p" CHANGELOG.md | sed '$d')
+          # Section headings are `## <version>`, with or without brackets.
+          changelog_content=$(awk -v version="${current_package_version}" '
+            /^## / { if (found) exit; found = ($2 == version || $2 == "[" version "]"); next }
+            found
+          ' CHANGELOG.md)
 
           # If changelog extraction failed, use a default message
           if [ -z "$changelog_content" ]; then

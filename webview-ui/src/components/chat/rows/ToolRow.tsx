@@ -235,9 +235,7 @@ export const ToolRow = ({
 					<>
 						<div style={headerStyle}>
 							<Eye className="w-4 shrink-0" aria-hidden="true" />
-							<span style={{ fontWeight: "bold" }}>
-								{t("chat:fileOperations.wantsToReadMultiple")}
-							</span>
+							<span style={{ fontWeight: "bold" }}>{t("chat:fileOperations.wantsToReadMultiple")}</span>
 						</div>
 						<BatchFilePermission
 							files={tool.batchFiles || []}
@@ -534,9 +532,7 @@ export const ToolRow = ({
 							{childTaskId && !isFollowedBySubtaskResult && (
 								<button
 									className="cursor-pointer flex gap-1 items-center mt-2 text-vscode-descriptionForeground hover:text-vscode-descriptionForeground hover:underline font-normal"
-									onClick={() =>
-										vscode.postMessage({ type: "showTaskWithId", text: childTaskId })
-									}>
+									onClick={() => vscode.postMessage({ type: "showTaskWithId", text: childTaskId })}>
 									{t("chat:subtasks.goToSubtask")}
 									<ArrowRight className="size-3" />
 								</button>
@@ -565,9 +561,7 @@ export const ToolRow = ({
 					<div style={headerStyle}>
 						{toolIcon("play")}
 						<span style={{ fontWeight: "bold" }}>
-							{message.type === "ask"
-								? t("chat:slashCommand.wantsToRun")
-								: t("chat:slashCommand.didRun")}
+							{message.type === "ask" ? t("chat:slashCommand.wantsToRun") : t("chat:slashCommand.didRun")}
 						</span>
 					</div>
 					<div
@@ -665,7 +659,26 @@ export const ToolRow = ({
 					)}
 				</>
 			)
-		default:
-			return null
+		default: {
+			// No dedicated layout. Show the request itself, so that nobody approves an empty prompt.
+			const { tool: toolId, toolName, content, ...details } = tool
+			return (
+				<>
+					<div style={headerStyle}>
+						{toolIcon("tools")}
+						<span style={{ fontWeight: "bold" }}>
+							{t("chat:toolPermission.wantsToUse", { tool: toolName ?? toolId })}
+						</span>
+					</div>
+					<div className="pl-6">
+						<ToolUseBlock>
+							<pre className="m-0 p-2 max-h-80 overflow-auto whitespace-pre-wrap break-words">
+								{content ?? JSON.stringify(details, null, 2)}
+							</pre>
+						</ToolUseBlock>
+					</div>
+				</>
+			)
+		}
 	}
 }

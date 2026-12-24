@@ -5,6 +5,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import * as path from "path"
 
 // Mock vscode first
+vi.mock("../../../i18n", () => ({
+	t: (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
+}))
+
 vi.mock("vscode", () => {
 	const showErrorMessage = vi.fn()
 	const openTextDocument = vi.fn().mockResolvedValue({})
@@ -40,9 +44,11 @@ vi.mock("fs/promises", () => {
 		default: {
 			readFile: mockReadFile,
 			writeFile: mockWriteFile,
+			mkdtemp: async (prefix: string) => `${prefix}random`,
 		},
 		readFile: mockReadFile,
 		writeFile: mockWriteFile,
+		mkdtemp: async (prefix: string) => `${prefix}random`,
 	}
 })
 
@@ -165,7 +171,9 @@ describe("generateErrorDiagnostics", () => {
 
 		// Should still succeed but with empty history
 		expect(result.success).toBe(true)
-		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to parse api_conversation_history.json")
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+			'common:notifications.parse_failed {"file":"api_conversation_history.json"}',
+		)
 
 		// Verify empty history in output
 		const [, writtenContent] = vi.mocked(fs.writeFile).mock.calls[0]
@@ -185,6 +193,8 @@ describe("generateErrorDiagnostics", () => {
 		expect(result.success).toBe(false)
 		expect(result.error).toBe("Write failed")
 		expect(mockLog).toHaveBeenCalledWith("Error generating diagnostics: Write failed")
-		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to generate diagnostics: Write failed")
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+			'common:notifications.diagnostics_failed {"error":"Write failed"}',
+		)
 	})
 })

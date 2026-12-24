@@ -279,7 +279,9 @@ describe("chatMessageHandler", () => {
 
 		await router.route(context, { type: "openExternal", url: "file:///etc/passwd" } as any)
 
-		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining("Only HTTP/HTTPS URLs"))
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+			expect.stringContaining("notifications.url_scheme_not_allowed"),
+		)
 		expect(vscode.env.openExternal).not.toHaveBeenCalled()
 	})
 })

@@ -157,6 +157,7 @@ describe("McpConfigWatcherManager", () => {
 		await handlers.change({ fsPath: "/work/.njust_ai/mcp.json" })
 		await vi.advanceTimersByTimeAsync(TIMING.MCP_CONFIG_CHANGE_DEBOUNCE_MS)
 
+		expect(host.ensureProjectMcpTrusted).toHaveBeenCalledWith({ p: { command: "node" } })
 		expect(host.updateServerConnections).not.toHaveBeenCalled()
 	})
 

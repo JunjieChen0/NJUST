@@ -41,6 +41,58 @@ describe("ConfigTool registered settings", () => {
 		expect(rootGet).toHaveBeenCalledWith(Package.name, {})
 	})
 
+	it.each([{ action: "get", key: "memrl.embeddingApiKey" }, { action: "get", key: "memrl" }, { action: "list" }])(
+		"does not return credentials for $action $key",
+		async (params) => {
+			get.mockImplementation((key: string) => (key === "memrl" ? { embeddingApiKey: "sk-secret" } : "sk-secret"))
+			rootGet.mockReturnValue({ memrl: { embeddingApiKey: "sk-secret", embeddingModel: "m" } })
+			const pushToolResult = vi.fn()
+			await configTool.execute(
+				params,
+				{ consecutiveMistakeCount: 0 } as Task,
+				{ pushToolResult } as Partial<ToolCallbacks> as ToolCallbacks,
+			)
+			expect(pushToolResult).toHaveBeenCalledOnce()
+			expect(pushToolResult.mock.calls[0]![0]).toContain("[redacted]")
+			expect(pushToolResult.mock.calls[0]![0]).not.toContain("sk-secret")
+		},
+	)
+
+	it("shows what a set would change, without revealing credentials", async () => {
+		const askApproval = vi.fn().mockResolvedValue(false)
+		const request = async (key: string, value: string) => {
+			await configTool.execute({ action: "set", key, value }, { consecutiveMistakeCount: 0 } as Task, {
+				askApproval,
+				handleError: vi.fn(),
+				pushToolResult: vi.fn(),
+			})
+			const [type, text] = askApproval.mock.lastCall!
+			expect(type).toBe("tool")
+			return JSON.parse(text)
+		}
+
+		const plain = await request("cangjieTools.cjpmPath", "new-cjpm")
+		expect(plain).toMatchObject({ tool: "toolPermission", toolName: "config" })
+		expect(JSON.parse(plain.content)).toEqual({ action: "set", key: "cangjieTools.cjpmPath", value: "new-cjpm" })
+
+		const secret = await request("memrl.embeddingApiKey", "plain-secret-value")
+		expect(secret.content).toContain("memrl.embeddingApiKey")
+		expect(secret.content).not.toContain("plain-secret-value")
+	})
+
+	it("describes the call when the permission engine asks", async () => {
+		const askApproval = vi.fn().mockResolvedValue(true)
+		await configTool.checkPermissions({ action: "list" }, {
+			askApproval,
+		} as Partial<ToolCallbacks> as ToolCallbacks)
+
+		expect(JSON.parse(askApproval.mock.lastCall![1])).toEqual({
+			tool: "toolPermission",
+			toolName: "config",
+			content: JSON.stringify({ action: "list" }, null, 2),
+		})
+	})
+
 	it.each(["get", "list", "set"])("uses the registered section for %s", async (action) => {
 		get.mockReturnValue(true)
 		inspect.mockReturnValue({ defaultValue: { "cangjieTools.cjpmPath": "cjpm" } })

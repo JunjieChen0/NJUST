@@ -105,7 +105,7 @@ interface RooToolsMcpServerOptions {
 	workspacePath: string
 	port: number
 	bindAddress: string
-	authToken?: string
+	authToken: string
 	allowedCommands?: string[]
 	deniedCommands?: string[]
 	pathValidator?: IPathValidator
@@ -134,6 +134,7 @@ const ABSOLUTE_TTL_MS = 4 * 60 * 60 * 1000
 const GRACE_PERIOD_MS = 30 * 1000 // 30 seconds grace for in-flight requests
 const RECLAMATION_INTERVAL_MS = 5 * 60 * 1000
 const SANDBOX_CLEANUP_RETRY_DELAYS_MS = [1_000, 5_000, 30_000] as const
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"])
 
 export class RooToolsMcpServer {
 	private httpServer: http.Server | null = null
@@ -424,13 +425,19 @@ export class RooToolsMcpServer {
 		return addr === "127.0.0.1" || addr === "localhost" || addr === "::1"
 	}
 
+	/** Rejects web pages, including DNS-rebound ones; a local bind alone does not keep them out. */
+	private isTrustedRequestSource(req: http.IncomingMessage): boolean {
+		// Browsers attach Origin to cross-origin requests; native MCP clients do not send it.
+		if (req.headers.origin !== undefined) return false
+		if (!this.isLocalOnly()) return true
+		const hostname = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "")
+		return LOOPBACK_HOSTNAMES.has(hostname)
+	}
+
 	async start(): Promise<void> {
 		const { port, bindAddress, authToken } = this.options
-		if (!this.isLocalOnly() && !authToken) {
-			throw new Error(
-				"Security: authToken is required when binding to a non-localhost address. " +
-					"Set njust-ai.mcpServer.authToken in your settings before exposing the MCP server to the network.",
-			)
+		if (!authToken) {
+			throw new Error("Security: authToken is required to start the MCP server.")
 		}
 
 		// Rebuild owned controllers if they were disposed during a previous stop().
@@ -451,26 +458,25 @@ export class RooToolsMcpServer {
 		}
 
 		this.httpServer = http.createServer(async (req, res) => {
-			// Never reflect an untrusted `Origin` header. Doing so would let an
-			// attacker-controlled web page read MCP responses cross-origin when the
-			// server is bound beyond localhost. Browser-based callers are not a
-			// supported transport here (MCP clients are native/CLI), so `null` is
-			// both safe and correct. A non-local bind still REQUIRES authToken.
-			res.setHeader("Access-Control-Allow-Origin", "null")
-			res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-			res.setHeader("Access-Control-Allow-Headers", "Content-Type, mcp-session-id, Authorization")
-			res.setHeader("Access-Control-Expose-Headers", "mcp-session-id")
-
 			if (this.stopping) {
 				res.writeHead(503, { "Content-Type": "application/json", "Retry-After": "1" })
 				res.end(JSON.stringify({ error: "MCP server is stopping" }))
 				return
 			}
 
-			// Authenticate BEFORE handling the CORS preflight. Previously OPTIONS
-			// returned 204 unauthenticated, exposing server presence and CORS
-			// headers to any origin probing the port.
-			if (authToken && !this.verifyAuth(req, authToken)) {
+			if (!this.isTrustedRequestSource(req)) {
+				logSecurityEvent({
+					action: "mcp.request.origin",
+					resource: this.getRemoteIp(req),
+					result: "denied",
+					reason: "untrusted_origin_or_host",
+				})
+				res.writeHead(403, { "Content-Type": "application/json" })
+				res.end(JSON.stringify({ error: "Forbidden" }))
+				return
+			}
+
+			if (!this.verifyAuth(req, authToken)) {
 				logSecurityEvent({
 					action: "mcp.session.auth",
 					resource: this.getRemoteIp(req),
@@ -479,12 +485,6 @@ export class RooToolsMcpServer {
 				})
 				res.writeHead(401, { "Content-Type": "application/json" })
 				res.end(JSON.stringify({ error: "Unauthorized" }))
-				return
-			}
-
-			if (req.method === "OPTIONS") {
-				res.writeHead(204)
-				res.end()
 				return
 			}
 
@@ -621,11 +621,9 @@ export class RooToolsMcpServer {
 	private verifyAuth(req: http.IncomingMessage, token: string): boolean {
 		const authHeader = req.headers["authorization"]
 		if (!authHeader) return false
-		const expected = `Bearer ${token}`
-		if (authHeader.length !== expected.length) return false
-		const a = Buffer.from(authHeader)
-		const b = Buffer.from(expected)
-		return crypto.timingSafeEqual(a, b)
+		// Digests always have equal length, which timingSafeEqual requires.
+		const digest = (value: string) => crypto.createHash("sha256").update(value).digest()
+		return crypto.timingSafeEqual(digest(authHeader), digest(`Bearer ${token}`))
 	}
 
 	private async parseBody(req: http.IncomingMessage): Promise<unknown> {

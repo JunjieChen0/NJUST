@@ -150,7 +150,7 @@ const App = () => {
 	}, [shouldShowAnnouncement, tab])
 
 	// Tell the extension that we are ready to receive messages.
-	useEffect(() => vscode.postMessage({ type: "webviewDidLaunch" }), [])
+	useEffect(() => vscode.postMessage({ type: "webviewDidLaunch", messageDeltas: true }), [])
 
 	// Initialize source map support for better error reporting
 	useEffect(() => {

@@ -8,6 +8,7 @@ import { type Mode, defaultModeSlug } from "../../../shared/modes"
 import { customToolRegistry } from "@njust-ai/core"
 import { openFile } from "../../../integrations/misc/open-file"
 import { fileExistsAtPath } from "../../../utils/fs"
+import { writePrivateTempFile } from "../../../utils/privateTempFile"
 import { getWorkspacePath } from "../../../utils/path"
 import { t } from "../../../i18n"
 import {
@@ -522,7 +523,7 @@ async function handleOpenDebugHistory(context: MessageHandlerContext, message: W
 	const { provider } = context
 	const currentTask = provider.getCurrentTask()
 	if (!currentTask) {
-		vscode.window.showErrorMessage("No active task to view history for")
+		vscode.window.showErrorMessage(t("common:notifications.history_no_task"))
 		return
 	}
 
@@ -535,7 +536,7 @@ async function handleOpenDebugHistory(context: MessageHandlerContext, message: W
 		const sourceFilePath = path.join(taskDirPath, fileName)
 
 		if (!(await fileExistsAtPath(sourceFilePath))) {
-			vscode.window.showErrorMessage(`File not found: ${fileName}`)
+			vscode.window.showErrorMessage(t("common:notifications.file_not_found", { file: fileName }))
 			return
 		}
 
@@ -544,25 +545,23 @@ async function handleOpenDebugHistory(context: MessageHandlerContext, message: W
 		try {
 			jsonContent = JSON.parse(content)
 		} catch {
-			vscode.window.showErrorMessage(`Failed to parse ${fileName}`)
+			vscode.window.showErrorMessage(t("common:notifications.parse_failed", { file: fileName }))
 			return
 		}
 
 		const prettifiedContent = JSON.stringify(jsonContent, null, 2)
 
-		const tmpDir = os.tmpdir()
-		const timestamp = Date.now()
 		const suffix = message.type === "openDebugApiHistory" ? "api" : "ui"
-		const tempFileName = `njust-ai-debug-${suffix}-${currentTask.taskId.slice(0, 8)}-${timestamp}.json`
-		const tempFilePath = path.join(tmpDir, tempFileName)
-
-		await fs.writeFile(tempFilePath, prettifiedContent, "utf8")
+		const tempFilePath = await writePrivateTempFile(
+			`njust-ai-debug-${suffix}-${currentTask.taskId.slice(0, 8)}-${Date.now()}.json`,
+			prettifiedContent,
+		)
 
 		const doc = await vscode.workspace.openTextDocument(tempFilePath)
 		await vscode.window.showTextDocument(doc, { preview: true })
 	} catch (error) {
 		const errorMessage = getErrorMessage(error)
 		provider.log(`Error opening debug history: ${errorMessage}`)
-		vscode.window.showErrorMessage(`Failed to open debug history: ${errorMessage}`)
+		vscode.window.showErrorMessage(t("common:notifications.debug_history_failed", { error: errorMessage }))
 	}
 }

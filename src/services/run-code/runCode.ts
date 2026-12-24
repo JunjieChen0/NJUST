@@ -340,10 +340,7 @@ function buildMatlabConfig(filePath: string, _workDir: string, target: RunExecut
 	// Reject file paths with shell metacharacters to prevent command injection
 	// when the path is interpolated into an Octave/MATLAB shell command.
 	if (containsShellMetacharacters(filePath)) {
-		void vscode.window.showErrorMessage(
-			`File path contains shell metacharacters and cannot be safely executed: ${filePath}. ` +
-				`Please rename the file to remove special characters like &, |, ;, <, >, $, \`, !, ".`,
-		)
+		void vscode.window.showErrorMessage(t("common:notifications.run_unsafe_path", { path: filePath }))
 		return undefined
 	}
 	const c = buildMatlabRunConfig(filePath)
@@ -352,7 +349,7 @@ function buildMatlabConfig(filePath: string, _workDir: string, target: RunExecut
 			if (!resolveMatlabRuntime()) {
 				void vscode.window.showErrorMessage(t("errors.run_code.matlab_not_detected"))
 			} else {
-				void vscode.window.showWarningMessage("Failed to generate run command for this file.")
+				void vscode.window.showWarningMessage(t("common:notifications.run_command_failed"))
 			}
 		}
 		return undefined
@@ -593,14 +590,14 @@ function detectLanguage(document: vscode.TextDocument): string | undefined {
 export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): Promise<void> {
 	const editor = vscode.window.activeTextEditor
 	if (!editor) {
-		vscode.window.showWarningMessage("No active editor found. Please open a code file first.")
+		vscode.window.showWarningMessage(t("common:notifications.run_no_editor"))
 		return
 	}
 
 	const document = editor.document
 
 	if (document.isUntitled) {
-		vscode.window.showWarningMessage("Please save the file before running.")
+		vscode.window.showWarningMessage(t("common:notifications.run_unsaved"))
 		return
 	}
 
@@ -609,14 +606,16 @@ export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): 
 	const language = detectLanguage(document)
 	if (!language) {
 		vscode.window.showWarningMessage(
-			`Unsupported file type: ${path.extname(document.fileName) || document.languageId}`,
+			t("common:notifications.run_unsupported_file", {
+				type: path.extname(document.fileName) || document.languageId,
+			}),
 		)
 		return
 	}
 
 	const builder = LANGUAGE_RUN_MAP[language]
 	if (!builder) {
-		vscode.window.showWarningMessage(`Unsupported language: ${language}`)
+		vscode.window.showWarningMessage(t("common:notifications.run_unsupported_language", { language }))
 		return
 	}
 
@@ -643,7 +642,7 @@ export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): 
 		const config = builder(filePath, workDir, target)
 		if (!config) {
 			if (language !== "matlab") {
-				vscode.window.showWarningMessage("Failed to generate run command for this file.")
+				vscode.window.showWarningMessage(t("common:notifications.run_command_failed"))
 			}
 			return
 		}
@@ -745,6 +744,6 @@ export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): 
 		logger.debug("RunCode", "Execution failed", error)
 		const message = error instanceof Error ? error.message : String(error)
 		outputChannel.appendLine(`[Run Code] Error: ${message}`)
-		vscode.window.showErrorMessage(`Run Code failed: ${message}`)
+		vscode.window.showErrorMessage(t("common:notifications.run_failed", { error: message }))
 	}
 }

@@ -357,7 +357,7 @@ export function registerCangjieTestCommands(context: vscode.ExtensionContext): v
 		vscode.commands.registerCommand("njust-ai.cangjieRunTest", async (testName: string, fileUri?: vscode.Uri) => {
 			const folder = findCangjieTestWorkspaceFolder(fileUri)
 			if (!folder) {
-				vscode.window.showErrorMessage("No Cangjie project with cjpm.toml is open.")
+				vscode.window.showErrorMessage(t("common:notifications.cangjie_no_project"))
 				return
 			}
 			const cwd = folder.uri.fsPath
@@ -483,7 +483,7 @@ export function registerCangjieTestCommands(context: vscode.ExtensionContext): v
 				logger.debug("CangjieLanguage", "Test execution failed", error)
 				const message = error instanceof Error ? error.message : String(error)
 				outputChannel?.appendLine(`\n[Sandbox execution failed: ${message}]`)
-				vscode.window.showErrorMessage(`Cangjie test failed: ${message}`)
+				vscode.window.showErrorMessage(t("common:notifications.cangjie_test_failed", { error: message }))
 			}
 		}),
 	)

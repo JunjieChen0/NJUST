@@ -6,6 +6,7 @@ import * as readline from "readline"
 import { StringDecoder } from "string_decoder"
 
 import { createDirectoriesForFile, fileExistsAtPath } from "../../utils/fs"
+import { canonicalWindowsPathSegment } from "../../utils/windowsPathSegment"
 import { regexSearchFiles } from "../../services/ripgrep"
 import { listFiles } from "../../services/glob/list-files"
 import { checkCommandSafety } from "../../core/tools/helpers/commandSafety"
@@ -185,16 +186,9 @@ async function ensureWithinWorkspace(cwd: string, relPath: string): Promise<stri
 	return target
 }
 
-function canonicalGitPathSegment(segment: string): string {
-	return segment
-		.replace(/[ .]+$/g, "")
-		.split(":", 1)[0]!
-		.toLowerCase()
-}
-
 function assertNoLexicalGitMetadataPath(requestedPath: string): void {
 	const segments = requestedPath.replace(/\\/g, "/").split("/")
-	if (segments.some((segment) => canonicalGitPathSegment(segment) === ".git")) {
+	if (segments.some((segment) => canonicalWindowsPathSegment(segment).toLowerCase() === ".git")) {
 		throw new Error(`Git metadata is write-protected: ${requestedPath}`)
 	}
 }

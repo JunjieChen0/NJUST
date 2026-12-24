@@ -15,6 +15,8 @@ const ABSOLUTE_TTL_MS = 4 * 60 * 60 * 1000
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
+const AUTH_TOKEN = "test-token" // gitleaks:allow
+
 const INIT_BODY = JSON.stringify({
 	jsonrpc: "2.0",
 	method: "initialize",
@@ -57,7 +59,7 @@ function postJson(port: number, body: string): Promise<{ status: number; body: s
 				port,
 				method: "POST",
 				path: "/mcp",
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", Authorization: `Bearer ${AUTH_TOKEN}` },
 			},
 			(res) => {
 				const chunks: Buffer[] = []
@@ -123,7 +125,12 @@ describe("MCP Session Lifecycle", () => {
 
 	beforeEach(async () => {
 		nock.enableNetConnect("127.0.0.1")
-		server = new RooToolsMcpServer({ workspacePath: process.cwd(), port: 0, bindAddress: "127.0.0.1" })
+		server = new RooToolsMcpServer({
+			workspacePath: process.cwd(),
+			port: 0,
+			bindAddress: "127.0.0.1",
+			authToken: AUTH_TOKEN,
+		})
 		await server.start()
 		const addr = internals(server).httpServer?.address()
 		port = typeof addr === "object" && addr ? addr.port : 0

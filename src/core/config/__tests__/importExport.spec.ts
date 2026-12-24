@@ -17,6 +17,10 @@ import { safeWriteJson } from "../../../utils/safeWriteJson"
 import type { Mock } from "vitest"
 import { asMock } from "../../../__tests__/helpers/asMock"
 
+vi.mock("../../../i18n", () => ({
+	t: (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
+}))
+
 vi.mock("vscode", () => ({
 	workspace: {
 		getConfiguration: vi.fn().mockReturnValue({
@@ -759,10 +763,7 @@ describe("importExport", () => {
 
 				// Should show warning message with short summary (not full details)
 				expect(showWarningMessageSpy).toHaveBeenCalledWith(
-					expect.stringContaining("1 profile had issues during import."),
-				)
-				expect(showWarningMessageSpy).toHaveBeenCalledWith(
-					expect.stringContaining("See Developer Tools console for details."),
+					'common:notifications.settings_imported_with_issues {"count":1}',
 				)
 				// Should log full details to console
 				expect(consoleWarnSpy).toHaveBeenCalledWith(
@@ -1009,7 +1010,7 @@ describe("importExport", () => {
 
 				// Should show warning message with plural summary for multiple warnings
 				expect(showWarningMessageSpy).toHaveBeenCalledWith(
-					expect.stringContaining("2 profiles had issues during import."),
+					'common:notifications.settings_imported_with_issues {"count":2}',
 				)
 				// Should log full details to console
 				expect(consoleWarnSpy).toHaveBeenCalledWith(

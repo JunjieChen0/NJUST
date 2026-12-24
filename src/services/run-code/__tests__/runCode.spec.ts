@@ -37,6 +37,10 @@ const {
 	generateExecutionIdMock: vi.fn(),
 }))
 
+vi.mock("../../../i18n", () => ({
+	t: (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
+}))
+
 vi.mock("fs", () => ({
 	existsSync: vi.fn(),
 	readFileSync: vi.fn(),
@@ -204,20 +208,20 @@ describe("runCode", () => {
 
 	it("shows warning if no active editor found", async () => {
 		await runActiveEditorCode(outputChannelMock)
-		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("No active editor found"))
+		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith("common:notifications.run_no_editor")
 	})
 
 	it("shows warning if file is untitled", async () => {
 		setEditor("Untitled-1", "python", true)
 		await runActiveEditorCode(outputChannelMock)
-		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("Please save the file"))
+		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith("common:notifications.run_unsaved")
 	})
 
 	it("shows warning if language/file type is unsupported", async () => {
 		setEditor("D:\\repo\\image.png", "plaintext")
 		vi.mocked(fs.existsSync).mockReturnValue(false)
 		await runActiveEditorCode(outputChannelMock)
-		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("Unsupported file type"))
+		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("run_unsupported_file"))
 	})
 
 	it("builds Python poetry run command if pyproject.toml and poetry.lock exist", async () => {
@@ -566,9 +570,7 @@ describe("runCode", () => {
 		resolveMatlabRuntimeMock.mockReturnValueOnce(true)
 
 		await runActiveEditorCode(outputChannelMock)
-		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
-			expect.stringContaining("Failed to generate run command"),
-		)
+		expect(vscode.window.showWarningMessage).toHaveBeenCalledWith("common:notifications.run_command_failed")
 	})
 
 	it("rejects file paths with shell injection characters", async () => {

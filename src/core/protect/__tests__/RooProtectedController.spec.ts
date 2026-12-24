@@ -94,6 +94,34 @@ describe("RooProtectedController", () => {
 			expect(await controller.isWriteProtected(".njust_ai/config.json")).toBe(true)
 		})
 
+		it.each([
+			".git",
+			".git/hooks/pre-commit",
+			".git/config",
+			"packages/lib/.git/config",
+			".GIT/config",
+			".git./config",
+			".git::$INDEX_ALLOCATION/config",
+			".husky/pre-commit",
+			".githooks/pre-push",
+			".github/workflows/release.yml",
+			".github/actions/setup/action.yml",
+			".njust-ai/rules-code/a.md",
+			".njust-ai/agents/reviewer.md",
+			"packages/lib/.njust_ai/rules/a.md",
+			"packages/lib/.vscode/tasks.json",
+			"AGENTS.local.md",
+		])("should protect %s", async (filePath) => {
+			expect(await controller.isWriteProtected(filePath)).toBe(true)
+		})
+
+		it.each([".gitignore", ".gitattributes", ".github/ISSUE_TEMPLATE/bug.yml", "src/git/a.ts", "docs/husky.md"])(
+			"should not protect %s",
+			async (filePath) => {
+				expect(await controller.isWriteProtected(filePath)).toBe(false)
+			},
+		)
+
 		it("should not throw for absolute paths outside cwd", async () => {
 			expect(await controller.isWriteProtected("/tmp/comment-2-pr63.json")).toBe(false)
 			expect(await controller.isWriteProtected("/etc/passwd")).toBe(false)
@@ -136,7 +164,9 @@ describe("RooProtectedController", () => {
 	describe("getProtectionMessage", () => {
 		it("should return appropriate protection message", () => {
 			const message = controller.getProtectionMessage()
-			expect(message).toBe("This is a Njust-AI configuration file and requires approval for modifications")
+			expect(message).toBe(
+				"This is a protected configuration, Git or CI file and requires approval for modifications",
+			)
 		})
 	})
 
@@ -161,12 +191,19 @@ describe("RooProtectedController", () => {
 				".roomodes",
 				".roorules*",
 				".clinerules*",
-				".njust_ai/**",
-				".vscode/**",
+				"**/.njust_ai/**",
+				"**/.njust-ai/**",
+				"**/.vscode/**",
 				"*.code-workspace",
 				".rooprotected",
 				"AGENTS.md",
 				"AGENT.md",
+				"AGENTS.local.md",
+				".git",
+				".husky",
+				".githooks",
+				"**/.github/workflows/**",
+				"**/.github/actions/**",
 			])
 		})
 	})

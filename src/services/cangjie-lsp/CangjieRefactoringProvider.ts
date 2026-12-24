@@ -4,6 +4,7 @@ import * as fs from "fs"
 import type { CangjieSymbolIndex } from "./CangjieSymbolIndex"
 import { parseCangjieDefinitions, type CangjieDef } from "../tree-sitter/cangjieParser"
 import { t } from "../../i18n"
+import { escapeRegexLiteral } from "../inline-completion/contextExtraction"
 
 /**
  * Resolve the real path of a file or directory, handling non-existent paths
@@ -184,8 +185,8 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 		let updatedContent = content
 		if (oldPackage && newPackage && oldPackage !== newPackage) {
 			updatedContent = content.replace(
-				new RegExp(`^(\\s*package\\s+)${oldPackage.replace(/\./g, "\\.")}`, "m"),
-				`$1${newPackage}`,
+				new RegExp(`^(\\s*package\\s+)${escapeRegexLiteral(oldPackage)}`, "m"),
+				(_match, prefix: string) => prefix + newPackage,
 			)
 		}
 
@@ -246,7 +247,7 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 		const files = await vscode.workspace.findFiles("**/*.cj", "**/target/**", 500)
 		const edit = new vscode.WorkspaceEdit()
 
-		const oldImportPattern = new RegExp(`(import\\s+)${oldPackage.replace(/\./g, "\\.")}(\\.\\*?)`, "g")
+		const oldImportPattern = new RegExp(`(import\\s+)${escapeRegexLiteral(oldPackage)}(\\.\\*?)`, "g")
 
 		for (const uri of files) {
 			try {

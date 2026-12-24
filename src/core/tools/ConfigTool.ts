@@ -5,6 +5,7 @@ import { Task } from "../task/Task"
 import { wrapAsError } from "../../shared/error-utils"
 import { Package } from "../../shared/package"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
+import { permissionRequestText, redactSecrets } from "./permissionRequest"
 
 interface ConfigParams {
 	action: string
@@ -77,20 +78,23 @@ export class ConfigTool extends BaseTool<"config"> {
 				case "get": {
 					task.consecutiveMistakeCount = 0
 					const val = config.get(key!)
-					pushToolResult(JSON.stringify({ key, value: val }, null, 2))
+					pushToolResult(JSON.stringify({ key, value: redactSecrets(key!, val) }, null, 2))
 					return
 				}
 
 				case "list": {
 					task.consecutiveMistakeCount = 0
 					const allKeys = vscode.workspace.getConfiguration().get<Record<string, unknown>>(Package.name, {})
-					pushToolResult(JSON.stringify(allKeys, null, 2))
+					pushToolResult(JSON.stringify(redactSecrets("", allKeys), null, 2))
 					return
 				}
 
 				case "set": {
 					// Require user approval for write operations
-					const didApprove = await askApproval("tool")
+					const didApprove = await askApproval(
+						"tool",
+						permissionRequestText(this.name, { action, key, value }),
+					)
 					if (!didApprove) {
 						return
 					}

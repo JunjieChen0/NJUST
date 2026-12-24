@@ -1,7 +1,8 @@
 export default {
 	// ESLint 9 flat config: --config 指向各包自己的配置，解决根目录无 eslint.config 的问题
 	"src/**/*.{ts,tsx,mjs}": ["eslint --fix --config src/eslint.config.mjs --no-warn-ignored"],
-	"webview-ui/**/*.{ts,tsx,mjs}": ["eslint --fix --config webview-ui/eslint.config.mjs --no-warn-ignored"],
+	// Runs inside webview-ui, where ESLint looks for eslint-suppressions.json.
+	"webview-ui/**/*.{ts,tsx,mjs}": ["pnpm --dir webview-ui exec eslint --fix --no-warn-ignored"],
 	"apps/cli/**/*.{ts,tsx,mjs}": ["eslint --fix --config apps/cli/eslint.config.mjs --no-warn-ignored"],
 	"apps/web-njust-ai/**/*.{ts,tsx,mjs}": [
 		"eslint --fix --config apps/web-njust-ai/eslint.config.mjs --no-warn-ignored",

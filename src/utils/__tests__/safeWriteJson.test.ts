@@ -1,8 +1,6 @@
 import { describe, expect, vi, beforeEach, afterEach, it } from "vitest"
 
 import type * as _actualFsPromises from "fs/promises"
-import * as fsSyncActual from "fs"
-import { Writable } from "stream"
 import * as path from "path"
 import * as os from "os"
 
@@ -49,16 +47,10 @@ vi.mock("fs/promises", async () => {
 	return mockedFs
 })
 
-// Mock the 'fs' module for fsSync.createWriteStream
-vi.mock("fs", async () => {
-	const actualFs = await vi.importActual<typeof import("fs")>("fs")
-	return {
-		...actualFs, // Spread actual implementations
-		createWriteStream: vi.fn(actualFs.createWriteStream) as any, // Default to actual, but mockable
-	}
-})
-
 import * as fs from "fs/promises" // This will now be the mocked version
+
+/** What Windows reports when another process has the target file open. */
+const targetInUse = () => Object.assign(new Error("target in use"), { code: "EPERM" })
 
 describe("safeWriteJson", () => {
 	let tempDir: string
@@ -130,22 +122,9 @@ describe("safeWriteJson", () => {
 		// currentTestFilePath exists due to beforeEach, allowing lock acquisition.
 		const data = { message: "test write failure" }
 
-		const mockErrorStream = new Writable() as any
-		mockErrorStream._write = (_chunk: any, _encoding: any, callback: any) => {
-			callback(new Error("Write stream error"))
-		}
-		// Add missing WriteStream properties
-		mockErrorStream.close = vi.fn()
-		mockErrorStream.bytesWritten = 0
-		mockErrorStream.path = ""
-		mockErrorStream.pending = false
+		vi.mocked(fs.writeFile).mockRejectedValueOnce(new Error("Write failed"))
 
-		// Mock createWriteStream to return a stream that errors on write
-		;(fsSyncActual.createWriteStream as any).mockImplementationOnce((_path: any, _options: any) => {
-			return mockErrorStream
-		})
-
-		await expect(safeWriteJson(currentTestFilePath, data)).rejects.toThrow("Write stream error")
+		await expect(safeWriteJson(currentTestFilePath, data)).rejects.toThrow("Write failed")
 
 		// Verify the original file still exists and is unchanged
 		const exists = await fileExists(currentTestFilePath)
@@ -187,11 +166,16 @@ describe("safeWriteJson", () => {
 		const renameSpy = vi.spyOn(fs, "rename")
 
 		// Track rename calls
+		let blockedOnce = false
 		let renameCallCount = 0
 
 		// Mock rename to succeed on first call (filePath -> tempBackupFilePath)
 		// and fail on second call (tempNewFilePath -> filePath)
 		renameSpy.mockImplementation(async function (oldPath, newPath) {
+			if (!blockedOnce) {
+				blockedOnce = true
+				throw targetInUse()
+			}
 			renameCallCount++
 			if (renameCallCount === 1) {
 				// First call: filePath -> tempBackupFilePath (should succeed)
@@ -218,8 +202,13 @@ describe("safeWriteJson", () => {
 		const initialData = { message: "Only copy of the old data" }
 		await originalFsPromisesWriteFile(currentTestFilePath, JSON.stringify(initialData))
 
+		let blockedOnce = false
 		let renameCallCount = 0
 		vi.spyOn(fs, "rename").mockImplementation(async function (oldPath, newPath) {
+			if (!blockedOnce) {
+				blockedOnce = true
+				throw targetInUse()
+			}
 			renameCallCount++
 			if (renameCallCount === 1) {
 				// filePath -> backup succeeds
@@ -250,6 +239,28 @@ describe("safeWriteJson", () => {
 		expect(error.message).toContain("Rename from temp to final failed")
 		expect(error.message).toContain(backupPath)
 		expect((error as Error & { cause?: unknown }).cause).toBeInstanceOf(Error)
+	})
+
+	it("never moves the target away when it can be replaced directly", async () => {
+		const renameSpy = vi.spyOn(fs, "rename")
+
+		await safeWriteJson(currentTestFilePath, { message: "new" })
+
+		const movedAway = renameSpy.mock.calls.filter(([from]) => from === currentTestFilePath)
+		expect(movedAway).toEqual([])
+		expect(await readFileContent(currentTestFilePath)).toEqual({ message: "new" })
+	})
+
+	it("still writes when another handle has the target open", async () => {
+		const reader = await fs.open(currentTestFilePath, "r")
+		try {
+			await safeWriteJson(currentTestFilePath, { message: "new" })
+		} finally {
+			await reader.close()
+		}
+
+		expect(await readFileContent(currentTestFilePath)).toEqual({ message: "new" })
+		expect((await fs.readdir(tempDir)).filter((name) => name.endsWith(".tmp"))).toEqual([])
 	})
 
 	// Tests for directory creation functionality
@@ -341,6 +352,7 @@ describe("safeWriteJson", () => {
 		// Overwrite the pre-created file with specific initial data
 		await originalFsPromisesWriteFile(currentTestFilePath, JSON.stringify(initialData))
 
+		vi.spyOn(fs, "rename").mockRejectedValueOnce(targetInUse())
 		const unlinkSpy = vi.spyOn(fs, "unlink")
 
 		// Mock unlink to fail when trying to delete the backup file
@@ -363,6 +375,7 @@ describe("safeWriteJson", () => {
 
 		await originalFsPromisesWriteFile(currentTestFilePath, JSON.stringify(initialData))
 
+		vi.spyOn(fs, "rename").mockRejectedValueOnce(targetInUse())
 		// Mock unlink to fail when deleting backup files
 		const unlinkSpy = vi.spyOn(fs, "unlink")
 		unlinkSpy.mockImplementation(async function (filePath: any) {
@@ -399,8 +412,13 @@ describe("safeWriteJson", () => {
 		// The existing complex mock in `test("should handle failure when renaming tempNewFilePath to filePath (filePath exists, backup succeeded)"`
 		// might be more relevant or adaptable here.
 
+		let blockedOnce = false
 		let renameCallCount = 0
 		renameSpy.mockImplementation(async function (oldPath, newPath) {
+			if (!blockedOnce) {
+				blockedOnce = true
+				throw targetInUse()
+			}
 			renameCallCount++
 			if (renameCallCount === 2) {
 				// Second call: tempNewFilePath -> filePath (should fail)
@@ -443,26 +461,10 @@ describe("safeWriteJson", () => {
 	it("should release lock even if an error occurs mid-operation", async () => {
 		const data = { message: "test lock release on error" }
 
-		// Mock createWriteStream to throw an error
-		const createWriteStreamSpy = vi.spyOn(fsSyncActual, "createWriteStream")
-		createWriteStreamSpy.mockImplementationOnce((_path: any, _options: any) => {
-			const errorStream = new Writable() as any
-			errorStream._write = (_chunk: any, _encoding: any, callback: any) => {
-				callback(new Error("Stream write error"))
-			}
-			// Add missing WriteStream properties
-			errorStream.close = vi.fn()
-			errorStream.bytesWritten = 0
-			errorStream.path = _path
-			errorStream.pending = false
-			return errorStream
-		})
+		vi.mocked(fs.writeFile).mockRejectedValueOnce(new Error("Write failed"))
 
 		// This should throw but still release the lock
-		await expect(safeWriteJson(currentTestFilePath, data)).rejects.toThrow("Stream write error")
-
-		// Reset the mock to allow the second call to work normally
-		createWriteStreamSpy.mockRestore()
+		await expect(safeWriteJson(currentTestFilePath, data)).rejects.toThrow("Write failed")
 
 		// If the lock wasn't released, this second attempt would fail with a lock error
 		// Instead, it should succeed (proving the lock was released)
@@ -495,8 +497,13 @@ describe("safeWriteJson", () => {
 
 		const renameSpy = vi.spyOn(fs, "rename")
 
+		let blockedOnce = false
 		let renameCallCount = 0
 		renameSpy.mockImplementation(async function (oldPath, newPath) {
+			if (!blockedOnce) {
+				blockedOnce = true
+				throw targetInUse()
+			}
 			renameCallCount++
 			if (renameCallCount === 2) {
 				// Second call: tempNewFilePath -> filePath (fail)

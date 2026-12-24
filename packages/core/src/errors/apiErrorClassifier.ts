@@ -28,23 +28,53 @@ function asApiErrorLike(error: unknown): ApiErrorLike {
 	return error !== null && typeof error === "object" ? (error as ApiErrorLike) : {}
 }
 
+const MAX_CLASSIFIED_MESSAGE_LENGTH = 4_000
+
+/** Like `/first.*second.*third/`, but linear: that expression backtracks for seconds on repetitive text. */
+function hasInOrder(text: string, ...words: string[]): boolean {
+	return text.split(/[\n\r\u2028\u2029]/).some((line) => {
+		let from = 0
+		return words.every((word) => {
+			const index = line.indexOf(word, from)
+			from = index + word.length
+			return index !== -1
+		})
+	})
+}
+
 export function classifyApiError(error: unknown): ApiErrorKind {
 	const e = asApiErrorLike(error)
-	const msg = String(e.message ?? "").toLowerCase()
+	// Bounded because the message can be long, such as an HTML error page.
+	const msg = String(e.message ?? "")
+		.slice(0, MAX_CLASSIFIED_MESSAGE_LENGTH)
+		.toLowerCase()
 	const status = Number(e.status ?? 0)
 	const code = String(e.code ?? "").toLowerCase()
 	const stopReason = String(e.stop_reason ?? e.stopReason ?? "").toLowerCase()
 
-	if (/too large|size exceeds|payload too large|file.*too.*big|media.*limit/.test(msg) || status === 413) {
+	if (
+		/too large|size exceeds|payload too large/.test(msg) ||
+		hasInOrder(msg, "file", "too", "big") ||
+		hasInOrder(msg, "media", "limit") ||
+		status === 413
+	) {
 		return "media_too_large"
 	}
 	if (/content policy|content_policy|safety|content filter|moderation|flagged|blocked by policy/.test(msg)) {
 		return "content_policy"
 	}
-	if (/tool_use|invalid tool|tool.*schema|tool.*format|tool call|invalid_tool/.test(msg)) {
+	if (
+		/tool_use|invalid tool|tool call|invalid_tool/.test(msg) ||
+		hasInOrder(msg, "tool", "schema") ||
+		hasInOrder(msg, "tool", "format")
+	) {
 		return "invalid_tool_use"
 	}
-	if (/prompt.*too.*long|input.*too.*long|request.*too.*large/.test(msg)) {
+	if (
+		hasInOrder(msg, "prompt", "too", "long") ||
+		hasInOrder(msg, "input", "too", "long") ||
+		hasInOrder(msg, "request", "too", "large")
+	) {
 		return "prompt_too_long"
 	}
 
@@ -61,14 +91,24 @@ export function classifyApiError(error: unknown): ApiErrorKind {
 	if (status === 429 || /rate limit|too many requests/.test(msg)) {
 		return "rate_limit"
 	}
-	if (status === 401 || status === 403 || /unauthorized|forbidden|invalid.*api.*key|authentication/.test(msg)) {
+	if (
+		status === 401 ||
+		status === 403 ||
+		/unauthorized|forbidden|authentication/.test(msg) ||
+		hasInOrder(msg, "invalid", "api", "key")
+	) {
 		return "auth_error"
 	}
 
 	if (status === 529 || /capacity/.test(msg)) {
 		return "capacity"
 	}
-	if (status === 503 || /overloaded|model.*unavailable|service.*unavailable/.test(msg)) {
+	if (
+		status === 503 ||
+		/overloaded/.test(msg) ||
+		hasInOrder(msg, "model", "unavailable") ||
+		hasInOrder(msg, "service", "unavailable")
+	) {
 		return "model_overloaded"
 	}
 	if (status >= 500) {

@@ -7,6 +7,7 @@ import type { z } from "zod"
 import { injectVariables } from "../../utils/config"
 import { sanitizeMcpName } from "../../utils/mcp-name"
 import { logger } from "../../shared/logger"
+import { t } from "../../i18n"
 
 import { TransportFactory } from "./transport/TransportFactory"
 import type { TransportCallbacks } from "./transport/ITransportStrategy"
@@ -90,13 +91,11 @@ export async function connectToServerWithHub(
 					)
 				}
 				await hub.notifyWebviewOfServerChanges()
+				const openSettings = t("common:notifications.mcp_open_settings")
 				vscode.window
-					.showErrorMessage(
-						`MCP server "${serverName}" is disconnected after multiple reconnection attempts. Restart it from the MCP settings.`,
-						"Open MCP Settings",
-					)
+					.showErrorMessage(t("common:notifications.mcp_disconnected", { server: serverName }), openSettings)
 					.then((selection) => {
-						if (selection === "Open MCP Settings") {
+						if (selection && selection === openSettings) {
 							vscode.commands.executeCommand("njust-ai.mcpSettings")
 						}
 					})

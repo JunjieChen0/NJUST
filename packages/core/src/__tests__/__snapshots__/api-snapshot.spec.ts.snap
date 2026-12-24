@@ -51,6 +51,7 @@ exports[`packages/core public API snapshot > namespace exports contain expected 
   "containsDangerousSubstitution",
   "getCommandDecision",
   "getSingleCommandDecision",
+  "needsConfirmationInBypass",
 ]
 `;
 

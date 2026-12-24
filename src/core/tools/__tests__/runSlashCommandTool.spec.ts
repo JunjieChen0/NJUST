@@ -204,8 +204,8 @@ Command content`,
 		}
 
 		vi.mocked(getCommand).mockResolvedValue(mockCommand)
-		mockCallbacks.askApproval.mockImplementation((...args: any[]) =>
-			args.length === 1 ? Promise.resolve(true) : Promise.resolve(false),
+		mockCallbacks.askApproval.mockImplementation((_type: string, message?: string) =>
+			Promise.resolve(message?.includes('"toolPermission"') ?? false),
 		)
 
 		await runSlashCommandTool.handle(mockTask as Task, block, mockCallbacks)

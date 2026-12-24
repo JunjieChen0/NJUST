@@ -54,6 +54,7 @@
 	"settings.permissionClassifierEnabled.description": "啟用內建靜態模式分類器，作為權限流程的額外安全網（即使處於略過模式，也會封鎖危險的 Shell 命令、敏感檔案存取、網路操作與憑證）。關閉時僅評估顯式權限規則。",
 	"command.triggerInlineCompletion.title": "觸發內聯補全",
 	"command.inlineCompletionDiagnostics.title": "內聯補全：檢查 API 設定",
+	"command.copyMcpServerToken.title": "MCP 工具伺服器：複製存取權杖",
 	"settings.inlineCompletion.enabled.description": "啟用或停用內聯程式碼補全（幽靈程式碼）。",
 	"settings.inlineCompletion.triggerDelayMs.description": "自動觸發補全前的延遲（毫秒）。",
 	"settings.inlineCompletion.maxLines.description": "補全建議的最大行數。",

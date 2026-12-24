@@ -7,6 +7,7 @@ import { resolveCangjieToolPath, buildCangjieToolEnv } from "./cangjieToolUtils"
 import { getErrorMessage } from "../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
+import { t } from "../../i18n"
 
 const execFileAsync = promisify(execFile)
 
@@ -108,7 +109,7 @@ export class CangjieProfiler implements vscode.Disposable {
 	 */
 	async showProfileSummary(results: ProfileResult): Promise<void> {
 		if (results.hotPaths.length === 0) {
-			vscode.window.showInformationMessage("No hot paths found in profile results.")
+			vscode.window.showInformationMessage(t("common:notifications.cangjie_no_hot_paths"))
 			return
 		}
 

@@ -69,6 +69,7 @@ async function loadTranslations(): Promise<void> {
 								// eslint-disable-next-line @typescript-eslint/prefer-optional-chain
 								if (typeof vscode !== "undefined" && vscode.window) {
 									vscode.window.showWarningMessage(
+										// eslint-disable-next-line no-restricted-syntax -- translations are what failed to load
 										`Failed to load translation: ${path.basename(filePath)}. Falling back to English for this namespace.`,
 									)
 								}

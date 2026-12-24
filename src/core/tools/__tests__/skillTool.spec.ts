@@ -220,8 +220,8 @@ Step 1: Create the server...`,
 			instructions: "Test instructions",
 		})
 
-		mockCallbacks.askApproval.mockImplementation((_type: string, msg?: string) =>
-			msg === undefined ? Promise.resolve(true) : Promise.resolve(false),
+		mockCallbacks.askApproval.mockImplementation((_type: string, message?: string) =>
+			Promise.resolve(message?.includes('"toolPermission"') ?? false),
 		)
 
 		await skillTool.handle(mockTask as Task, block, mockCallbacks)

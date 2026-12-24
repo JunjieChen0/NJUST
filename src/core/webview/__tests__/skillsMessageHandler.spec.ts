@@ -24,6 +24,10 @@ vi.mock("../../../integrations/misc/open-file", () => ({
 vi.mock("../../../i18n", () => ({
 	t: (key: string, params?: Record<string, any>) => {
 		const translations: Record<string, string> = {
+			"common:notifications.skill_create_failed": `Failed to create skill: ${params?.error}`,
+			"common:notifications.skill_delete_failed": `Failed to delete skill: ${params?.error}`,
+			"common:notifications.skill_move_failed": `Failed to move skill: ${params?.error}`,
+			"common:notifications.skill_open_failed": `Failed to open skill file: ${params?.error}`,
 			"skills:errors.missing_create_fields": "Missing required fields: skillName, source, or skillDescription",
 			"skills:errors.manager_unavailable": "Skills manager not available",
 			"skills:errors.missing_delete_fields": "Missing required fields: skillName or source",

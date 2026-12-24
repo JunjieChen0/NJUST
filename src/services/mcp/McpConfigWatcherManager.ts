@@ -20,7 +20,7 @@ export interface McpConfigWatcherHost {
 	getWorkspaceFolderPath(): string | undefined
 	getProjectMcpPath(): Promise<string | null>
 	getMcpSettingsFilePath(): Promise<string>
-	ensureProjectMcpTrusted(): Promise<boolean>
+	ensureProjectMcpTrusted(servers: Record<string, unknown>): Promise<boolean>
 	updateServerConnections(
 		servers: Record<string, unknown>,
 		source: McpSource,
@@ -222,7 +222,9 @@ export class McpConfigWatcherManager {
 			// For project MCP config, require workspace trust before starting servers.
 			// This prevents malicious workspace configs from spawning subprocesses
 			// via file watcher events without user consent.
-			if (source === "project" && !(await this.host.ensureProjectMcpTrusted())) {
+			// Check the raw file content: parsed values contain defaults the user never wrote.
+			const servers = (config as { mcpServers: Record<string, unknown> }).mcpServers
+			if (source === "project" && !(await this.host.ensureProjectMcpTrusted(servers))) {
 				return
 			}
 
@@ -259,7 +261,8 @@ export class McpConfigWatcherManager {
 			const result = McpSettingsSchema.safeParse(config)
 
 			if (result.success) {
-				if (!(await this.host.ensureProjectMcpTrusted())) {
+				const servers = (config as { mcpServers: Record<string, unknown> }).mcpServers
+				if (!(await this.host.ensureProjectMcpTrusted(servers))) {
 					return
 				}
 				await this.host.updateServerConnections(result.data.mcpServers || {}, "project")

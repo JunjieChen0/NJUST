@@ -72,7 +72,12 @@ describe("check-any-gate fail-closed behaviour", () => {
 		const dir = await makeTempRepo()
 		const script = path.join(dir, "scripts", scriptName)
 		await writeFile(script, await readFile(path.join(scriptsDir, scriptName), "utf8"))
-		for (const baseline of [".any-gate-baseline", ".unsafe-any-baseline", ".as-unknown-as-baseline"]) {
+		for (const baseline of [
+			".any-gate-baseline",
+			".unsafe-any-baseline",
+			".as-unknown-as-baseline",
+			".webview-any-baseline",
+		]) {
 			await writeFile(path.join(dir, "scripts", baseline), "0\n")
 		}
 		// Replace the tracked file with a directory so the read fails with EISDIR
@@ -90,7 +95,12 @@ describe("check-any-gate fail-closed behaviour", () => {
 		const dir = await makeTempRepo()
 		const script = path.join(dir, "scripts", scriptName)
 		await writeFile(script, await readFile(path.join(scriptsDir, scriptName), "utf8"))
-		for (const baseline of [".any-gate-baseline", ".unsafe-any-baseline", ".as-unknown-as-baseline"]) {
+		for (const baseline of [
+			".any-gate-baseline",
+			".unsafe-any-baseline",
+			".as-unknown-as-baseline",
+			".webview-any-baseline",
+		]) {
 			await writeFile(path.join(dir, "scripts", baseline), "0\n")
 		}
 		await rm(path.join(dir, "src", "sample.ts"))

@@ -1,8 +1,6 @@
 import * as fs from "fs/promises"
-import * as fsSync from "fs"
 import * as path from "path"
 import * as lockfile from "proper-lockfile"
-import { JsonStreamStringify } from "json-stream-stringify"
 
 import { logger } from "../shared/logger"
 
@@ -19,14 +17,16 @@ export interface SafeWriteJsonOptions {
 	prettyPrint?: boolean
 }
 
+const REPLACE_BLOCKED_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"])
+
 /**
  * Safely writes JSON data to a file.
  * - Creates parent directories if they don't exist
  * - Uses 'proper-lockfile' for inter-process advisory locking to prevent concurrent writes to the same path.
  * - Writes to a temporary file first.
- * - If the target file exists, it's backed up before being replaced.
+ * - Replaces the target atomically; if the target is in use, backs it up first and then replaces it.
  * - Attempts to roll back and clean up in case of errors.
- * - Supports pretty-printing with indentation while maintaining streaming efficiency.
+ * - Supports pretty-printing with indentation.
  *
  * @param {string} filePath - The absolute path to the target file.
  * @param {unknown} data - The data to serialize to JSON and write.
@@ -91,9 +91,28 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 			`.${path.basename(absoluteFilePath)}.new_${Date.now()}_${Math.random().toString(36).substring(2)}.tmp`,
 		)
 
-		await _streamDataToFile(actualTempNewFilePath, data, options?.prettyPrint)
+		// `undefined` is not valid JSON, so it is stored as null.
+		const json = JSON.stringify(
+			data === undefined ? null : data,
+			undefined,
+			options?.prettyPrint ? "\t" : undefined,
+		)
+		await fs.writeFile(actualTempNewFilePath, json, "utf8")
 
-		// Step 2: Check if the target file exists. If so, rename it to a backup path.
+		// Step 2: Replace the target in one step, so a crash leaves either the old or the new file.
+		try {
+			await fs.rename(actualTempNewFilePath, absoluteFilePath)
+			return
+		} catch (replaceError) {
+			// Windows refuses to replace a file that another process has open, but
+			// still lets it be moved aside. Fall through to the backup path.
+			if (!REPLACE_BLOCKED_CODES.has((replaceError as NodeJS.ErrnoException)?.code ?? "")) {
+				throw replaceError
+			}
+			logger.debug("SafeWriteJson", `Direct replace of ${absoluteFilePath} was blocked`, replaceError)
+		}
+
+		// Step 3: The target is in use. Move it to a backup path first.
 		try {
 			// Check for target file existence
 			await fs.access(absoluteFilePath)
@@ -111,7 +130,7 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 			// Target file does not exist, so no backup is made. actualTempBackupFilePath remains null.
 		}
 
-		// Step 3: Rename the new temporary file to the target file path.
+		// Step 4: Rename the new temporary file to the target file path.
 		// This is the main "commit" step.
 		await fs.rename(actualTempNewFilePath, absoluteFilePath)
 
@@ -120,7 +139,7 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 		// Mark as "used" or "committed"
 		actualTempNewFilePath = null
 
-		// Step 4: If a backup was created, attempt to delete it.
+		// Step 5: If a backup was created, attempt to delete it.
 		if (actualTempBackupFilePath) {
 			try {
 				await fs.unlink(actualTempBackupFilePath)
@@ -196,34 +215,6 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 			logger.error("SafeWriteJson", `Failed to release lock for ${absoluteFilePath}:`, unlockError)
 		}
 	}
-}
-
-/**
- * Helper function to stream JSON data to a file.
- * @param targetPath The path to write the stream to.
- * @param data The data to stream.
- * @param prettyPrint Whether to format the JSON with indentation.
- * @returns Promise<void>
- */
-async function _streamDataToFile(targetPath: string, data: unknown, prettyPrint = false): Promise<void> {
-	// Stream data to avoid high memory usage for large JSON objects.
-	const fileWriteStream = fsSync.createWriteStream(targetPath, { encoding: "utf8" })
-
-	// JsonStreamStringify traverses the object and streams tokens directly
-	// The 'spaces' parameter adds indentation during streaming, not via a separate pass
-	// Convert undefined to null for valid JSON serialization (undefined is not valid JSON)
-	const stringifyStream = new JsonStreamStringify(
-		data === undefined ? null : data,
-		undefined, // replacer
-		prettyPrint ? "\t" : undefined, // spaces for indentation
-	)
-
-	return new Promise<void>((resolve, reject) => {
-		stringifyStream.on("error", reject)
-		fileWriteStream.on("error", reject)
-		fileWriteStream.on("finish", resolve)
-		stringifyStream.pipe(fileWriteStream)
-	})
 }
 
 export { safeWriteJson }

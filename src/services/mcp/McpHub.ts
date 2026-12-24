@@ -64,10 +64,10 @@ import {
 	updateServerConnectionsWithHub,
 } from "./McpHubConnectionLifecycle"
 import {
-	isWorkspaceTrusted,
-	promptUserToTrustMcpServers as promptTrustPrompt,
+	getUntrustedServers,
+	promptUserToTrustMcpServers,
 	TRUSTED_WORKSPACES_FILE_NAME,
-	trustWorkspace,
+	trustServers,
 } from "./McpWorkspaceTrust"
 
 // Discriminated union for connection states
@@ -139,7 +139,7 @@ export class McpHub implements IMcpHubService {
 		getWorkspaceFolderPath: () => this.providerRef.deref()?.cwd ?? getWorkspacePath(),
 		getProjectMcpPath: () => this.getProjectMcpPath(),
 		getMcpSettingsFilePath: () => this.getMcpSettingsFilePath(),
-		ensureProjectMcpTrusted: () => this.ensureProjectMcpTrusted(),
+		ensureProjectMcpTrusted: (servers) => this.ensureProjectMcpTrusted(servers),
 		updateServerConnections: (servers, source, manageConnectingState) =>
 			this.updateServerConnections(servers, source, manageConnectingState),
 		deleteConnection: (name, source) => this.deleteConnection(name, source),
@@ -306,18 +306,17 @@ export class McpHub implements IMcpHubService {
 				return
 			}
 
-			// For project-level MCP config, require user confirmation before auto-starting
-			// any subprocesses — prevents malicious .njust_ai/mcp.json from spawning processes
-			// when a workspace is first opened.
-			if (source === "project" && !(await this.ensureProjectMcpTrusted())) {
-				return
-			}
-
 			const content = await fs.readFile(configPath, "utf-8")
 			const config = JSON.parse(content)
 			const result = McpSettingsSchema.safeParse(config)
 
 			if (result.success) {
+				// For project-level MCP config, require user confirmation before auto-starting
+				// any subprocesses — prevents malicious .njust_ai/mcp.json from spawning processes.
+				if (source === "project" && !(await this.ensureProjectMcpTrusted(config.mcpServers))) {
+					return
+				}
+
 				// Pass all servers including disabled ones - they'll be handled in updateServerConnections
 				await this.updateServerConnections(result.data.mcpServers || {}, source, false)
 			} else {
@@ -392,45 +391,22 @@ export class McpHub implements IMcpHubService {
 	}
 
 	/**
-	 * Ensure the current workspace is trusted for project-level MCP auto-start.
-	 * Returns true if already trusted or the user just accepted the prompt;
-	 * returns false if the user declined (caller should skip server startup).
+	 * Ensure the user approved these exact project-level MCP servers before they start.
+	 * New or changed servers prompt again, so a pulled change cannot start on its own.
 	 */
-	private async ensureProjectMcpTrusted(): Promise<boolean> {
+	private async ensureProjectMcpTrusted(servers: Record<string, unknown>): Promise<boolean> {
 		const workspacePath = this.providerRef.deref()?.cwd ?? getWorkspacePath()
-		if (await this.isWorkspaceTrustedForMcp(workspacePath)) {
+		const trustFile = await this.getTrustedWorkspacesFilePath()
+		const untrusted = await getUntrustedServers(trustFile, workspacePath, servers)
+		if (Object.keys(untrusted).length === 0) {
 			return true
 		}
-		const trusted = await this.promptUserToTrustMcpServers()
-		if (!trusted) {
+		if (!(await promptUserToTrustMcpServers(untrusted))) {
 			logger.info("McpHub", "User declined to start project MCP servers")
 			return false
 		}
-		await this.trustWorkspaceForMcp(workspacePath)
+		await trustServers(trustFile, workspacePath, servers)
 		return true
-	}
-
-	/**
-	 * Returns true if the user has previously confirmed that MCP servers
-	 * in this workspace may be auto-started.
-	 */
-	private async isWorkspaceTrustedForMcp(workspacePath: string): Promise<boolean> {
-		return isWorkspaceTrusted(await this.getTrustedWorkspacesFilePath(), workspacePath)
-	}
-
-	/**
-	 * Records that the user has trusted this workspace for project-level MCP auto-start.
-	 */
-	private async trustWorkspaceForMcp(workspacePath: string): Promise<void> {
-		return trustWorkspace(await this.getTrustedWorkspacesFilePath(), workspacePath)
-	}
-
-	/**
-	 * Shows a warning dialog asking the user whether to enable project-level MCP servers.
-	 * Returns true if the user accepted.
-	 */
-	private async promptUserToTrustMcpServers(): Promise<boolean> {
-		return promptTrustPrompt()
 	}
 
 	/**

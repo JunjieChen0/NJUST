@@ -39,6 +39,7 @@ describe("taskMessageHandler", () => {
 	it("registers all expected task handlers", () => {
 		const registeredTypes = [
 			"webviewDidLaunch",
+			"requestClineMessages",
 			"newTask",
 			"clearTask",
 			"cancelTask",
@@ -69,6 +70,20 @@ describe("taskMessageHandler", () => {
 			const handler = vi.fn()
 			router.register(type, handler)
 		}
+	})
+
+	it("requestClineMessages restarts the message sync and pushes the state", async () => {
+		const enableMessageDeltas = vi.fn()
+		Object.assign(context.provider, {
+			webviewRouter: { enableMessageDeltas },
+			postStateToWebviewWithoutTaskHistory: vi.fn().mockResolvedValue(undefined),
+		})
+
+		await router.route(context, { type: "requestClineMessages" })
+
+		expect(enableMessageDeltas).toHaveBeenCalledBefore(
+			vi.mocked(context.provider.postStateToWebviewWithoutTaskHistory),
+		)
 	})
 
 	it("clearTask calls provider.clearTask and postStateToWebview", async () => {

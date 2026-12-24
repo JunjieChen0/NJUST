@@ -25,6 +25,15 @@ describe("findSensitivePathReason", () => {
 		".docker/config.json",
 		"deploy/credentials.json",
 		"deploy/secrets.yaml",
+		// Windows resolves all of these to the protected file.
+		".env::$DATA",
+		".env:stream",
+		".env.",
+		".env ",
+		"config/.env. .",
+		".ssh./config",
+		"C:/ws/.env",
+		"C:.env",
 	])("rejects sensitive path %s", (p) => {
 		expect(findSensitivePathReason(p)).toBeDefined()
 	})
@@ -64,14 +73,21 @@ describe("findSensitivePathInCommand", () => {
 		"cat src/*.env",
 		"echo ok > .env",
 		"FOO=.env node app.js",
+		"git show HEAD:.env",
+		"git show :0:config/.env",
+		"type .env::$DATA",
 	])("rejects command that references a sensitive path: %s", (cmd) => {
 		expect(findSensitivePathInCommand(cmd)).toBeDefined()
 	})
 
-	it.each(["cat src/main.ts", "echo hello", "ls -la", "git log --oneline", "cat .env.example"])(
-		"allows command without sensitive path: %s",
-		(cmd) => {
-			expect(findSensitivePathInCommand(cmd)).toBeUndefined()
-		},
-	)
+	it.each([
+		"cat src/main.ts",
+		"echo hello",
+		"ls -la",
+		"git log --oneline",
+		"cat .env.example",
+		"git show HEAD:src/a.ts",
+	])("allows command without sensitive path: %s", (cmd) => {
+		expect(findSensitivePathInCommand(cmd)).toBeUndefined()
+	})
 })

@@ -704,11 +704,20 @@ describe("CloudAgentOrchestrator", () => {
 	describe("deferred read-tool approval (untrusted remote path selection)", () => {
 		const readTools = ["read_file", "list_files", "search_files"] as const
 
-		it.each(readTools)("asks for approval before executing deferred %s", async (tool) => {
+		it.each([
+			["read_file", { path: "src/a.ts" }, { tool: "readFile", path: "src/a.ts" }],
+			["list_files", {}, { tool: "listFilesTopLevel", path: "." }],
+			["list_files", { path: "src", recursive: true }, { tool: "listFilesRecursive", path: "src" }],
+			[
+				"search_files",
+				{ path: "src", regex: "KEY", file_pattern: "*.ts" },
+				{ tool: "searchFiles", path: "src", regex: "KEY", filePattern: "*.ts" },
+			],
+		])("asks for approval before executing deferred %s %j", async (tool, args, expected) => {
 			mockClientInstance.deferredStart.mockResolvedValueOnce({
 				run_id: "run-1",
 				status: "pending",
-				pending_tools: [{ call_id: "c1", tool, arguments: { path: "src/a.ts" } }],
+				pending_tools: [{ call_id: "c1", tool, arguments: args }],
 			})
 			mockClientInstance.deferredResume.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
 			vi.mocked(executeDeferredToolCall).mockResolvedValueOnce({
@@ -721,8 +730,8 @@ describe("CloudAgentOrchestrator", () => {
 
 			await orch.run("hello")
 
-			expect(host.ask).toHaveBeenCalledWith("tool", expect.stringContaining(`"tool":"${tool}"`), false)
-			expect(host.ask).toHaveBeenCalledWith("tool", expect.stringContaining('"source":"cloud-agent"'), false)
+			const approval = vi.mocked(host.ask).mock.calls.find(([type]) => type === "tool")
+			expect(JSON.parse(approval![1]!)).toEqual({ ...expected, source: "cloud-agent" })
 			expect(executeDeferredToolCall).toHaveBeenCalled()
 		})
 

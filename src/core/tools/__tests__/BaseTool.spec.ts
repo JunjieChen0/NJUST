@@ -554,7 +554,7 @@ describe("BaseTool", () => {
 			const askApproval = vi.fn().mockResolvedValue(true)
 			const callbacks = makeCallbacks({ askApproval })
 			const result = await tool.checkPermissions({}, callbacks)
-			expect(askApproval).toHaveBeenCalledWith("tool")
+			expect(askApproval).toHaveBeenCalledWith("tool", expect.stringContaining('"toolName":"read_file"'))
 			expect(result).toBe(true)
 		})
 
@@ -594,7 +594,7 @@ describe("BaseTool", () => {
 				ruleEngine: { evaluate: vi.fn().mockReturnValue("ask") } as any,
 			}
 			const result = await tool.checkPermissions({}, callbacks, context)
-			expect(askApproval).toHaveBeenCalledWith("tool")
+			expect(askApproval).toHaveBeenCalledWith("tool", expect.stringContaining('"toolName":"read_file"'))
 			expect(result).toBe(true)
 		})
 

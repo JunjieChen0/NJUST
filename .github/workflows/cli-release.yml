@@ -230,8 +230,13 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: ${{ !inputs.dry_run }}
+    # Protected environment: configure required reviewers for `production` in
+    # repository settings. A release starts only after one of them approves.
+    environment: production
     permissions:
-      contents: write
+      contents: write # Create the tag and the release.
+      id-token: write # Sign the build provenance.
+      attestations: write # Store the build provenance.
 
     steps:
       - name: Checkout code
@@ -399,6 +404,15 @@ jobs:
             echo "Tag $TAG already exists on remote. Tags are immutable and cannot be overwritten." >&2
             exit 1
           fi
+
+      # Verify with: gh attestation verify <file> --repo JunjieChen0/NJUST
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release/*.tar.gz
+            release/install.sh
+            release/cli-manifest.json
 
       - name: Create GitHub Release
         env:
