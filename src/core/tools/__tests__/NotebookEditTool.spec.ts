@@ -91,6 +91,7 @@ describe("NotebookEditTool", () => {
 		notebookDoc = {
 			cellCount: 3,
 			uri: { fsPath: "/workspace/test.ipynb" },
+			save: vi.fn().mockResolvedValue(true),
 			cellAt: vi.fn().mockReturnValue({
 				kind: 2,
 				document: { languageId: "python" },
@@ -304,6 +305,19 @@ describe("NotebookEditTool", () => {
 			expect(callbacks.pushToolResult).toHaveBeenCalledWith(
 				expect.stringContaining("Successfully edited cell at index 1"),
 			)
+		})
+
+		it("saves the notebook and reports a failed save", async () => {
+			notebookDoc.save.mockResolvedValueOnce(false)
+			const params = { path: "/workspace/test.ipynb", action: "edit" as const, cellIndex: 1, content: "new" }
+			const failed = createCallbacks()
+			const saved = createCallbacks()
+
+			await notebookEditTool.execute(params, createTask(), failed as any)
+			await notebookEditTool.execute(params, createTask(), saved as any)
+
+			expect(failed.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("could not be saved"))
+			expect(saved.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("Successfully edited"))
 		})
 
 		it("rejects edit with out-of-range cellIndex", async () => {

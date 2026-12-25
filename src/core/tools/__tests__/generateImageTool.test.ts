@@ -3,6 +3,7 @@ import { generateImageTool } from "../GenerateImageTool"
 import { ToolUse } from "../../../shared/tools"
 import { Task } from "../../task/Task"
 import * as fs from "fs/promises"
+import * as path from "path"
 import * as pathUtils from "../../../utils/pathUtils"
 import * as fileUtils from "../../../utils/fs"
 import { formatResponse } from "../../prompts/responses"
@@ -207,10 +208,7 @@ describe("generateImageTool", () => {
 				const imageData = JSON.parse(sayCall[1])
 				expect(imageData.imageUri).toMatch(/\?t=\d+$/)
 				// Handle both Unix and Windows path separators
-				const expectedPath =
-					process.platform === "win32"
-						? "\\test\\workspace\\test-image.png"
-						: "/test/workspace/test-image.png"
+				const expectedPath = path.resolve("/test/workspace", "test-image.png")
 				expect(imageData.imagePath).toBe(expectedPath)
 			}
 		})

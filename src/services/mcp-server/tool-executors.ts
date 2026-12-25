@@ -418,6 +418,9 @@ async function readLinesStreaming(
 		if (!aborted && lineNumber === 0) {
 			return "(Empty file)"
 		}
+		if (outputLines.length === 0) {
+			return `(No lines in requested range: the file has ${lineNumber} lines)`
+		}
 
 		return result
 	} finally {

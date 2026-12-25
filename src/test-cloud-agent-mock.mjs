@@ -43,10 +43,7 @@ const ToolResultSchema = z.object({
 })
 
 function createMockServer() {
-	const server = new McpServer(
-		{ name: "mock-cloud-agent", version: "1.0.0" },
-		{ capabilities: { tools: {} } },
-	)
+	const server = new McpServer({ name: "mock-cloud-agent", version: "1.0.0" }, { capabilities: { tools: {} } })
 
 	server.tool(
 		"submit_task",
@@ -135,7 +132,10 @@ function createMockServer() {
 							name: "write_to_file",
 							arguments: {
 								path: ".cloud-agent-test.md",
-								content: "# Cloud Agent Test\n\nThis file was created by the mock cloud agent.\n\nTimestamp: " + new Date().toISOString() + "\n",
+								content:
+									"# Cloud Agent Test\n\nThis file was created by the mock cloud agent.\n\nTimestamp: " +
+									new Date().toISOString() +
+									"\n",
 							},
 						},
 					},
@@ -172,7 +172,10 @@ function createMockServer() {
 			log("SEND", "→ done notification")
 			await extra.sendNotification({
 				method: "notifications/cloudagent/done",
-				params: { summary: "任务完成！我已经：\n1. 查看了项目结构\n2. 读取了 package.json\n3. 创建了测试文件 .cloud-agent-test.md\n4. 执行了 echo 命令" },
+				params: {
+					summary:
+						"任务完成！我已经：\n1. 查看了项目结构\n2. 读取了 package.json\n3. 创建了测试文件 .cloud-agent-test.md\n4. 执行了 echo 命令",
+				},
 			})
 
 			log("TASK", "Task completed successfully")
@@ -192,13 +195,15 @@ function createMockServer() {
 		async (params) => {
 			log("COMPILE", `Compile request for session: ${params.sessionId}`)
 			return {
-				content: [{
-					type: "text",
-					text: JSON.stringify({
-						success: true,
-						output: "Mock compilation successful.",
-					}),
-				}],
+				content: [
+					{
+						type: "text",
+						text: JSON.stringify({
+							success: true,
+							output: "Mock compilation successful.",
+						}),
+					},
+				],
 			}
 		},
 	)
@@ -260,7 +265,10 @@ async function handleV1Run(req, res) {
 	const sessionId = body?.session_id ?? ""
 	const workspacePath = body?.workspace_path
 	const images = body?.images
-	log("REST", `POST /v1/run session=${sessionId} workspace=${workspacePath ?? "N/A"} goal=${String(goal).slice(0, 80)}…`)
+	log(
+		"REST",
+		`POST /v1/run session=${sessionId} workspace=${workspacePath ?? "N/A"} goal=${String(goal).slice(0, 80)}…`,
+	)
 	if (Array.isArray(images) && images.length > 0) {
 		log("REST", `  (includes ${images.length} image attachment(s), echoed in logs only)`)
 	}
@@ -534,6 +542,7 @@ const httpServer = http.createServer(async (req, res) => {
 function parseBody(req) {
 	return new Promise((resolve, reject) => {
 		let data = ""
+		req.setEncoding("utf8")
 		req.on("data", (chunk) => (data += chunk))
 		req.on("end", () => {
 			try {

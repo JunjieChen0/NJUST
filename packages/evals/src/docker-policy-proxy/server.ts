@@ -664,7 +664,7 @@ export class DockerPolicyProxy {
 
 function readBody(req: http.IncomingMessage): Promise<string> {
 	return new Promise((resolve, reject) => {
-		let data = ""
+		const chunks: Buffer[] = []
 		let totalBytes = 0
 		req.on("data", (chunk: Buffer) => {
 			totalBytes += chunk.length
@@ -673,9 +673,9 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 				reject(new Error(`Request body exceeds ${MAX_BODY_SIZE} bytes limit`))
 				return
 			}
-			data += chunk.toString()
+			chunks.push(chunk)
 		})
-		req.on("end", () => resolve(data))
+		req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
 		req.on("error", reject)
 	})
 }

@@ -174,6 +174,7 @@ ${content}`
 					const languageId =
 						kind === vscode.NotebookCellKind.Markup ? "markdown" : existingCell.document.languageId
 					const cellData = new vscode.NotebookCellData(kind, content!, languageId)
+					cellData.metadata = existingCell.metadata
 					const deleteEdit = vscode.NotebookEdit.deleteCells(
 						new vscode.NotebookRange(cellIndex, cellIndex + 1),
 					)
@@ -196,6 +197,16 @@ ${content}`
 			if (!success) {
 				pushToolResult(
 					formatResponse.toolError(`Failed to apply notebook edit. The workspace edit was rejected.`),
+				)
+				return
+			}
+
+			// Later file reads and commands use the file on disk.
+			if (!(await notebookDoc.save())) {
+				pushToolResult(
+					formatResponse.toolError(
+						`The notebook edit was applied in the editor, but '${notebookPath}' could not be saved.`,
+					),
 				)
 				return
 			}

@@ -39,79 +39,12 @@ import {
 	ImageMemoryTracker,
 } from "./helpers/imageHelpers"
 import { fileReadCache } from "./helpers/FileReadCache"
+import { isBlockedDevicePath } from "./helpers/blockedDevicePath"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { logger } from "../../shared/logger"
 import { getErrorMessage } from "../../shared/error-utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-/**
- * Device files and special paths that should never be read.
- * Reading these can cause infinite loops, hangs, or other dangerous behavior.
- * Inspired by Claude Code's FileReadTool BLOCKED_DEVICE_PATHS.
- */
-const BLOCKED_DEVICE_PATHS = new Set([
-	"/dev/zero",
-	"/dev/random",
-	"/dev/urandom",
-	"/dev/null",
-	"/dev/stdin",
-	"/dev/stdout",
-	"/dev/stderr",
-])
-
-/**
- * Windows special device names (case-insensitive).
- * These can appear as bare names or with extensions (e.g., CON.txt).
- */
-const BLOCKED_WINDOWS_DEVICES = new Set([
-	"con",
-	"prn",
-	"aux",
-	"nul",
-	"com1",
-	"com2",
-	"com3",
-	"com4",
-	"com5",
-	"com6",
-	"com7",
-	"com8",
-	"com9",
-	"lpt1",
-	"lpt2",
-	"lpt3",
-	"lpt4",
-	"lpt5",
-	"lpt6",
-	"lpt7",
-	"lpt8",
-	"lpt9",
-])
-
-/**
- * Checks if a file path refers to a blocked device or special file.
- */
-function isBlockedDevicePath(filePath: string): boolean {
-	const normalized = filePath.replace(/\\/g, "/").toLowerCase()
-
-	// Check Unix device paths
-	if (BLOCKED_DEVICE_PATHS.has(normalized)) return true
-
-	// Win32 device namespaces: \\.\PhysicalDrive0, \\?\GLOBALROOT\..., \\.\pipe\...
-	// After slash normalization these begin with "//./" or "//?/".
-	if (normalized.startsWith("//./") || normalized.startsWith("//?/")) return true
-
-	// Console handles (CONIN$ / CONOUT$) are special even though they are not in the name list.
-	const bare = path.basename(filePath).toLowerCase()
-	if (bare === "conin$" || bare === "conout$") return true
-
-	// Check Windows device names (can appear as bare name or with extensions)
-	const basename = bare.split(".")[0]!
-	if (BLOCKED_WINDOWS_DEVICES.has(basename)) return true
-
-	return false
-}
 
 /**
  * Internal entry structure for tracking file read parameters.
@@ -140,6 +73,14 @@ interface FileResult {
 	feedbackImages?: string[]
 	// Store the original entry for mode processing
 	entry?: InternalFileEntry
+}
+
+/**
+ * Models often send the default limit without meaning it, so only a different
+ * value restricts the read; otherwise the file is read to its end.
+ */
+function isExplicitLimit(limit: number): boolean {
+	return limit !== DEFAULT_LINE_LIMIT
 }
 
 interface TextReadResult {
@@ -394,8 +335,8 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 
 	/**
 	 * Slice mode: read the full requested range in one tool invocation (single user approval).
-	 * Previously only the first `limit` lines were returned and the model had to call read_file
-	 * again, which triggered approval each time.
+	 * Without an explicit limit that is everything up to the end of the file. Previously only the first
+	 * `limit` lines were returned and the model had to call read_file again, which triggered approval each time.
 	 */
 	private readFullFileInSliceMode(content: string, entry: InternalFileEntry): TextReadResult {
 		if (content === "") {
@@ -405,6 +346,18 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		const offset1 = entry.offset ?? 1
 		let offset0 = Math.max(0, offset1 - 1)
 		const limit = entry.limit ?? DEFAULT_LINE_LIMIT
+
+		if (isExplicitLimit(limit)) {
+			const result = readWithSlice(content, offset0, limit)
+			const nextLine = offset0 + result.returnedLines + 1
+			return {
+				content: result.wasTruncated
+					? `${result.content}\n\nShowing lines ${offset1}-${nextLine - 1} of ${result.totalLines}. To read more, use read_file with offset=${nextLine}.`
+					: result.content,
+				hasBody: hasReadBody(content, result.includedRanges),
+			}
+		}
+
 		/** Safety cap: at most 500 chunks × limit lines (e.g. 1M lines at default limit). */
 		const MAX_SLICES = 500
 		const segments: string[] = []
@@ -538,16 +491,17 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		// Handle other supported binary formats (PDF, DOCX, etc.)
 		if (supportedBinaryFormats?.includes(fileExtension)) {
 			try {
-				const content = await extractTextFromFile(fullPath)
-				const numberedContent = addLineNumbers(content)
-				const lineCount = content.split("\n").length
+				const extracted = await extractTextFromFile(fullPath)
+				// Every format except XLSX is returned with line numbers.
+				const content = (fileExtension === ".xlsx" ? addLineNumbers(extracted) : extracted).trimEnd()
+				const lineCount = content === "" ? 0 : content.split("\n").length
 
 				await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
 
 				updateFileResult(relPath, {
 					nativeContent:
 						lineCount > 0
-							? `File: ${relPath}\nLines 1-${lineCount}:\n${numberedContent}`
+							? `File: ${relPath}\nLines 1-${lineCount}:\n${content}`
 							: `File: ${relPath}\nNote: File is empty`,
 				})
 				return
@@ -750,12 +704,10 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		const limit = entry.limit ?? DEFAULT_LINE_LIMIT
 		const offset1 = entry.offset ?? 1
 
-		if (offset1 > 1) {
-			return `(lines ${offset1}-${offset1 + limit - 1})`
+		if (!isExplicitLimit(limit)) {
+			return offset1 > 1 ? `(from line ${offset1})` : ""
 		}
-
-		// Always show the line limit, even when using the default
-		return `(up to ${limit} lines)`
+		return offset1 > 1 ? `(lines ${offset1}-${offset1 + limit - 1})` : `(up to ${limit} lines)`
 	}
 
 	private recordCorpusRead(task: Task, fullPath: string): void {
@@ -911,6 +863,11 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 				const errorMsg = `Access denied — path is outside the workspace.`
 				results.push(`File: ${relPath}\nError: ${errorMsg}`)
 				await task.say("error", `Error reading file ${relPath}: ${errorMsg}`)
+				continue
+			}
+
+			if (isBlockedDevicePath(relPath)) {
+				results.push(`File: ${relPath}\nError: Reading device or special files is blocked for safety.`)
 				continue
 			}
 

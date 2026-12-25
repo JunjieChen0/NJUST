@@ -177,6 +177,28 @@ describe("extractTextFromXLSX", () => {
 		})
 	})
 
+	it("shows the result of shared formulas and rich text links", async () => {
+		const workbook = new ExcelJS.Workbook()
+		const worksheet = workbook.addWorksheet("Sheet1")
+		worksheet.getCell("A1").value = { formula: "B1*2", result: 10, shareType: "shared", ref: "A1:A2" }
+		worksheet.getCell("A2").value = { sharedFormula: "A1", result: 20 }
+		worksheet.getCell("A3").value = { formula: "1/0", result: { error: "#DIV/0!" } }
+
+		const result = await extractTextFromXLSX(workbook)
+
+		expect(result.split("\n").slice(1)).toEqual(["10", "20", "[Error: #DIV/0!]"])
+	})
+
+	it("reports the row limit once", async () => {
+		const workbook = new ExcelJS.Workbook()
+		const worksheet = workbook.addWorksheet("Sheet1")
+		for (const row of [1, 50001, 50002, 50003]) worksheet.getCell(`A${row}`).value = `row ${row}`
+
+		const result = await extractTextFromXLSX(workbook)
+
+		expect(result.split("\n").slice(1)).toEqual(["row 1", "[... truncated at row 50001 ...]"])
+	})
+
 	describe("edge cases", () => {
 		it("should handle empty workbook", async () => {
 			const workbook = new ExcelJS.Workbook()

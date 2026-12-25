@@ -290,14 +290,12 @@ export class GenerateImageTool extends BaseTool<"generate_image"> {
 
 			task.recordToolUsage("generate_image")
 
-			const fullImagePath = path.join(task.cwd, finalPath)
-
-			let imageUri = provider?.convertToWebviewUri?.(fullImagePath) ?? vscode.Uri.file(fullImagePath).toString()
+			let imageUri = provider?.convertToWebviewUri?.(absolutePath) ?? vscode.Uri.file(absolutePath).toString()
 
 			const cacheBuster = Date.now()
 			imageUri = imageUri.includes("?") ? `${imageUri}&t=${cacheBuster}` : `${imageUri}?t=${cacheBuster}`
 
-			await task.say("image", JSON.stringify({ imageUri, imagePath: fullImagePath }))
+			await task.say("image", JSON.stringify({ imageUri, imagePath: absolutePath }))
 			pushToolResult(formatResponse.toolResult(getReadablePath(task.cwd, finalPath)))
 		} catch (error) {
 			await handleError("generating image", wrapAsError(error))
