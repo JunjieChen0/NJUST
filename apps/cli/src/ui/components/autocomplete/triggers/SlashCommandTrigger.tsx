@@ -70,7 +70,7 @@ export function createSlashCommandTrigger(config: SlashCommandTriggerConfig): Au
 			const results = fuzzysort.go(query, allCommands, {
 				key: "name",
 				limit: maxResults,
-				threshold: -10000, // Be lenient with matching
+				threshold: 0, // Be lenient with matching
 			})
 
 			return results.map((result) => result.obj)

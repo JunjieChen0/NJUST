@@ -54,7 +54,8 @@ export function createFileTrigger(config: FileTriggerConfig): AutocompleteTrigge
 
 		const fuzzyResults = Fuzzysort.go(query, results, {
 			key: "path",
-			threshold: -10000, // Include all results
+			limit: 0, // No limit
+			threshold: 0, // Include all results
 		})
 
 		return fuzzyResults.map((result) => result.obj)

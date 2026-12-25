@@ -34,6 +34,14 @@ updates:
       # 10.x needs Node.js 22. The evals image runs on Node.js 20.
       - dependency-name: "p-queue"
         versions: [">=10"]
+      # 9.x needs Node.js 22.
+      - dependency-name: "tsup"
+        versions: [">=9"]
+      # The next major versions only work with `ai` 7, which needs Node.js 22.
+      - dependency-name: "ai"
+        versions: [">=7"]
+      - dependency-name: "@ai-sdk/*"
+        update-types: ["version-update:semver-major"]
     groups:
       production-dependencies:
         dependency-type: production

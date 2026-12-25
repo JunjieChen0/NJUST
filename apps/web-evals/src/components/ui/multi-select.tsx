@@ -187,6 +187,8 @@ export const MultiSelect = React.forwardRef<HTMLDivElement, MultiSelectProps>(
 						score,
 					} of fuzzysort.go(search, options, {
 						key: "label",
+						limit: 0,
+						threshold: 0,
 					})) {
 						searchResultsRef.current.set(value, score)
 					}

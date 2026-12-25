@@ -66,7 +66,7 @@ export function createModeTrigger(config: ModeTriggerConfig): AutocompleteTrigge
 			const results = fuzzysort.go(query, allModes, {
 				keys: ["name", "slug"],
 				limit: maxResults,
-				threshold: -10000, // Be lenient with matching
+				threshold: 0, // Be lenient with matching
 			})
 
 			return results.map((result) => result.obj)
