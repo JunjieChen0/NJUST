@@ -835,6 +835,22 @@ interface CjcAstNode {
 	children: CjcAstNode[]
 }
 
+const CJC_DECL_KINDS: Record<string, CangjieDefKind> = {
+	ClassDecl: "class",
+	StructDecl: "struct",
+	InterfaceDecl: "interface",
+	EnumDecl: "enum",
+	FuncDecl: "func",
+	MacroDecl: "macro",
+	VarDecl: "var",
+	MainDecl: "main",
+	ExtendDecl: "extend",
+	TypeAliasDecl: "type_alias",
+}
+
+/** Compilers that are missing or reject `--dump-ast` (cjc 1.x does); not started again for every file. */
+const compilersWithoutAstDump = new Set<string>()
+
 /**
  * Resolve the `cjc` executable path from configuration or environment.
  */
@@ -918,19 +934,7 @@ function parseCjcDumpOutput(output: string): CjcAstNode[] {
 		if (line.trim() === "}") {
 			const finished = stack.pop()
 			if (finished) {
-				const declTypes = [
-					"ClassDecl",
-					"StructDecl",
-					"InterfaceDecl",
-					"EnumDecl",
-					"FuncDecl",
-					"MacroDecl",
-					"VarDecl",
-					"MainDecl",
-					"ExtendDecl",
-					"TypeAliasDecl",
-				]
-				if (declTypes.includes(finished.type)) {
+				if (finished.type in CJC_DECL_KINDS) {
 					nodes.push({
 						type: finished.type,
 						name: finished.name,
@@ -945,29 +949,13 @@ function parseCjcDumpOutput(output: string): CjcAstNode[] {
 	return nodes
 }
 
-function cjcNodeKindToDefKind(nodeType: string): CangjieDefKind {
-	const map: Record<string, CangjieDefKind> = {
-		ClassDecl: "class",
-		StructDecl: "struct",
-		InterfaceDecl: "interface",
-		EnumDecl: "enum",
-		FuncDecl: "func",
-		MacroDecl: "macro",
-		VarDecl: "var",
-		MainDecl: "main",
-		ExtendDecl: "extend",
-		TypeAliasDecl: "type_alias",
-	}
-	return map[nodeType] ?? "func"
-}
-
 /**
  * Run `cjc --dump-ast --dump-to-screen` on a file and convert the output
  * to CangjieDef[]. Returns undefined if cjc is not available or fails.
  */
 export async function parseCangjieCjcAst(filePath: string): Promise<CangjieDef[] | undefined> {
 	const cjcPath = resolveCjcPath()
-	if (!cjcPath) return undefined
+	if (!cjcPath || compilersWithoutAstDump.has(cjcPath)) return undefined
 
 	try {
 		const { stdout } = await execFileAsync(cjcPath, ["--dump-ast", "--dump-to-screen", filePath], {
@@ -1008,13 +996,16 @@ export async function parseCangjieCjcAst(filePath: string): Promise<CangjieDef[]
 			}
 
 			return {
-				kind: cjcNodeKindToDefKind(node.type),
+				kind: CJC_DECL_KINDS[node.type]!,
 				name: node.name ?? node.type,
 				startLine,
 				endLine,
 			}
 		})
-	} catch {
+	} catch (error) {
+		const { code, stderr } = error as { code?: unknown; stderr?: string }
+		if (code === "ENOENT" || stderr?.includes("invalid option")) compilersWithoutAstDump.add(cjcPath)
+		logger.debug("CangjieParser", "cjc AST dump failed, using the built-in parser", error)
 		return undefined
 	}
 }

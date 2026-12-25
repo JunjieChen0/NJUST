@@ -55,4 +55,42 @@ describe("loadRequiredLanguageParsers", () => {
 		const files = ["test.unsupported"]
 		await expect(loadRequiredLanguageParsers(files, WASM_DIR)).rejects.toThrow("Unsupported language: unsupported")
 	})
+
+	it("should store .ejs and .erb parsers under the file extension", async () => {
+		const parsers = await loadRequiredLanguageParsers(["view.ejs", "view.erb"], WASM_DIR)
+		expect(parsers.ejs!.parser.parse("<% if (a) { %>")).not.toBeNull()
+		expect(parsers.erb).toBeDefined()
+	})
+
+	it("should load each parser once", async () => {
+		const first = await loadRequiredLanguageParsers(["a.py"], WASM_DIR)
+		const second = await loadRequiredLanguageParsers(["b.py"], WASM_DIR)
+		expect(second.py).toBe(first.py)
+	})
+
+	it.each([
+		"scala",
+		"sol",
+		"toml",
+		"vue",
+		"lua",
+		"rdl",
+		"tla",
+		"zig",
+		"el",
+		"ex",
+		"swift",
+		"cs",
+		"php",
+		"css",
+		"html",
+		"ml",
+		"json",
+		"java",
+		"rb",
+		"tsx",
+	])("should load the parser and query for .%s files", async (ext) => {
+		const parsers = await loadRequiredLanguageParsers([`file.${ext}`], WASM_DIR)
+		expect(parsers[ext]?.query).toBeDefined()
+	})
 })
