@@ -272,7 +272,7 @@ function parseOneHunk(lines: string[], lineNumber: number): { hunk: Hunk; linesC
 			remainingLines = remainingLines.slice(linesConsumed)
 		}
 
-		if (chunks.length === 0) {
+		if (chunks.length === 0 && !movePath) {
 			throw new ParseError(`Update file hunk for path '${path}' is empty`, lineNumber)
 		}
 
@@ -297,7 +297,7 @@ function parseOneHunk(lines: string[], lineNumber: number): { hunk: Hunk; linesC
  */
 export function parsePatch(patch: string): ApplyPatchArgs {
 	const trimmedPatch = patch.trim()
-	const lines = trimmedPatch.split("\n")
+	const lines = trimmedPatch.split(/\r?\n/)
 
 	// Handle heredoc-wrapped patches (lenient mode)
 	let effectiveLines = lines

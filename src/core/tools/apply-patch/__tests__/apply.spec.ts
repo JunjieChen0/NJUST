@@ -1,9 +1,40 @@
 import { describe, it, expect } from "vitest"
 
-import { applyChunksToContent, ApplyPatchError } from "../apply"
+import { applyChunksToContent, ApplyPatchError, processAllHunks } from "../apply"
 import type { UpdateFileChunk } from "../parser"
 
 describe("apply-patch apply", () => {
+	describe("processAllHunks", () => {
+		const replace = (from: string, to: string): UpdateFileChunk => ({
+			changeContext: null,
+			oldLines: [from],
+			newLines: [to],
+			isEndOfFile: false,
+		})
+
+		it("combines several updates of the same file", async () => {
+			const changes = await processAllHunks(
+				[
+					{ type: "UpdateFile", path: "a.txt", movePath: null, chunks: [replace("one", "1")] },
+					{ type: "UpdateFile", path: "a.txt", movePath: null, chunks: [replace("two", "2")] },
+				],
+				async () => "one\ntwo\n",
+			)
+
+			expect(changes).toHaveLength(1)
+			expect(changes[0]).toMatchObject({ originalContent: "one\ntwo\n", newContent: "1\n2\n" })
+		})
+
+		it("keeps the content of a file that is only renamed", async () => {
+			const changes = await processAllHunks(
+				[{ type: "UpdateFile", path: "a.txt", movePath: "b.txt", chunks: [] }],
+				async () => "no newline at the end",
+			)
+
+			expect(changes[0]).toMatchObject({ movePath: "b.txt", newContent: "no newline at the end" })
+		})
+	})
+
 	describe("applyChunksToContent", () => {
 		it("should apply simple replacement", () => {
 			const original = "foo\nbar\n"
@@ -17,6 +48,13 @@ describe("apply-patch apply", () => {
 			]
 			const result = applyChunksToContent(original, "test.txt", chunks)
 			expect(result).toBe("foo\nbaz\n")
+		})
+
+		it("should keep Windows line endings", () => {
+			const chunks: UpdateFileChunk[] = [
+				{ changeContext: null, oldLines: ["bar"], newLines: ["baz", "qux"], isEndOfFile: false },
+			]
+			expect(applyChunksToContent("foo\r\nbar\r\n", "test.txt", chunks)).toBe("foo\r\nbaz\r\nqux\r\n")
 		})
 
 		it("should apply insertion", () => {

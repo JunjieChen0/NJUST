@@ -13,6 +13,7 @@ import { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
 import { fileExistsAtPath } from "../../utils/fs"
+import { saveOpenDocument } from "../../integrations/editor/saveOpenDocument"
 import { EXPERIMENT_IDS, experiments } from "../../shared/experiments"
 import { sanitizeUnifiedDiff, computeDiffStats } from "../diff/stats"
 import type { ToolUse } from "../../shared/tools"
@@ -285,6 +286,7 @@ export class EditTool extends BaseTool<"edit"> {
 			let currentContentLF: string
 			let originalEol: LineEnding = "\n"
 			try {
+				await saveOpenDocument(absolutePath)
 				currentContent = await fs.readFile(absolutePath, "utf8")
 				originalEol = detectLineEnding(currentContent)
 				currentContentLF = normalizeToLF(currentContent)

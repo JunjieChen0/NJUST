@@ -211,6 +211,13 @@ describe("apply_patch parser", () => {
 			})
 		})
 
+		it("should accept a patch with Windows line endings that only renames a file", () => {
+			const { hunks } = parsePatch(
+				"*** Begin Patch\r\n*** Update File: a.py\r\n*** Move to: b.py\r\n*** End Patch\r\n",
+			)
+			expect(hunks).toEqual([{ type: "UpdateFile", path: "a.py", movePath: "b.py", chunks: [] }])
+		})
+
 		it("should reject empty Update File hunk", () => {
 			expect(() =>
 				parsePatch(`*** Begin Patch

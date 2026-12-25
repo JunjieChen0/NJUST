@@ -59,8 +59,16 @@ describe("editMatching", () => {
 		expect(countRegexMatches("abc", buildTokenRegex(""))).toBe(0)
 	})
 
-	it("rejects oversized whitespace-tolerant patterns", () => {
-		expect(() => buildWhitespaceTolerantRegex("x".repeat(201))).toThrow("Pattern too long")
+	it("matches long blocks whose indentation differs", () => {
+		const block = Array.from({ length: 40 }, (_, i) => `  call(${i})`).join("\n")
+		const file = block.replaceAll("  call", "\t\t\t\t\t\t\t\tcall")
+
+		expect(countRegexMatches(file, buildWhitespaceTolerantRegex(block))).toBe(1)
+	})
+
+	it("never matches oversized patterns", () => {
+		const text = "x".repeat(20_001)
+		expect(countRegexMatches(text, buildWhitespaceTolerantRegex(text))).toBe(0)
 	})
 
 	it("builds token regex across flexible whitespace", () => {

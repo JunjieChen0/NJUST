@@ -121,8 +121,8 @@ function applyReplacements(lines: string[], replacements: Array<[number, number,
  * @returns The new file content
  */
 export function applyChunksToContent(originalContent: string, filePath: string, chunks: UpdateFileChunk[]): string {
-	// Split content into lines
-	let originalLines = originalContent.split("\n")
+	const lineEnding = originalContent.includes("\r\n") ? "\r\n" : "\n"
+	let originalLines = originalContent.split(/\r?\n/)
 
 	// Drop trailing empty element that results from final newline
 	// so that line counts match standard diff behavior
@@ -138,7 +138,7 @@ export function applyChunksToContent(originalContent: string, filePath: string, 
 		newLines = [...newLines, ""]
 	}
 
-	return newLines.join("\n")
+	return newLines.join(lineEnding)
 }
 
 /**
@@ -171,7 +171,9 @@ export async function processHunk(
 
 		case "UpdateFile": {
 			const originalContent = await readFile(hunk.path)
-			const newContent = applyChunksToContent(originalContent, hunk.path, hunk.chunks)
+			// A patch that only renames the file has no chunks and keeps its content.
+			const newContent =
+				hunk.chunks.length > 0 ? applyChunksToContent(originalContent, hunk.path, hunk.chunks) : originalContent
 			return {
 				type: "update",
 				path: hunk.path,
@@ -197,6 +199,19 @@ export async function processAllHunks(
 	const changes: ApplyPatchFileChange[] = []
 
 	for (const hunk of hunks) {
+		// A later update of the same file builds on the earlier one, which is not on disk yet.
+		const earlierIndex =
+			hunk.type === "UpdateFile" ? changes.findIndex((c) => c.type === "update" && c.path === hunk.path) : -1
+		const earlier = changes[earlierIndex]
+		if (hunk.type === "UpdateFile" && earlier) {
+			changes[earlierIndex] = {
+				...earlier,
+				movePath: hunk.movePath ?? earlier.movePath,
+				newContent: applyChunksToContent(earlier.newContent ?? "", hunk.path, hunk.chunks),
+			}
+			continue
+		}
+
 		const change = await processHunk(hunk, readFile)
 		changes.push(change)
 	}

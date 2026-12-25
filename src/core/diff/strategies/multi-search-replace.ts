@@ -497,7 +497,7 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 						? matchedIndent.slice(0, Math.max(0, matchedIndent.length + relativeLevel))
 						: matchedIndent + currentIndent.slice(searchBaseLevel)
 
-				return finalIndent + line.trim()
+				return finalIndent + line.slice(currentIndent.length)
 			})
 
 			// Construct the final content

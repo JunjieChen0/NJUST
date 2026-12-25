@@ -514,6 +514,17 @@ describe("DiffViewProvider", () => {
 			expect(result.newProblemsMessage).toBe("")
 		})
 
+		it("should save a file whose new content is empty", async () => {
+			const save = vi.fn().mockResolvedValue(true)
+			;(diffViewProvider as any).newContent = ""
+			;(diffViewProvider as any).activeDiffEditor.document = { getText: () => "", isDirty: true, save }
+			;(diffViewProvider as any).closeAllDiffViews = vi.fn().mockResolvedValue(undefined)
+
+			await diffViewProvider.saveChanges(false)
+
+			expect(save).toHaveBeenCalledTimes(1)
+		})
+
 		it("should skip diagnostics when diagnosticsEnabled is false", async () => {
 			const mockDelay = vi.mocked(delay)
 			mockDelay.mockClear()

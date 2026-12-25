@@ -9,6 +9,15 @@ describe("MultiSearchReplaceDiffStrategy - trailing newline preservation", () =>
 		strategy = new MultiSearchReplaceDiffStrategy()
 	})
 
+	it("should keep spaces at the end of replacement lines", async () => {
+		const result = await strategy.applyDiff(
+			"first\nsecond\n",
+			"<<<<<<< SEARCH\nfirst\n=======\nline break  \n>>>>>>> REPLACE",
+		)
+
+		expect(result).toMatchObject({ success: true, content: "line break  \nsecond\n" })
+	})
+
 	it("should preserve trailing newlines in SEARCH content with line numbers", async () => {
 		// This test verifies the fix for issue #8020
 		// The regex should not consume trailing newlines, allowing stripLineNumbers to work correctly

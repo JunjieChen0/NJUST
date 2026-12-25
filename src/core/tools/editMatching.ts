@@ -102,24 +102,19 @@ function tokenizeCangjieForEditMatch(s: string): string[] {
 	return out
 }
 
-const MAX_WS_TOLERANT_PATTERN_LEN = 200
+/** Longer texts are matched exactly or not at all. */
+const MAX_WS_TOLERANT_PATTERN_LEN = 20_000
 
 export function buildWhitespaceTolerantRegex(oldLF: string, opts?: { cangjie?: boolean }): RegExp {
-	if (oldLF.length > MAX_WS_TOLERANT_PATTERN_LEN) {
-		throw new Error(
-			`Pattern too long for whitespace-tolerant regex: ${oldLF.length} > ${MAX_WS_TOLERANT_PATTERN_LEN}. ` +
-				`ReDoS risk — split into smaller search blocks.`,
-		)
-	}
-	if (oldLF === "") {
+	if (oldLF === "" || oldLF.length > MAX_WS_TOLERANT_PATTERN_LEN) {
 		return new RegExp("(?!)", "g")
 	}
 	const parts = opts?.cangjie ? tokenizeCangjieForEditMatch(oldLF) : (oldLF.match(/(\s+|\S+)/g) ?? [])
 	const whitespacePatternForRun = (run: string): string => {
 		if (run.includes("\n")) {
-			return "\\s{1,6}" // Bounded quantifier to prevent ReDoS
+			return "\\s{1,64}" // Bounded so that long whitespace runs stay cheap
 		}
-		return "[\\t ]{1,6}" // Bounded quantifier to prevent ReDoS
+		return "[\\t ]{1,64}"
 	}
 	const pattern = parts
 		.map((part) => {

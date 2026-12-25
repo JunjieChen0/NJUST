@@ -35,6 +35,7 @@ vi.mock("fs/promises", () => ({
 		writeFile: vi.fn(),
 		unlink: vi.fn(),
 		mkdir: vi.fn(),
+		rename: vi.fn(),
 	},
 }))
 
@@ -253,6 +254,42 @@ describe("ApplyPatchTool", () => {
 		)
 	})
 
+	it("reports the outcome of every file in one result", async () => {
+		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		processAllHunksMock.mockResolvedValueOnce([
+			{ type: "delete", path: "missing.ts" },
+			{ type: "delete", path: "exists.ts" },
+		])
+		fileExistsAtPathMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+		const task = createTask()
+		const callbacks = createCallbacks()
+
+		await tool.execute({ patch: "patch" }, task, callbacks)
+
+		expect(callbacks.pushToolResult).toHaveBeenCalledTimes(1)
+		const result = callbacks.pushToolResult.mock.calls[0]![0]
+		expect(result).toContain("File not found: missing.ts")
+		expect(result).toContain("Successfully deleted exists.ts")
+		expect(task.consecutiveMistakeCount).toBe(1)
+	})
+
+	it("still reports the other files when one is rejected", async () => {
+		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		processAllHunksMock.mockResolvedValueOnce([
+			{ type: "delete", path: "a.ts" },
+			{ type: "delete", path: "b.ts" },
+		])
+		const task = createTask({ userMessageContent: [] })
+		const callbacks = createCallbacks()
+		callbacks.askApproval.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+
+		await tool.execute({ patch: "patch" }, task, callbacks)
+
+		expect(callbacks.pushToolResult).not.toHaveBeenCalled()
+		expect(task.userMessageContent[0].text).toContain("Successfully deleted a.ts")
+		expect(task.userMessageContent[0].text).toContain("rejected")
+	})
+
 	it("stops and reports error if rooignore blocks access", async () => {
 		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
 		processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "secret.txt", newContent: "secret" }])
@@ -460,7 +497,8 @@ describe("ApplyPatchTool", () => {
 			await tool.execute({ patch: "patch" }, task, callbacks)
 
 			expect(task.diffViewProvider.revertChanges).toHaveBeenCalled()
-			expect(callbacks.pushToolResult).toHaveBeenCalledWith("Changes were rejected by the user.")
+			// The denial itself is the result of the call.
+			expect(callbacks.pushToolResult).not.toHaveBeenCalled()
 		})
 	})
 
@@ -550,7 +588,7 @@ describe("ApplyPatchTool", () => {
 			await tool.execute({ patch: "patch" }, task, callbacks)
 
 			expect(fs.unlink).not.toHaveBeenCalled()
-			expect(callbacks.pushToolResult).toHaveBeenCalledWith("Delete operation was rejected by the user.")
+			expect(callbacks.pushToolResult).not.toHaveBeenCalled()
 		})
 	})
 
@@ -719,15 +757,18 @@ describe("ApplyPatchTool", () => {
 						newContent: "new",
 					},
 				])
-				fileExistsAtPathMock.mockResolvedValueOnce(true)
+				fileExistsAtPathMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
 				const task = createTask()
 				const callbacks = createCallbacks()
 
 				await tool.execute({ patch: "patch" }, task, callbacks)
 
+				expect(task.diffViewProvider.saveChanges).toHaveBeenCalled()
 				expect(fs.mkdir).toHaveBeenCalled()
-				expect(fs.writeFile).toHaveBeenCalledWith(path.resolve(task.cwd, "new-place.ts"), "new", "utf8")
-				expect(fs.unlink).toHaveBeenCalledWith(path.resolve(task.cwd, "exists.ts"))
+				expect(fs.rename).toHaveBeenCalledWith(
+					path.resolve(task.cwd, "exists.ts"),
+					path.resolve(task.cwd, "new-place.ts"),
+				)
 				expect(task.fileContextTracker.trackFileContext).toHaveBeenCalledWith("new-place.ts", "njust_ai_edited")
 			})
 
@@ -743,14 +784,33 @@ describe("ApplyPatchTool", () => {
 						newContent: "new",
 					},
 				])
-				fileExistsAtPathMock.mockResolvedValueOnce(true)
+				fileExistsAtPathMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
 				const task = createTask()
 				const callbacks = createCallbacks()
 
 				await tool.execute({ patch: "patch" }, task, callbacks)
 
-				expect(task.diffViewProvider.saveDirectly).toHaveBeenCalledWith("new-place.ts", "new", false, true, 200)
-				expect(fs.unlink).toHaveBeenCalledWith(path.resolve(task.cwd, "exists.ts"))
+				expect(task.diffViewProvider.saveDirectly).toHaveBeenCalledWith("exists.ts", "new", false, true, 200)
+				expect(fs.rename).toHaveBeenCalledWith(
+					path.resolve(task.cwd, "exists.ts"),
+					path.resolve(task.cwd, "new-place.ts"),
+				)
+			})
+
+			it("does not overwrite an existing file at the destination", async () => {
+				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				processAllHunksMock.mockResolvedValueOnce([
+					{ type: "update", path: "a.ts", movePath: "b.ts", originalContent: "old", newContent: "new" },
+				])
+				const task = createTask()
+				const callbacks = createCallbacks()
+
+				await tool.execute({ patch: "patch" }, task, callbacks)
+
+				expect(callbacks.askApproval).not.toHaveBeenCalled()
+				expect(fs.rename).not.toHaveBeenCalled()
+				expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("already exists"))
+				expect(task.consecutiveMistakeCount).toBe(1)
 			})
 		})
 	})
