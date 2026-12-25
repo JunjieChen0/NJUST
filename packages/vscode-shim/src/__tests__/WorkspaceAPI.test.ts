@@ -78,6 +78,10 @@ describe("WorkspaceAPI", () => {
 			expect(workspaceAPI.asRelativePath(siblingPath)).toBe(siblingPath)
 		})
 
+		it.each(["src/index.ts", ""])("should return the relative path %j unchanged", (relativePath) => {
+			expect(workspaceAPI.asRelativePath(relativePath)).toBe(relativePath)
+		})
+
 		it("should handle empty workspace folders", () => {
 			workspaceAPI.workspaceFolders = undefined
 			const absolutePath = "/some/path/file.txt"

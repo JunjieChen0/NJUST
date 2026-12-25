@@ -37,6 +37,7 @@ import { ExtensionClient } from "./extension-client.js"
 import { OutputManager } from "./output-manager.js"
 import { PromptManager } from "./prompt-manager.js"
 import { AskDispatcher } from "./ask-dispatcher.js"
+import { getTaskFailure, isUnattendedRetryAsk } from "./task-failure.js"
 
 // Pre-configured logger for CLI message activity debugging.
 const cliLogger = new DebugLogger("CLI")
@@ -511,26 +512,17 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			}
 
 			const messageHandler = (msg: ClineMessage) => {
+				const failure = getTaskFailure(msg, this.options)
+				if (!failure) return
+				// Structured output disables AskDispatcher; still release the backend ask.
 				if (
-					msg.partial &&
-					!(this.options.exitOnError && msg.type === "say" && msg.say === "api_req_retry_delayed")
+					isUnattendedRetryAsk(msg, this.options) &&
+					this.options.disableOutput &&
+					!this.options.answerAsksSilently
 				)
-					return
-				const manualRetry =
-					msg.type === "ask" &&
-					msg.ask === "api_req_failed" &&
-					(this.options.nonInteractive || this.options.exitOnError)
-				const terminalError =
-					msg.type === "say" && msg.say === "error" && msg.text?.startsWith("Task ended unexpectedly:")
-				const exitOnRetry =
-					this.options.exitOnError && msg.type === "say" && msg.say === "api_req_retry_delayed"
-				if (manualRetry || terminalError || exitOnRetry) {
-					// Structured output disables AskDispatcher; still release the backend ask.
-					if (manualRetry && this.options.disableOutput && !this.options.answerAsksSilently)
-						this.sendToExtension({ type: "askResponse", askResponse: "noButtonClicked" })
-					cleanup()
-					reject(new Error(msg.text?.split("\n")[0] || "API request failed"))
-				}
+					this.sendToExtension({ type: "askResponse", askResponse: "noButtonClicked" })
+				cleanup()
+				reject(failure)
 			}
 			this.client.on("message", messageHandler)
 			this.client.on("messageUpdated", messageHandler)

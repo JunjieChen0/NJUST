@@ -58,8 +58,8 @@ export class WorkspaceAPI {
 	asRelativePath(pathOrUri: string | Uri, includeWorkspaceFolder?: boolean): string {
 		const fsPath = typeof pathOrUri === "string" ? pathOrUri : pathOrUri.fsPath
 
-		// If no workspace folders, return the original path
-		if (!this.workspaceFolders || this.workspaceFolders.length === 0) {
+		// A relative path would be resolved against the process directory, not the workspace
+		if (!path.isAbsolute(fsPath) || !this.workspaceFolders || this.workspaceFolders.length === 0) {
 			return fsPath
 		}
 

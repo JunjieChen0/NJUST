@@ -280,20 +280,29 @@ export async function downloadAndVerify(
 	let totalBytes = 0
 
 	async function* readChunks() {
-		while (true) {
-			const { done, value } = await reader.read()
-			if (done) return
-			totalBytes += value.length
-			if (totalBytes > MAX_TARBALL_SIZE) {
-				throw new Error(`Download exceeds maximum allowed size (${MAX_TARBALL_SIZE} bytes)`)
+		try {
+			while (true) {
+				const { done, value } = await reader.read()
+				if (done) return
+				totalBytes += value.length
+				if (totalBytes > MAX_TARBALL_SIZE) {
+					throw new Error(`Download exceeds maximum allowed size (${MAX_TARBALL_SIZE} bytes)`)
+				}
+				yield value
 			}
-			yield value
+		} finally {
+			// Closes the connection when the download stops early; otherwise it keeps the process alive
+			await reader.cancel().catch(() => {})
 		}
 	}
 
+	const file = fsSync.createWriteStream(tarballPath)
+	const fileClosed = new Promise<void>((resolve) => file.once("close", resolve))
 	try {
-		await pipeline(readChunks, fsSync.createWriteStream(tarballPath))
+		await pipeline(readChunks, file)
 	} catch (err) {
+		// The file may still be about to open; deleting it now would leave it behind
+		await fileClosed
 		await fs.unlink(tarballPath).catch(() => {})
 		throw err
 	}

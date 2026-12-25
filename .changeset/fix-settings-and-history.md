@@ -9,3 +9,4 @@
 - Fix typing in the inline-completion delay and line-limit fields, the displayed default command delay, and VS Code LM models whose family contains a slash
 - Highlight multi-line comments and strings correctly in diffs, and never show highlighting of an earlier diff
 - Highlight Cangjie class, function and macro names, and raw strings in single quotes
+- Open and index Swift files without freezing the editor for about ten seconds

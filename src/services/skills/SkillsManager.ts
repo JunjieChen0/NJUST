@@ -19,6 +19,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
 import { logger } from "../../shared/logger"
+import { readTextFileWithLimit } from "../../utils/readTextFileWithLimit"
 
 // Re-export for convenience
 export type { SkillMetadata, SkillContent }
@@ -130,15 +131,7 @@ export class SkillsManager {
 		if (!(await fileExists(skillMdPath))) return
 
 		try {
-			const stat = await fs.stat(skillMdPath)
-			if (stat.size > SkillsManager.MAX_SKILL_FILE_SIZE) {
-				logger.error(
-					"SkillsManager",
-					`Skill at ${skillDir}: SKILL.md exceeds maximum size of ${SkillsManager.MAX_SKILL_FILE_SIZE} bytes (${stat.size} bytes)`,
-				)
-				return
-			}
-			const fileContent = await fs.readFile(skillMdPath, "utf-8")
+			const fileContent = await readTextFileWithLimit(skillMdPath, SkillsManager.MAX_SKILL_FILE_SIZE)
 
 			const { data: frontmatter, content: _body } = parseFrontmatter(fileContent)
 

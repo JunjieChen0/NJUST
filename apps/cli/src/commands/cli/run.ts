@@ -376,8 +376,9 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 		process.exit(1)
 	}
 
-	if (outputFormat !== "text" && !flagOptions.stdinPromptStream && effectiveRequireApproval) {
-		console.error("[CLI] Error: JSON output cannot ask for approval; use --stdin-prompt-stream to answer requests")
+	// --stdin-prompt-stream has no command to approve a request either: every message counts as a rejection.
+	if (outputFormat !== "text" && effectiveRequireApproval) {
+		console.error("[CLI] Error: JSON output cannot ask for approval; turn off --require-approval")
 		process.exit(1)
 	}
 

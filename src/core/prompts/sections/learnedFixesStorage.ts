@@ -78,14 +78,22 @@ export function loadLearnedFixes(cwd: string): LearnedFixesFileData {
 	return empty
 }
 
+function readIfExists(filePath: string): string | undefined {
+	try {
+		return fs.readFileSync(filePath, "utf-8")
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+		throw error
+	}
+}
+
 export function saveLearnedFixes(cwd: string, data: LearnedFixesFileData): void {
 	const dir = path.join(cwd, NJUST_AI_CONFIG_DIR)
 	const fp = path.resolve(getLearnedFixesJsonPath(cwd))
-	if (!fs.existsSync(dir)) {
-		fs.mkdirSync(dir, { recursive: true })
-	}
+	fs.mkdirSync(dir, { recursive: true })
 	// Throws on a syntax error, so a broken hand edit is not replaced by the empty list it loaded as.
-	if (fs.existsSync(fp)) JSON.parse(fs.readFileSync(fp, "utf-8"))
+	const existing = readIfExists(fp)
+	if (existing !== undefined) JSON.parse(existing)
 	fs.writeFileSync(fp, JSON.stringify(data, null, 2), "utf-8")
 	try {
 		const st = fs.statSync(fp)

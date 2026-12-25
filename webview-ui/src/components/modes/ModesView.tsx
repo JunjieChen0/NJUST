@@ -104,7 +104,7 @@ const ModesView = () => {
 	const [isImporting, setIsImporting] = useState(false)
 	const [showImportDialog, setShowImportDialog] = useState(false)
 	const [importLevel, setImportLevel] = useState<"global" | "project">("project")
-	const [hasRulesToExport, setHasRulesToExport] = useState<Record<string, boolean>>({})
+	const [hasRulesToExport, setHasRulesToExport] = useState<ReadonlyMap<string, boolean>>(new Map())
 
 	// Cloud Agent Profile state
 	const [cloudAgentProfiles, setCloudAgentProfiles] = useState<CloudAgentProfile[]>([])
@@ -278,7 +278,7 @@ const ModesView = () => {
 	// Check rules directory when mode changes
 	useEffect(() => {
 		const currentMode = getCurrentMode()
-		if (currentMode?.slug && hasRulesToExport[currentMode.slug] === undefined) {
+		if (currentMode?.slug && !hasRulesToExport.has(currentMode.slug)) {
 			checkRulesDirectory(currentMode.slug)
 		}
 	}, [getCurrentMode, checkRulesDirectory, hasRulesToExport])
@@ -524,10 +524,7 @@ const ModesView = () => {
 				}
 				// Note: Auto-select after import will be handled by PR #9003
 			} else if (message.type === "checkRulesDirectoryResult") {
-				setHasRulesToExport((prev) => ({
-					...prev,
-					[message.slug]: message.hasContent,
-				}))
+				setHasRulesToExport((prev) => new Map(prev).set(message.slug, message.hasContent))
 			}
 		}
 

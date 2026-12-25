@@ -21,7 +21,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 	const { t } = useTranslation()
 	const [panelExpanded, setPanelExpanded] = useState(false)
 	const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
-	const [finalContentByPath, setFinalContentByPath] = useState<Record<string, string | null>>({})
+	const [finalContentByPath, setFinalContentByPath] = useState<ReadonlyMap<string, string | null>>(new Map())
 	const pendingPathsRef = useRef<Set<string>>(new Set())
 
 	const fileChanges = useMemo(() => fileChangesFromMessages(clineMessages), [clineMessages])
@@ -34,7 +34,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 
 	// Read the files again after a task switch or a new edit
 	useEffect(() => {
-		setFinalContentByPath({})
+		setFinalContentByPath(new Map())
 		pendingPathsRef.current = new Set()
 	}, [taskTs, fileChanges.length])
 
@@ -79,7 +79,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 			const lookupPath = path.startsWith("./") ? path.slice(2) : path
 			if (
 				originalContent !== undefined &&
-				!(lookupPath in finalContentByPath) &&
+				!finalContentByPath.has(lookupPath) &&
 				!pendingPathsRef.current.has(lookupPath)
 			) {
 				pendingPathsRef.current.add(lookupPath)
@@ -95,7 +95,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 			if (message.type === "fileContent" && message.fileContent?.path != null) {
 				const fc = message.fileContent
 				pendingPathsRef.current.delete(fc.path)
-				setFinalContentByPath((prev) => ({ ...prev, [fc.path]: fc.content ?? null }))
+				setFinalContentByPath((prev) => new Map(prev).set(fc.path, fc.content ?? null))
 			}
 		}
 		window.addEventListener("message", handler)
@@ -140,7 +140,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 					{Array.from(byPath.entries()).map(([path, entries]) => {
 						const originalContent = entries[0]!.originalContent
 						const lookupPath = path.startsWith("./") ? path.slice(2) : path
-						const finalContent = finalContentByPath[lookupPath]
+						const finalContent = finalContentByPath.get(lookupPath)
 						const hasMergedDiff =
 							originalContent !== undefined && finalContent != null && finalContent !== ""
 						const displayDiff = hasMergedDiff

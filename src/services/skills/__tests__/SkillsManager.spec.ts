@@ -41,8 +41,15 @@ const SHARED_DIR = process.platform === "win32" ? "C:\\shared\\skills" : "/share
 const p = (...segments: string[]) => path.join(...segments)
 
 // Mock fs/promises module
+const mockOpen = vi.hoisted(() => vi.fn())
+mockOpen.mockImplementation(async (file: string) => ({
+	stat: async () => (await mockStat(file)) ?? { size: 0 },
+	readFile: (encoding: string) => mockReadFile(file, encoding),
+	close: async () => {},
+}))
 vi.mock("fs/promises", () => ({
 	default: {
+		open: mockOpen,
 		stat: mockStat,
 		readFile: mockReadFile,
 		readdir: mockReaddir,
@@ -53,6 +60,7 @@ vi.mock("fs/promises", () => ({
 		rename: mockRename,
 		rmdir: mockRmdir,
 	},
+	open: mockOpen,
 	stat: mockStat,
 	readFile: mockReadFile,
 	readdir: mockReaddir,

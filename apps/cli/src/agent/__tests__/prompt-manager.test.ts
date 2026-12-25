@@ -28,6 +28,30 @@ describe("PromptManager", () => {
 		expect(manager.isActive()).toBe(false)
 	})
 
+	it("does not wait for input that has already ended", async () => {
+		const { stdin, manager } = createPrompt()
+		const first = manager.promptForInput("? ")
+		stdin.end()
+		await expect(first).rejects.toThrow("cancelled")
+
+		await expect(manager.promptForInput("? ")).rejects.toThrow("cancelled")
+		await expect(manager.promptWithTimeout("? ", 5_000, "default")).resolves.toEqual({
+			value: "default",
+			timedOut: false,
+			cancelled: true,
+		})
+	})
+
+	it.each([
+		["two", { value: "two", timedOut: false, cancelled: false }],
+		["", { value: "default", timedOut: false, cancelled: true }],
+	])("ends a timed prompt when the input ends after %j", async (typed, expected) => {
+		const { stdin, manager } = createPrompt()
+		const answer = manager.promptWithTimeout("? ", 60_000, "default")
+		stdin.end(typed)
+		await expect(answer).resolves.toEqual(expected)
+	})
+
 	it("accepts an answer and its line break in one chunk", async () => {
 		const { stdin, manager } = createPrompt()
 		const answer = manager.promptWithTimeout("? ", 5_000, "default")

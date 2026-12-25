@@ -256,7 +256,8 @@ describe("execSearchFiles with rooIgnoreController", () => {
 	let tempDir: string
 
 	async function setupDirs() {
-		tempDir = await mkdtemp(path.join(tmpdir(), "test-search-files-"))
+		// The search resolves links, and the temporary folder is one on macOS
+		tempDir = await fs.realpath(await mkdtemp(path.join(tmpdir(), "test-search-files-")))
 		workspaceCwd = path.join(tempDir, "workspace")
 		await fs.mkdir(workspaceCwd, { recursive: true })
 		await fs.mkdir(path.join(workspaceCwd, "src"), { recursive: true })

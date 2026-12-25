@@ -54,10 +54,10 @@ export class FileMemento implements Memento {
 		}
 	}
 
-	/** Keep a copy of a file that cannot be parsed, because the next update replaces it. */
+	/** Move a file that cannot be parsed aside, because the next update would replace it. */
 	private preserveUnreadableFile(): void {
 		try {
-			fs.copyFileSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}`)
+			fs.renameSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}`)
 		} catch (error) {
 			console.warn(`Could not back up ${this.filePath}:`, error)
 		}

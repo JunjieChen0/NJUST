@@ -26,6 +26,7 @@ import type { ResourceLimitsService } from "./ResourceLimitsService"
 import { logger } from "../../shared/logger"
 import type { CommandExecutionHandle } from "../sandbox"
 import { resolveGitRepositoryLayoutForWrite } from "../sandbox/trustedGitCommand"
+import { FileTooLargeError, readTextFileWithLimit } from "../../utils/readTextFileWithLimit"
 
 const MAX_COMMAND_OUTPUT_BYTES = 100_000
 
@@ -278,6 +279,7 @@ export async function execReadFile(
 			)
 		}
 
+		let content: string
 		const fd = await fs.open(absPath, "r")
 		try {
 			const checkBuffer = Buffer.alloc(Math.min(BINARY_CHECK_BYTES, stat.size))
@@ -287,11 +289,11 @@ export async function execReadFile(
 			if (isBinaryContent(checkBuffer)) {
 				throw new Error(`File appears to be binary and cannot be read as text: ${params.path}`)
 			}
+			content = await fd.readFile("utf-8")
 		} finally {
 			await fd.close()
 		}
 
-		const content = await fs.readFile(absPath, "utf-8")
 		const lines = content.split("\n")
 
 		const startLine = 1
@@ -841,15 +843,12 @@ export async function execApplyDiff(
 		throw new Error(`File not found: ${params.path}`)
 	}
 
-	// Check target file size before reading
-	const targetStat = await fs.stat(absPath)
-	if (targetStat.size > MAX_WRITE_TARGET_BYTES) {
+	const originalContent = await readTextFileWithLimit(absPath, MAX_WRITE_TARGET_BYTES).catch((error: unknown) => {
+		if (!(error instanceof FileTooLargeError)) throw error
 		throw new Error(
-			`Target file too large (${(targetStat.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_WRITE_TARGET_BYTES / 1024 / 1024} MB: ${params.path}`,
+			`Target file too large (${(error.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_WRITE_TARGET_BYTES / 1024 / 1024} MB: ${params.path}`,
 		)
-	}
-
-	const originalContent = await fs.readFile(absPath, "utf-8")
+	})
 
 	const { MultiSearchReplaceDiffStrategy } = await import("../../core/diff/strategies/multi-search-replace")
 	const strategy = new MultiSearchReplaceDiffStrategy()

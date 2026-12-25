@@ -66,8 +66,10 @@ describe("FileMemento", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
 		fs.writeFileSync(mementoPath, '{"key": "val')
 
+		new FileMemento(mementoPath)
 		await new FileMemento(mementoPath).update("other", 1)
 
+		expect(fs.readdirSync(tempDir)).toHaveLength(2)
 		const backup = fs.readdirSync(tempDir).find((name) => name.startsWith("state.json.corrupt-"))
 		expect(fs.readFileSync(path.join(tempDir, backup!), "utf-8")).toBe('{"key": "val')
 		expect(JSON.parse(fs.readFileSync(mementoPath, "utf-8"))).toEqual({ other: 1 })

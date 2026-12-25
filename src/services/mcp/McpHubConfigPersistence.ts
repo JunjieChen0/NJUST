@@ -86,17 +86,15 @@ export async function readServerConfigFromFileWithHub(
 		configPath = await hub.getMcpSettingsFilePath()
 	}
 
-	// Ensure the settings file exists and is accessible
+	let content: string
 	try {
-		await fs.access(configPath)
+		content = await fs.readFile(configPath, "utf-8")
 	} catch (error) {
 		logger.error("McpHub", "Settings file not accessible:", error)
 		TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)
 		throw new Error("Settings file not accessible")
 	}
 
-	// Read and parse the config file
-	const content = await fs.readFile(configPath, "utf-8")
 	const config = JSON.parse(content)
 
 	// Validate the config structure

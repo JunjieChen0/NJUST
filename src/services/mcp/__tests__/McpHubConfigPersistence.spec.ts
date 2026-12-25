@@ -132,7 +132,7 @@ describe("McpHubConfigPersistence", () => {
 		})
 
 		it("should throw when settings file is not accessible", async () => {
-			vi.mocked(fs.access).mockRejectedValue(new Error("ENOENT"))
+			vi.mocked(fs.readFile).mockRejectedValue(new Error("ENOENT"))
 
 			await expect(readServerConfigFromFileWithHub(hub, "testServer")).rejects.toThrow(
 				"Settings file not accessible",
