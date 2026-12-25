@@ -146,8 +146,7 @@ describe("convertToVsCodeLmMessages", () => {
 		]
 
 		const [message] = convertToVsCodeLmMessages(messages)
-		const [toolResult] = message!.content as unknown as [{ content: { value: string }[] }]
-		expect(toolResult.content.map((part) => part.value)).toEqual(["First", ""])
+		expect(message!.content).toMatchObject([{ content: [{ value: "First" }, { value: "" }] }])
 	})
 
 	it("should handle complex assistant messages with tool calls", () => {
