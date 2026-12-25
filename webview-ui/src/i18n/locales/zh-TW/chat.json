@@ -56,7 +56,9 @@
 		"reservedForResponse": "模型回應保留：{{amount}} Token",
 		"tokensUsedLabel": "已使用 Token",
 		"reservedForResponseLabel": "為回覆保留",
-		"availableSpaceLabel": "可用空間"
+		"availableSpaceLabel": "可用空間",
+		"criticalWarning": "上下文即將用盡，馬上會進行壓縮",
+		"warning": "上下文用量偏高，可能很快進行壓縮"
 	},
 	"reject": {
 		"title": "拒絕",
@@ -416,7 +418,8 @@
 		"triggerLabel_zero": "0 個自動核准",
 		"triggerLabel_one": "1 個自動核准",
 		"triggerLabel_other": "{{count}} 個自動核准",
-		"triggerLabelAll": "BRRR"
+		"triggerLabelAll": "BRRR",
+		"selectNone": "全不選"
 	},
 	"announcement": {
 		"title": "NJUST_AI {{version}} 已發布",
@@ -523,7 +526,8 @@
 		"noResults": "找不到結果",
 		"problems": "問題",
 		"terminal": "終端機",
-		"url": "貼上 URL 以擷取內容"
+		"url": "貼上 URL 以擷取內容",
+		"title": "新增上下文"
 	},
 	"todo": {
 		"partial": "已完成 {{completed}}／{{total}} 個待辦事項",

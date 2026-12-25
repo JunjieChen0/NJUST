@@ -1,7 +1,7 @@
 import fs from "fs/promises"
 import * as path from "path"
 import { Dirent } from "fs"
-import matter from "gray-matter"
+import { parseFrontmatter } from "../../utils/frontmatter"
 import { getGlobalRooDirectory, getProjectRooDirectoryForCwd } from "../njust-ai-config"
 import { getBuiltInCommands, getBuiltInCommand } from "./built-in-commands"
 import { logger } from "../../shared/logger"
@@ -180,6 +180,9 @@ async function tryLoadCommand(
 	name: string,
 	source: "global" | "project",
 ): Promise<Command | undefined> {
+	// The name can come from the model and must not lead out of the directory.
+	if (/[\\/]/.test(name)) return undefined
+
 	try {
 		const stats = await fs.stat(dirPath)
 		if (!stats.isDirectory()) {
@@ -223,8 +226,8 @@ async function tryLoadCommand(
 		let commandContent: string
 
 		try {
-			// Try to parse frontmatter with gray-matter
-			parsed = matter(content)
+			// Try to parse frontmatter
+			parsed = parseFrontmatter(content)
 			description =
 				typeof parsed.data.description === "string" && parsed.data.description.trim()
 					? parsed.data.description.trim()
@@ -308,8 +311,8 @@ async function scanCommandDirectory(
 				let commandContent: string
 
 				try {
-					// Try to parse frontmatter with gray-matter
-					parsed = matter(content)
+					// Try to parse frontmatter
+					parsed = parseFrontmatter(content)
 					description =
 						typeof parsed.data.description === "string" && parsed.data.description.trim()
 							? parsed.data.description.trim()
@@ -331,18 +334,16 @@ async function scanCommandDirectory(
 					commandContent = content.trim()
 				}
 
-				// Project commands override global ones
-				if (source === "project" || !commands.has(commandName)) {
-					commands.set(commandName, {
-						name: commandName,
-						content: commandContent,
-						source,
-						filePath: resolvedPath,
-						description,
-						argumentHint,
-						mode,
-					})
-				}
+				// Directories are scanned from the lowest to the highest priority.
+				commands.set(commandName, {
+					name: commandName,
+					content: commandContent,
+					source,
+					filePath: resolvedPath,
+					description,
+					argumentHint,
+					mode,
+				})
 			} catch (error) {
 				logger.warn("Commands", `Failed to read command file ${resolvedPath}:`, error)
 				TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)

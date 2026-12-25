@@ -40,7 +40,9 @@
 		"reservedForResponse": "已保留: {{amount}}",
 		"tokensUsedLabel": "已使用 Token",
 		"reservedForResponseLabel": "为回复保留",
-		"availableSpaceLabel": "可用空间"
+		"availableSpaceLabel": "可用空间",
+		"criticalWarning": "上下文即将用尽，马上会进行压缩",
+		"warning": "上下文占用较高，可能很快进行压缩"
 	},
 	"retry": {
 		"title": "重试",
@@ -353,7 +355,8 @@
 		"triggerLabel_zero": "0 个自动批准",
 		"triggerLabel_one": "1 个自动批准",
 		"triggerLabel_other": "{{count}} 个自动批准",
-		"triggerLabelAll": "BRRR"
+		"triggerLabelAll": "BRRR",
+		"selectNone": "全不选"
 	},
 	"reasoning": {
 		"thinking": "思考中",
@@ -525,7 +528,8 @@
 		"noResults": "无结果",
 		"problems": "问题",
 		"terminal": "终端",
-		"url": "粘贴URL以获取内容"
+		"url": "粘贴URL以获取内容",
+		"title": "添加上下文"
 	},
 	"queuedMessages": {
 		"title": "队列消息",

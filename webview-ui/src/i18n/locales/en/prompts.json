@@ -59,7 +59,8 @@
 			"read": "Read Files",
 			"edit": "Edit Files",
 			"command": "Run Commands",
-			"mcp": "Use MCP"
+			"mcp": "Use MCP",
+			"modes": "Switch Modes"
 		},
 		"noTools": "None"
 	},

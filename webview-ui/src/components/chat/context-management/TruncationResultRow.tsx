@@ -42,11 +42,17 @@ export const TruncationResultRow = memo(({ data }: TruncationResultRowProps) => 
 							setIsExpanded(!isExpanded)
 						}
 					}}>
-					<AlertTriangle size={16} className="text-vscode-editorWarning-foreground shrink-0" aria-hidden="true" />
+					<AlertTriangle
+						size={16}
+						className="text-vscode-editorWarning-foreground shrink-0"
+						aria-hidden="true"
+					/>
 					<span className="font-bold text-vscode-editorWarning-foreground">
 						{t("chat:contextManagement.circuitBreaker.title")}
 					</span>
-					<span className={`codicon codicon-chevron-${isExpanded ? "up" : "down"} ml-auto`} aria-hidden="true"></span>
+					<span
+						className={`codicon codicon-chevron-${isExpanded ? "up" : "down"} ml-auto`}
+						aria-hidden="true"></span>
 				</div>
 
 				{isExpanded && (
@@ -58,7 +64,7 @@ export const TruncationResultRow = memo(({ data }: TruncationResultRowProps) => 
 							<div className="flex items-center gap-2 text-vscode-descriptionForeground text-xs">
 								<Scissors size={12} aria-hidden="true" />
 								<span>
-									{t("contextManagement.truncation.messagesRemoved", { count: removedCount })} ·{" "}
+									{t("chat:contextManagement.truncation.messagesRemoved", { count: removedCount })} ·{" "}
 									{prevTokens.toLocaleString()} → {newTokens.toLocaleString()}{" "}
 									{t("chat:contextManagement.tokens")}
 								</span>
@@ -99,7 +105,9 @@ export const TruncationResultRow = memo(({ data }: TruncationResultRowProps) => 
 						{t("chat:contextManagement.tokens")}
 					</span>
 				</div>
-				<span className={`codicon codicon-chevron-${isExpanded ? "up" : "down"} opacity-0 group-hover:opacity-100 transition-opacity`} aria-hidden="true"></span>
+				<span
+					className={`codicon codicon-chevron-${isExpanded ? "up" : "down"} opacity-0 group-hover:opacity-100 transition-opacity`}
+					aria-hidden="true"></span>
 			</div>
 
 			{isExpanded && (

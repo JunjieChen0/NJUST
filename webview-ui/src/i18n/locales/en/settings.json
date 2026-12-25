@@ -472,7 +472,8 @@
 			"hint": "Please reopen the settings to see the latest models.",
 			"loading": "Refreshing models list...",
 			"success": "Models list refreshed successfully!",
-			"error": "Failed to refresh models list. Please try again."
+			"error": "Failed to refresh models list. Please try again.",
+			"missingConfig": "Enter the base URL and API key first."
 		},
 		"getRequestyApiKey": "Create new Requesty API Key",
 		"getRequestyBaseUrl": "Base URL",
@@ -672,6 +673,10 @@
 			"placeholder": "Default: claude",
 			"maxTokensLabel": "Max Output Tokens",
 			"maxTokensDescription": "Maximum number of output tokens for Claude Code responses. Default is 8000."
+		},
+		"openAiCodex": {
+			"signOutButton": "Sign Out",
+			"signInButton": "Sign in to OpenAI Codex"
 		}
 	},
 	"checkpoints": {
@@ -941,6 +946,10 @@
 			"refreshSuccess": "Tools refreshed successfully",
 			"refreshError": "Failed to refresh tools",
 			"toolParameters": "Parameters"
+		},
+		"CUSTOM_TOOLS_WORKSPACE_TRUSTED": {
+			"name": "Trust custom tools",
+			"description": "Required for custom tools. They run code from ~/.njust_ai/tools and from .njust_ai/tools in every project you open, with your user permissions. Turn this on only if you trust that code."
 		}
 	},
 	"promptCaching": {

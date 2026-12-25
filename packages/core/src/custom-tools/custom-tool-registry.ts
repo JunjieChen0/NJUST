@@ -15,7 +15,12 @@ import { createHash } from "crypto"
 import os from "os"
 import { pathToFileURL } from "url"
 
-import type { CustomToolDefinition, SerializedCustomToolDefinition, CustomToolParametersSchema } from "@njust-ai/types"
+import {
+	NJUST_AI_CONFIG_DIR,
+	type CustomToolDefinition,
+	type SerializedCustomToolDefinition,
+	type CustomToolParametersSchema,
+} from "@njust-ai/types"
 
 import type { StoredCustomTool, LoadResult } from "./types.js"
 import { serializeCustomTool } from "./serialize.js"
@@ -40,7 +45,8 @@ export class CustomToolRegistry {
 	private lastLoaded: Map<string, number> = new Map()
 
 	constructor(options?: RegistryOptions) {
-		this.cacheDir = options?.cacheDir ?? path.join(os.tmpdir(), "dynamic-tools-cache")
+		// Compiled tools are executed, so other users must not be able to write to this directory.
+		this.cacheDir = options?.cacheDir ?? path.join(os.homedir(), NJUST_AI_CONFIG_DIR, "cache", "custom-tools")
 		this.nodePaths = options?.nodePaths ?? [path.join(process.cwd(), "node_modules")]
 		this.extensionPath = options?.extensionPath
 	}
@@ -92,6 +98,11 @@ export class CustomToolRegistry {
 	 */
 	async loadFromDirectory(toolDir: string): Promise<LoadResult> {
 		const result: LoadResult = { loaded: [], failed: [] }
+
+		// Forget the tools of files that were changed or deleted since the last load.
+		for (const [name, tool] of this.tools) {
+			if (tool.source && path.dirname(tool.source) === path.normalize(toolDir)) this.tools.delete(name)
+		}
 
 		try {
 			if (!fs.existsSync(toolDir)) {
@@ -145,15 +156,22 @@ export class CustomToolRegistry {
 		}
 
 		const lastLoaded = this.lastLoaded.get(toolDir)
-		const stat = fs.statSync(toolDir)
-		const isStale = lastLoaded ? stat.mtimeMs > lastLoaded : true
+		const modifiedAt = this.getLastModified(toolDir)
+		const isStale = lastLoaded ? modifiedAt > lastLoaded : true
 
 		if (isStale) {
-			this.lastLoaded.set(toolDir, stat.mtimeMs)
+			this.lastLoaded.set(toolDir, modifiedAt)
 			return this.loadFromDirectory(toolDir)
 		}
 
 		return { loaded: this.list(), failed: [] }
+	}
+
+	/** Editing a file in place does not change the modification time of its directory. */
+	private getLastModified(toolDir: string): number {
+		const files = fs.readdirSync(toolDir).filter((f) => f.endsWith(".ts") || f.endsWith(".js"))
+		const paths = [toolDir, ...files.map((file) => path.join(toolDir, file))]
+		return Math.max(...paths.map((p) => fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0))
 	}
 
 	async loadFromDirectories(toolDirs: string[]): Promise<LoadResult> {
@@ -259,11 +277,13 @@ export class CustomToolRegistry {
 		const absolutePath = path.resolve(filePath)
 		const ext = path.extname(absolutePath)
 
+		const stat = fs.statSync(absolutePath)
+
 		if (ext === ".js" || ext === ".mjs") {
-			return import(pathToFileURL(absolutePath).href)
+			// Node caches modules by URL, so an edited file needs a new one.
+			return import(`${pathToFileURL(absolutePath).href}?modified=${stat.mtimeMs}`)
 		}
 
-		const stat = fs.statSync(absolutePath)
 		const cacheKey = `${absolutePath}:${stat.mtimeMs}`
 
 		if (this.tsCache.has(cacheKey)) {
@@ -273,7 +293,7 @@ export class CustomToolRegistry {
 
 		const hash = createHash("sha256").update(cacheKey).digest("hex").slice(0, 16)
 		const toolCacheDir = path.join(this.cacheDir, hash)
-		fs.mkdirSync(toolCacheDir, { recursive: true })
+		fs.mkdirSync(toolCacheDir, { recursive: true, mode: 0o700 })
 
 		const tempFile = path.join(toolCacheDir, "bundle.mjs")
 

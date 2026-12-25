@@ -1,7 +1,8 @@
 import * as fs from "fs/promises"
 import * as path from "path"
 import * as vscode from "vscode"
-import matter from "gray-matter"
+
+import { parseFrontmatter, stringifyFrontmatter } from "../../utils/frontmatter"
 
 import { getGlobalRooDirectory, getGlobalAgentsDirectory, getProjectAgentsDirectoryForCwd } from "../njust-ai-config"
 import { directoryExists, fileExists } from "../njust-ai-config"
@@ -53,12 +54,14 @@ export class SkillsManager {
 	 * - .njust_ai/skills/[dirname] can be a symlink to a skill directory
 	 */
 	async discoverSkills(): Promise<void> {
-		this.skills.clear()
+		// Keep the previous list available until the scan is complete.
+		const skills = new Map<string, SkillMetadata>()
 		const skillsDirs = await this.getSkillsDirectories()
 
 		for (const { dir, source, mode } of skillsDirs) {
-			await this.scanSkillsDirectory(dir, source, mode)
+			await this.scanSkillsDirectory(skills, dir, source, mode)
 		}
+		if (!this.isDisposed) this.skills = skills
 	}
 
 	/**
@@ -67,7 +70,12 @@ export class SkillsManager {
 	 * 1. The skills directory itself is a symlink (resolved by directoryExists using realpath)
 	 * 2. Individual skill subdirectories are symlinks
 	 */
-	private async scanSkillsDirectory(dirPath: string, source: "global" | "project", mode?: string): Promise<void> {
+	private async scanSkillsDirectory(
+		skills: Map<string, SkillMetadata>,
+		dirPath: string,
+		source: "global" | "project",
+		mode?: string,
+	): Promise<void> {
 		if (!(await directoryExists(dirPath))) {
 			return
 		}
@@ -95,7 +103,7 @@ export class SkillsManager {
 					continue
 				}
 
-				await this.loadSkillMetadata(realEntryPath, source, mode, entryName)
+				await this.loadSkillMetadata(skills, realEntryPath, source, mode, entryName)
 			}
 		} catch {
 			// intentionally ignored: directory doesn't exist or can't be read
@@ -112,6 +120,7 @@ export class SkillsManager {
 	private static readonly MAX_SKILL_FILE_SIZE = 512 * 1024 // 512 KB
 
 	private async loadSkillMetadata(
+		skills: Map<string, SkillMetadata>,
 		skillDir: string,
 		source: "global" | "project",
 		mode?: string,
@@ -131,8 +140,7 @@ export class SkillsManager {
 			}
 			const fileContent = await fs.readFile(skillMdPath, "utf-8")
 
-			// Use gray-matter to parse frontmatter
-			const { data: frontmatter, content: _body } = matter(fileContent)
+			const { data: frontmatter, content: _body } = parseFrontmatter(fileContent)
 
 			// Validate required fields (only name and description for now)
 			if (!frontmatter.name || typeof frontmatter.name !== "string") {
@@ -196,7 +204,7 @@ export class SkillsManager {
 			const primaryMode = modeSlugs?.[0]
 			const skillKey = this.getSkillKey(effectiveSkillName, source, primaryMode)
 
-			this.skills.set(skillKey, {
+			skills.set(skillKey, {
 				name: effectiveSkillName,
 				description,
 				path: skillMdPath,
@@ -309,7 +317,7 @@ export class SkillsManager {
 
 		// Read skill content from disk
 		const fileContent = await fs.readFile(skill.path, "utf-8")
-		const { content: body } = matter(fileContent)
+		const { content: body } = parseFrontmatter(fileContent)
 
 		return {
 			...skill,
@@ -452,25 +460,20 @@ export class SkillsManager {
 			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
 			.join(" ")
 
-		// Build frontmatter with optional modeSlugs
-		const frontmatterLines = [`name: ${name}`, `description: ${trimmedDescription}`]
-		if (modeSlugs && modeSlugs.length > 0) {
-			frontmatterLines.push(`modeSlugs:`)
-			for (const slug of modeSlugs) {
-				frontmatterLines.push(`  - ${slug}`)
-			}
-		}
-
-		const skillContent = `---
-${frontmatterLines.join("\n")}
----
-
+		const skillContent = stringifyFrontmatter(
+			`
 # ${titleName}
 
 ## Instructions
 
 Add your skill instructions here.
-`
+`,
+			{
+				name,
+				description: trimmedDescription,
+				...(modeSlugs && modeSlugs.length > 0 && { modeSlugs }),
+			},
+		)
 
 		// Write the SKILL.md file
 		await fs.writeFile(skillMdPath, skillContent, "utf-8")
@@ -612,7 +615,7 @@ Add your skill instructions here.
 
 		// Read the current SKILL.md file
 		const fileContent = await fs.readFile(skill.path, "utf-8")
-		const { data: frontmatter, content: body } = matter(fileContent)
+		const { data: frontmatter, content: body } = parseFrontmatter(fileContent)
 
 		// Update the frontmatter with new modeSlugs
 		if (newModeSlugs && newModeSlugs.length > 0) {
@@ -626,7 +629,7 @@ Add your skill instructions here.
 		}
 
 		// Serialize back to SKILL.md format
-		const newContent = matter.stringify(body, frontmatter)
+		const newContent = stringifyFrontmatter(body, frontmatter)
 		await fs.writeFile(skill.path, newContent, "utf-8")
 
 		// Refresh skills list

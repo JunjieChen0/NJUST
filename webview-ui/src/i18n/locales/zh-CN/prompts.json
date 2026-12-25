@@ -59,7 +59,8 @@
 			"read": "读取文件",
 			"edit": "编辑文件",
 			"command": "运行命令",
-			"mcp": "MCP服务"
+			"mcp": "MCP服务",
+			"modes": "切换模式"
 		},
 		"noTools": "无"
 	},

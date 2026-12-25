@@ -1,5 +1,7 @@
 // pnpm --filter @njust-ai/core test src/custom-tools/__tests__/custom-tool-registry.spec.ts
 
+import fs from "fs"
+import os from "os"
 import path from "path"
 import { fileURLToPath } from "url"
 
@@ -374,5 +376,31 @@ describe("CustomToolRegistry", () => {
 			expect(result.loaded).toContain("simple") // From override (stale).
 			expect(result.loaded).toContain("unique_override") // From override (stale).
 		}, 60000)
+
+		it("reloads an edited file and forgets a deleted one", async () => {
+			const directory = fs.mkdtempSync(path.join(os.tmpdir(), "custom-tools-"))
+			const file = path.join(directory, "tool.js")
+			const write = (name: string, modified: number) => {
+				fs.writeFileSync(
+					file,
+					`export const tool = { name: "${name}", description: "d", execute: async () => "" }`,
+				)
+				fs.utimesSync(file, modified, modified)
+			}
+			try {
+				const now = Date.now() / 1000
+				write("first", now + 10)
+				await registry.loadFromDirectoriesIfStale([directory])
+				write("second", now + 20)
+				await registry.loadFromDirectoriesIfStale([directory])
+				expect(registry.has("first")).toBe(false)
+
+				fs.unlinkSync(file)
+				await registry.loadFromDirectories([directory])
+				expect(registry.list()).toEqual([])
+			} finally {
+				fs.rmSync(directory, { recursive: true, force: true })
+			}
+		})
 	})
 })
