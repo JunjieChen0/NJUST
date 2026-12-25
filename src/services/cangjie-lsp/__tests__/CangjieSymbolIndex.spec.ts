@@ -606,6 +606,51 @@ describe("CangjieSymbolIndex", () => {
 		})
 	})
 
+	describe("reindexFile and lookups", () => {
+		async function indexSource(index: CangjieSymbolIndex, source: string, defs: unknown[]) {
+			;(fs.statSync as ReturnType<typeof vi.fn>).mockReturnValue({ mtimeMs: 1 })
+			;(fs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(source)
+			;(parseCangjieDefinitions as ReturnType<typeof vi.fn>).mockReturnValue(defs)
+			;(extractCangjieDeclarationMeta as ReturnType<typeof vi.fn>).mockReturnValue({ modifiers: [] })
+			await index.reindexFile("/ws/a.cj")
+		}
+
+		it("indexes names that every JavaScript object inherits", async () => {
+			const index = new CangjieSymbolIndex(createMockOutputChannel() as any)
+
+			await indexSource(index, "let s = 1.toString()\nconstructor()", [])
+
+			expect(index.fileCount).toBe(1)
+			expect(index.findReferences("toString")).toEqual([{ filePath: "/ws/a.cj", line: 0, column: 10 }])
+			expect(index.findReferences("constructor")).toHaveLength(1)
+		})
+
+		it("keeps the prefix search in step with single-file updates", async () => {
+			const index = new CangjieSymbolIndex(createMockOutputChannel() as any)
+			await indexSource(index, "", [{ kind: "func", name: "oldName", startLine: 0, endLine: 0 }])
+			expect(index.findSymbolsByPrefix("old").map((s) => s.name)).toEqual(["oldName"])
+
+			await indexSource(index, "", [{ kind: "func", name: "newName", startLine: 0, endLine: 0 }])
+
+			expect(index.findSymbolsByPrefix("old")).toEqual([])
+			expect(index.findSymbolsByPrefix("ne").map((s) => s.name)).toEqual(["newName"])
+			index.dispose()
+		})
+
+		it("finds the class around a line between two of its methods", async () => {
+			const index = new CangjieSymbolIndex(createMockOutputChannel() as any)
+			await indexSource(index, "", [
+				{ kind: "class", name: "A", startLine: 0, endLine: 100 },
+				{ kind: "func", name: "f", startLine: 1, endLine: 5 },
+				{ kind: "func", name: "g", startLine: 6, endLine: 10 },
+				{ kind: "func", name: "h", startLine: 60, endLine: 70 },
+			])
+
+			expect(index.findEnclosingSymbol("/ws/a.cj", 50)?.name).toBe("A")
+			index.dispose()
+		})
+	})
+
 	describe("initialize and loadFromDisk", () => {
 		async function setupInitialize(workspacePath: string) {
 			// Set workspace folders so pickIndexRootFolder succeeds
@@ -644,7 +689,7 @@ describe("CangjieSymbolIndex", () => {
 			await setupInitialize("/ws")
 			;(fs.existsSync as ReturnType<typeof vi.fn>).mockImplementation((p: string) => {
 				if (p.endsWith("cjpm.toml")) return true
-				if (p.endsWith("symbols.json")) return true
+				if (p.endsWith("symbols.json") || p === "/ws/a.cj") return true
 				return false
 			})
 			;(fs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(JSON.stringify(indexData))

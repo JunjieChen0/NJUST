@@ -130,14 +130,11 @@ export class CangjieEnhancedRenameProvider implements vscode.RenameProvider {
 		return edit
 	}
 
+	/** The index reflects saved files, so keep only positions that still hold the name in the open editors. */
 	private async filterRenameCandidates(
 		name: string,
 		refs: Array<{ filePath: string; line: number; column: number }>,
 	): Promise<Array<{ filePath: string; line: number; column: number }>> {
-		const useAst = vscode.workspace
-			.getConfiguration("njust-ai")
-			.get<boolean>("cangjieTools.useCjcAstForIndex", false)
-		if (!useAst) return refs
 		const fileCache = new Map<string, string[]>()
 		const out: Array<{ filePath: string; line: number; column: number }> = []
 		for (const ref of refs) {

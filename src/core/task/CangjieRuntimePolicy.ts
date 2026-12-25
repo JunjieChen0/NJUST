@@ -2,6 +2,11 @@ import path from "path"
 import * as fs from "fs/promises"
 import { discoverProjectRoots } from "../verification/projectFingerprint"
 import { logger } from "../../shared/logger"
+import {
+	countCompilerErrors,
+	extractFirstCompilerError,
+	extractFirstCompilerErrorLocation,
+} from "../../services/cangjie-lsp/cjcDiagnostics"
 
 import {
 	isExplicitCangjieReadOnlyRequest,
@@ -275,13 +280,6 @@ function inferPackageForProjectPath(relPath: string, srcDir: string, rootPackage
 	return [rootPackageName, ...parts.slice(0, -1)].filter(Boolean).join(".")
 }
 
-function countCompilerErrors(output: string): number {
-	const errorLines = output
-		.split(/\r?\n/)
-		.filter((line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:/i.test(line))
-	return errorLines.length > 0 ? errorLines.length : output.trim() ? 1 : 0
-}
-
 function summarizeBuildRootCauses(output: string): string[] {
 	const byPattern = getMatchingCjcPatternsByCategory(output)
 	if (byPattern.length > 0) {
@@ -303,10 +301,6 @@ function summarizeBuildRootCauses(output: string): string[] {
 	return causes.length > 0 ? causes.slice(0, 4) : ["unknown compile failure"]
 }
 
-function normalizeDiagnosticLine(line: string): string {
-	return line.replace(/\s+/g, " ").trim().slice(0, 220)
-}
-
 function formatAuditDetail(detail: string | undefined): string {
 	if (!detail) return ""
 	const normalized = detail.replace(/\s+/g, " ").trim()
@@ -326,31 +320,6 @@ function formatEvidenceSource(source: EvidenceSource): string {
 		case "lsp_symbols":
 			return "LSP symbols"
 	}
-}
-
-function extractFirstCompilerError(output: string): string | undefined {
-	const lines = output.split(/\r?\n/).map(normalizeDiagnosticLine).filter(Boolean)
-	const important = lines.find(
-		(line) =>
-			!/^warning\b|^# note\b|^note:/i.test(line) &&
-			/(?:\berror\b|cannot|failed|invalid|mismatch|undeclared|not found|expected|parse)/i.test(line),
-	)
-	return important ?? lines[0]
-}
-
-function extractFirstCompilerErrorLocation(output: string): string | undefined {
-	const lines = output.split(/\r?\n/).map(normalizeDiagnosticLine).filter(Boolean)
-	for (const line of lines) {
-		const arrowMatch = line.match(/==>\s+(.+?\.cj):(\d+):(\d+):?$/i)
-		if (arrowMatch) {
-			return `${arrowMatch[1]}:${arrowMatch[2]}:${arrowMatch[3]}`
-		}
-		const plainMatch = line.match(/((?:[a-z]:)?[^:\s]+\.cj):(\d+):(\d+)/i)
-		if (plainMatch) {
-			return `${plainMatch[1]}:${plainMatch[2]}:${plainMatch[3]}`
-		}
-	}
-	return undefined
 }
 
 export function summarizeCangjieBuildFailure(output: string): CangjieBuildFailureSummary {

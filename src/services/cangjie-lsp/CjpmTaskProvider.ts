@@ -1,7 +1,7 @@
 import * as vscode from "vscode"
 import * as path from "path"
 import * as fs from "fs"
-import { resolveCangjieToolPath } from "./cangjieToolUtils"
+import { buildCangjieToolEnv, resolveCangjieToolPath } from "./cangjieToolUtils"
 
 const CJPM_TASK_TYPE = "cjpm"
 
@@ -96,6 +96,7 @@ export class CjpmTaskProvider implements vscode.TaskProvider, vscode.Disposable 
 
 		const execution = new vscode.ShellExecution(cjpmPath, args, {
 			cwd: folder.uri.fsPath,
+			env: buildCangjieToolEnv(),
 		})
 
 		const task = new vscode.Task(definition, folder, label, CJPM_TASK_TYPE, execution, "$cjc")

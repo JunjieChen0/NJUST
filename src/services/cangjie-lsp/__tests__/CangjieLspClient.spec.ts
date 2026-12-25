@@ -146,6 +146,8 @@ vi.mock("vscode-languageclient/node", () => ({
 		return instance
 	}),
 	TransportKind: { stdio: 0 },
+	CloseAction: { DoNotRestart: 1, Restart: 2 },
+	ErrorAction: { Continue: 1, Shutdown: 2 },
 }))
 
 vi.mock("path", () => {
@@ -262,9 +264,9 @@ describe("detectCangjieHome", () => {
 		expect(detectCangjieHome("/sdk/bin/LSPServer")).toBe("/sdk")
 	})
 
-	it("derives home from serverPath parent when lib dir exists", () => {
-		mockExistsSync.mockImplementation((p: string) => p === "/sdk/bin/LSPServer" || p === "/sdk/lib")
-		expect(detectCangjieHome("/sdk/bin/LSPServer")).toBe("/sdk")
+	it("does not take the tools folder, which has its own lib, for the SDK root", () => {
+		mockExistsSync.mockImplementation((p: string) => ["/sdk/tools/lib", "/sdk/lib", "/sdk/bin/cjc"].includes(p))
+		expect(detectCangjieHome("/sdk/tools/bin/LSPServer")).toBe("/sdk")
 	})
 
 	it("derives home from serverPath grandparent when runtime dir exists there", () => {
@@ -699,6 +701,57 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		mockedLangClient.mockImplementation(originalImpl ?? (() => ({}) as any))
 	})
 
+	async function startRunningClient() {
+		mockExistsSync.mockReturnValue(true)
+		mockTextDocuments.push({
+			languageId: "cangjie",
+			fileName: "main.cj",
+			uri: { fsPath: "/proj/main.cj", toString: () => "/proj/main.cj" },
+		})
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		await client.start()
+		return client
+	}
+	const crash = () => mockStateChangeCallbacks.at(-1)!({ newState: 1 })
+
+	it("gives up on a server that starts and crashes right away", async () => {
+		await startRunningClient()
+
+		for (let i = 0; i < 4; i++) {
+			crash()
+			await vi.advanceTimersByTimeAsync(10_000)
+		}
+
+		expect(mockClientInstances).toHaveLength(4)
+		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
+	})
+
+	it("counts attempts afresh after a long stable run", async () => {
+		const client = await startRunningClient()
+		;(client as any).autoRestartCount = 3
+		await vi.advanceTimersByTimeAsync(60_000)
+
+		crash()
+
+		expect((client as any).autoRestartCount).toBe(1)
+	})
+
+	it("still reacts to setting changes after an automatic restart", async () => {
+		await startRunningClient()
+		mockConfigChangeCallbacks.length = 0
+
+		crash()
+		await vi.advanceTimersByTimeAsync(2_000)
+
+		expect(mockConfigChangeCallbacks).toHaveLength(1)
+	})
+
+	it("leaves restarting a crashed server to scheduleAutoRestart", async () => {
+		await startRunningClient()
+
+		expect(mockCapturedClientOptions[0].errorHandler.closed()).toEqual({ action: 1, handled: true })
+	})
+
 	it("stops auto-restarting after max attempts and shows manual restart button", async () => {
 		mockExistsSync.mockReturnValue(true)
 		mockTextDocuments.push({
@@ -811,7 +864,7 @@ describe("CangjieLspClient configuration changes", () => {
 		const event = { affectsConfiguration: (key: string) => key.includes("cangjieLsp") }
 		mockConfigChangeCallbacks.forEach((cb) => cb(event))
 		// Wait for the internal restart chain to complete
-		await (client as any).configRestartChain
+		await (client as any).restartChain
 
 		// Should have stopped old and started new
 		expect(mockClientInstances.length).toBeGreaterThan(startCount)
@@ -835,7 +888,7 @@ describe("CangjieLspClient configuration changes", () => {
 		mockConfigChangeCallbacks.forEach((cb) => cb(event))
 
 		// Wait for the chain to settle
-		await (client as any).configRestartChain
+		await (client as any).restartChain
 
 		// Should have 3 more instances (one per restart), not 6 (overlapping)
 		expect(mockClientInstances.length).toBe(startCount + 3)

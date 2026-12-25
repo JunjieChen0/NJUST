@@ -22,6 +22,37 @@ export function invalidateCangjieToolEnvCache(): void {
 }
 
 /**
+ * SDK root for a configured language server path. The server ships in `<sdk>/tools/bin` (older SDKs:
+ * `<sdk>/bin`), and `<sdk>/tools` has its own `lib`, so look for what only the root contains.
+ */
+export function inferCangjieHomeFromServerPath(serverPath: string): string | undefined {
+	const parent = path.dirname(path.dirname(path.resolve(serverPath)))
+	return [parent, path.dirname(parent)].find(
+		(dir) =>
+			fs.existsSync(path.join(dir, "runtime")) ||
+			["cjc.exe", "cjc"].some((name) => fs.existsSync(path.join(dir, "bin", name))),
+	)
+}
+
+/** Runtime and library folders for this machine, such as `runtime/lib/windows_x86_64_cjnative`. */
+export function getCangjieLibraryDirs(home: string): string[] {
+	const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux"
+	const prefix = `${os}_${process.arch === "arm64" ? "aarch64" : "x86_64"}_`
+	return [path.join(home, "runtime", "lib"), path.join(home, "lib")].flatMap((base) => {
+		try {
+			// The suffix names the compiler backend and differs between SDK versions (`_llvm`, `_cjnative`).
+			return fs
+				.readdirSync(base)
+				.filter((name) => name.startsWith(prefix))
+				.map((name) => path.join(base, name))
+		} catch (error) {
+			logger.debug("CangjieToolUtils", `No SDK libraries in ${base}`, error)
+			return []
+		}
+	})
+}
+
+/**
  * Detect CANGJIE_HOME from environment or well-known install locations.
  */
 export function detectCangjieHome(): string | undefined {
@@ -37,8 +68,8 @@ export function detectCangjieHome(): string | undefined {
 	try {
 		const serverPath = vscode.workspace.getConfiguration("njust-ai.cangjieLsp").get<string>("serverPath")
 		if (serverPath && fs.existsSync(serverPath)) {
-			const sdkRoot = path.resolve(serverPath, "..", "..")
-			if (fs.existsSync(path.join(sdkRoot, "bin"))) {
+			const sdkRoot = inferCangjieHomeFromServerPath(serverPath)
+			if (sdkRoot) {
 				homeDetectCache = sdkRoot
 				return homeDetectCache
 			}
@@ -84,21 +115,15 @@ export function buildCangjieToolEnv(cangjieHome?: string): Record<string, string
 	env["CANGJIE_HOME"] = home
 
 	const sep = process.platform === "win32" ? ";" : ":"
-	const extraPaths: string[] = []
-
-	if (process.platform === "win32") {
-		extraPaths.push(path.join(home, "runtime", "lib", "windows_x86_64_llvm"))
-		extraPaths.push(path.join(home, "lib", "windows_x86_64_llvm"))
-	} else {
-		extraPaths.push(path.join(home, "runtime", "lib", "linux_x86_64_llvm"))
-		extraPaths.push(path.join(home, "lib", "linux_x86_64_llvm"))
-	}
-	extraPaths.push(path.join(home, "bin"))
-	extraPaths.push(path.join(home, "tools", "bin"))
-	extraPaths.push(path.join(home, "tools", "lib"))
+	const extraPaths = [
+		...getCangjieLibraryDirs(home),
+		path.join(home, "bin"),
+		path.join(home, "tools", "bin"),
+		path.join(home, "tools", "lib"),
+	].filter((p) => fs.existsSync(p))
 
 	const existing = env["PATH"] || env["Path"] || ""
-	const updatedPath = extraPaths.filter((p) => fs.existsSync(p)).join(sep) + sep + existing
+	const updatedPath = [...extraPaths, existing].join(sep)
 	if (process.platform === "win32") {
 		const pathKeys = Object.keys(env).filter((key) => key.toLowerCase() === "path")
 		for (const key of new Set([...pathKeys, "Path"])) {
@@ -108,12 +133,9 @@ export function buildCangjieToolEnv(cangjieHome?: string): Record<string, string
 		env["PATH"] = updatedPath
 	}
 
-	if (process.platform !== "win32") {
-		const ldPaths = extraPaths.filter((p) => fs.existsSync(p))
-		const existingLd = env["LD_LIBRARY_PATH"] || ""
-		if (ldPaths.length > 0) {
-			env["LD_LIBRARY_PATH"] = ldPaths.join(sep) + (existingLd ? sep + existingLd : "")
-		}
+	if (process.platform !== "win32" && extraPaths.length > 0) {
+		const libraryPathKey = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH"
+		env[libraryPathKey] = [...extraPaths, ...(env[libraryPathKey] ? [env[libraryPathKey]] : [])].join(sep)
 	}
 
 	envBuildCache = { key: cacheKey, env }
@@ -398,9 +420,8 @@ export function autoDetectPackageDeclaration(filePath: string): string | null {
 		const srcRoot = path.resolve(cwd, srcDir)
 		const absFile = path.resolve(filePath)
 
-		if (!absFile.startsWith(srcRoot)) return null
-
 		const relDir = path.relative(srcRoot, path.dirname(absFile))
+		if (relDir.startsWith("..") || path.isAbsolute(relDir)) return null
 		if (!relDir || relDir === ".") {
 			return rootName
 		}

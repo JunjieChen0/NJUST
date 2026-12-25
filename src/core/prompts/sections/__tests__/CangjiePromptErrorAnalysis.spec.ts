@@ -80,4 +80,24 @@ describe("CangjiePromptErrorAnalysis", () => {
 		expect(appendix).toContain("missing_symbol")
 		expect(appendix).toContain("add import")
 	})
+
+	it("shows each error with its own message and leaves warnings out", async () => {
+		const output = [
+			"warning: unused variable:'a'",
+			" ==> src/w.cj:1:1:",
+			"error: undeclared identifier 'HashMap'",
+			" ==> src/main.cj:3:1:",
+			"error: mismatched types",
+			" ==> src/main.cj:4:1:",
+		].join("\r\r\n")
+
+		const appendix = await buildCangjieExecuteCommandErrorAppendix(output, "C:/workspace", "C:/ext")
+
+		const [first, second] = appendix.split("### ").slice(1)
+		expect(first).toContain("src/main.cj 第 3 行")
+		expect(first).toContain("undeclared identifier 'HashMap'")
+		expect(first).not.toContain("mismatched types")
+		expect(second).toContain("mismatched types")
+		expect(appendix).not.toContain("src/w.cj")
+	})
 })

@@ -103,11 +103,12 @@ describe("CangjieCodeActionProvider", () => {
 		})
 
 		it("does not create import when package already imported", () => {
-			const doc = makeDoc(["import std.collection {", "ArrayList"])
-			const diag = makeDiagnostic(1, "cannot find `ArrayList`")
-			const result = provider.provideCodeActions(doc, diag.range, { diagnostics: [diag] } as any, {} as any)
-			const importActions = result.filter((a: any) => a.title?.includes("std.collection"))
-			expect(importActions.length).toBe(0)
+			for (const line of ["import std.collection.*", "import std.collection.{HashMap, ArrayList}"]) {
+				const doc = makeDoc([line, "ArrayList"])
+				const diag = makeDiagnostic(1, "cannot find `ArrayList`")
+				const result = provider.provideCodeActions(doc, diag.range, { diagnostics: [diag] } as any, {} as any)
+				expect(result.filter((a: any) => a.title?.includes("std.collection"))).toEqual([])
+			}
 		})
 
 		it("does not create import for unknown symbol", () => {
@@ -226,9 +227,16 @@ describe("CangjieCodeActionProvider", () => {
 			expect(text).toContain("false")
 		})
 
-		it("infers 0 for Option<Int64> (int64 check takes precedence)", () => {
-			const text = getReturnValue("missing return", ["func foo(): Option<Int64> {", "}"])
-			expect(text).toContain("0")
+		it.each([
+			["Option<Int64>", "None"],
+			["?Int64", "None"],
+			["Array<Int64>", "[]"],
+			["HashMap<String, Int64>", "HashMap<String,Int64>()"],
+			["ArrayList<String>", "ArrayList<String>()"],
+			["Rune", "r' '"],
+		])("infers a value for %s from the outer type", (type, value) => {
+			const text = getReturnValue("missing return", [`func foo(): ${type} {`, "}"])
+			expect(text).toContain(`return ${value}\n`)
 		})
 
 		it("infers None for bare Option type", () => {

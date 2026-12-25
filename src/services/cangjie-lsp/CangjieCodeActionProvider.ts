@@ -72,23 +72,26 @@ function findLetDeclarationForSymbol(
 	return null
 }
 
+/** Whether the source already has `import pkg.*`, `import pkg.Symbol` or `import pkg.{..., Symbol}`. */
+function importsSymbol(source: string, pkg: string, symbolName: string): boolean {
+	const prefix = `^\\s*import\\s+${pkg.replace(/\./g, "\\.")}\\.`
+	return new RegExp(`${prefix}(?:\\*|${symbolName}\\b|\\{[^}]*\\b${symbolName}\\b)`, "m").test(source)
+}
+
 function inferReturnValue(returnType: string | null): string {
 	if (!returnType) return "0"
-	const t = returnType.replace(/\s+/g, "").toLowerCase()
-	if (t.includes("int64") || t.includes("int32") || /\bint\b/.test(t)) return "0"
-	if (t.includes("uint64") || t.includes("uint32") || /\buint\b/.test(t)) return "0"
-	if (t.includes("float64") || t.includes("float32")) return "0.0"
-	if (t.includes("string")) return '""'
-	if (t.includes("bool")) return "false"
-	if (t.includes("unit") || t.includes("void")) return ""
-	if (t.includes("?") || t.includes("option")) return "None"
-	// Best-effort: return zero-value constructor for the type name
-	if (t.includes("rune")) return "'\0'"
-	if (t.includes("array") || t.includes("list") || t.includes("vector")) return "[]"
-	if (t.includes("map") || t.includes("hashmap") || t.includes("dictionary")) return "{}"
-	// Fallback: type constructor with default fields
-	const baseName = returnType.replace(/<.*/, "").trim()
-	if (baseName && /^[A-Z]/.test(baseName)) return `${baseName}()`
+	const type = returnType.replace(/\s+/g, "")
+	const baseName = type.replace(/<.*/, "").replace(/^.*\./, "")
+	if (type.startsWith("?") || baseName === "Option") return "None"
+	if (/^U?Int(?:8|16|32|64|Native)$/.test(baseName)) return "0"
+	if (/^Float(?:16|32|64)$/.test(baseName)) return "0.0"
+	if (baseName === "String") return '""'
+	if (baseName === "Bool") return "false"
+	if (baseName === "Unit") return ""
+	if (baseName === "Rune") return "r' '"
+	if (baseName === "Array") return "[]"
+	// Best effort: a constructor call without arguments
+	if (/^[A-Z]\w*$/.test(baseName)) return `${type}()`
 	return 'throw Exception("Not implemented")'
 }
 
@@ -152,9 +155,7 @@ const QUICK_FIX_PATTERNS: QuickFixPattern[] = [
 			const pos = findInsertPosition(document)
 
 			const existingText = document.getText()
-			// Word-boundary check: import pkg. or import pkg{ or import pkg\n
-			if (new RegExp(`import\\s+${pkg.replace(/\./g, "\\.")}(?:\\s|\\{|$|\\*)`, "m").test(existingText))
-				return undefined
+			if (importsSymbol(existingText, pkg, symbolName)) return undefined
 
 			const action = new vscode.CodeAction(
 				t("code_actions.cangjie_lsp.add_import", { pkg }),
@@ -248,9 +249,7 @@ const QUICK_FIX_PATTERNS: QuickFixPattern[] = [
 			if (!pkg) return undefined
 
 			const existingText = document.getText()
-			// Word-boundary check: import pkg. or import pkg{ or import pkg\n
-			if (new RegExp(`import\\s+${pkg.replace(/\./g, "\\.")}(?:\\s|\\{|$|\\*)`, "m").test(existingText))
-				return undefined
+			if (importsSymbol(existingText, pkg, symbolName)) return undefined
 
 			const importLine = `import ${pkg}.*\n`
 			const pos = findInsertPosition(document)

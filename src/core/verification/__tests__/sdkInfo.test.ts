@@ -11,6 +11,7 @@ vi.mock("../../../services/cangjie-lsp/cangjieToolUtils", () => ({
 	CJC_CONFIG_KEY: "cangjieLsp.cjcPath",
 	resolveCangjieToolPath: vi.fn((tool: string) => `/sdk/bin/${tool}`),
 	detectCangjieHome: () => "/sdk",
+	getCangjieLibraryDirs: () => ["/sdk/runtime/lib/linux_x86_64_cjnative"],
 }))
 beforeEach(() => {
 	vi.clearAllMocks()

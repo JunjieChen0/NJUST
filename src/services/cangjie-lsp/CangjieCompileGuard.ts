@@ -2,7 +2,7 @@ import * as vscode from "vscode"
 import * as path from "path"
 import * as fs from "fs"
 import * as os from "os"
-import { createHash } from "crypto"
+import { createHash, randomUUID } from "crypto"
 import { execFile } from "child_process"
 import { promisify } from "util"
 import { Package } from "../../shared/package"
@@ -22,6 +22,7 @@ import {
 } from "./CangjieErrorAnalyzer"
 import type { CangjieMetricsCollector } from "./CangjieMetricsCollector"
 import { getErrorMessage } from "../../shared/error-utils"
+import { parseCjcErrors } from "./cjcDiagnostics"
 import { safeUnlink } from "./safeUnlink"
 import { isCangjieAutoFormatSuspended } from "./autoFormatSuspension"
 import { withCjpmProjectLock } from "./cjpmProjectLock"
@@ -33,6 +34,8 @@ const execFileAsync = promisify(execFile)
 
 const COMPILE_TIMEOUT_MS = 60_000
 const FORMAT_TIMEOUT_MS = 15_000
+/** Node stops a child process whose output exceeds this; its 1 MB default is too small for large builds. */
+const BUILD_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
 /** Prefer first line + last lines so location hints at the end survive UI truncation. */
 function truncateCompileDiagnosticMessage(raw: string, maxLen: number): string {
@@ -54,9 +57,6 @@ function truncateCompileDiagnosticMessage(raw: string, maxLen: number): string {
 	}
 	return combined
 }
-
-// re-export CjcErrorPattern regex used by enhanceCjcErrorOutput
-const CJC_ERROR_LOCATION_RE = /==>\s+(.+?):(\d+):(\d+):/g
 
 export interface CompileResult {
 	success: boolean
@@ -495,6 +495,7 @@ export class CangjieCompileGuard implements vscode.Disposable {
 		try {
 			const { stdout, stderr } = await execFileAsync(cjpmPath, args, {
 				timeout: COMPILE_TIMEOUT_MS,
+				maxBuffer: BUILD_MAX_OUTPUT_BYTES,
 				cwd,
 				env: buildCangjieToolEnv() as NodeJS.ProcessEnv,
 			})
@@ -508,17 +509,9 @@ export class CangjieCompileGuard implements vscode.Disposable {
 			const errorLocations: CompileResult["errorLocations"] = []
 			this.lastErrors.clear()
 
-			let match: RegExpExecArray | null
-			CJC_ERROR_LOCATION_RE.lastIndex = 0
-			while ((match = CJC_ERROR_LOCATION_RE.exec(output)) !== null) {
-				const file = match[1]!
-				const line = parseInt(match[2]!, 10)
-				const col = parseInt(match[3]!, 10)
-				errorLocations.push({ file, line, col })
-				this.lastErrors.set(
-					`${file}:${line}`,
-					normalizeErrorPattern(output.slice(match.index, match.index + 300)),
-				)
+			for (const { location, message } of parseCjcErrors(output)) {
+				errorLocations.push(location)
+				this.lastErrors.set(`${location.file}:${location.line}`, normalizeErrorPattern(message.slice(0, 300)))
 			}
 
 			return {
@@ -539,8 +532,9 @@ export class CangjieCompileGuard implements vscode.Disposable {
 			return { formatted: false, output: "cjfmt not found" }
 		}
 
-		const tmpOutput = path.join(os.tmpdir(), `cjfmt_guard_${Date.now()}.cj`)
+		const tmpOutput = path.join(os.tmpdir(), `cjfmt_guard_${randomUUID()}.cj`)
 		try {
+			const original = fs.readFileSync(filePath, "utf-8")
 			await execFileAsync(cjfmtPath, ["-f", filePath, "-o", tmpOutput], {
 				timeout: FORMAT_TIMEOUT_MS,
 				env: buildCangjieToolEnv() as NodeJS.ProcessEnv,
@@ -550,10 +544,12 @@ export class CangjieCompileGuard implements vscode.Disposable {
 				return { formatted: false, output: "No output produced" }
 			}
 
-			const original = fs.readFileSync(filePath, "utf-8")
 			const formatted = fs.readFileSync(tmpOutput, "utf-8")
 
 			if (original !== formatted) {
+				if (this.hasUnsavedChanges(filePath) || fs.readFileSync(filePath, "utf-8") !== original) {
+					return { formatted: false, output: "File changed while formatting" }
+				}
 				fs.writeFileSync(filePath, formatted, "utf-8")
 				return { formatted: true, output: "File formatted" }
 			}
@@ -567,19 +563,9 @@ export class CangjieCompileGuard implements vscode.Disposable {
 		}
 	}
 
-	/**
-	 * Format all .cj files that have been modified (from visible editors).
-	 */
-	async formatDirtyCangjieFiles(): Promise<number> {
-		let count = 0
-		for (const editor of vscode.window.visibleTextEditors) {
-			const doc = editor.document
-			if ((doc.languageId === "cangjie" || doc.fileName.endsWith(".cj")) && doc.isDirty) {
-				const result = await this.formatFile(doc.fileName)
-				if (result.formatted) count++
-			}
-		}
-		return count
+	/** Writing the file now would conflict with what the user typed after saving. */
+	private hasUnsavedChanges(filePath: string): boolean {
+		return vscode.workspace.textDocuments.some((doc) => doc.isDirty && doc.fileName === filePath)
 	}
 
 	private findCjpmRoot(uri: vscode.Uri): string | undefined {

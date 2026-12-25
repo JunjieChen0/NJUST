@@ -57,6 +57,21 @@ function getCangjieSandboxChannel(): vscode.OutputChannel {
 	return cangjieSandboxChannel
 }
 
+const outputChannels = new Map<string, vscode.OutputChannel>()
+
+/** Reuse one channel per name; every createOutputChannel call adds another entry to the Output view. */
+function getOutputChannel(context: vscode.ExtensionContext, name: string): vscode.OutputChannel {
+	const existing = outputChannels.get(name)
+	if (existing) return existing
+	const channel = vscode.window.createOutputChannel(name)
+	outputChannels.set(name, channel)
+	context.subscriptions.push(channel, { dispose: () => outputChannels.delete(name) })
+	return channel
+}
+
+/** The commands use PowerShell syntax on Windows, where the default shell may be another one. */
+const TOOL_SHELL_PATH = process.platform === "win32" ? "powershell.exe" : undefined
+
 interface CjpmCommandDef {
 	id: string
 	label: string
@@ -444,7 +459,8 @@ async function runCjpmCommand(cjpmArg: string): Promise<void> {
 			const terminal = vscode.window.createTerminal({
 				name: `cjpm ${cjpmArg}`,
 				cwd,
-				env: buildCangjieToolEnv() as Record<string, string>,
+				env: buildCangjieToolEnv(),
+				shellPath: TOOL_SHELL_PATH,
 			})
 			terminal.show()
 			stopTracking = sandboxService.trackExternalTerminalExecution(
@@ -558,7 +574,8 @@ async function runCangjieInitializeProject(): Promise<void> {
 	const terminal = vscode.window.createTerminal({
 		name: "cjpm init",
 		cwd,
-		env: buildCangjieToolEnv() as Record<string, string>,
+		env: buildCangjieToolEnv(),
+		shellPath: TOOL_SHELL_PATH,
 	})
 	terminal.show()
 	const command =
@@ -580,7 +597,8 @@ export function registerCangjieCommands(
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand("njust-ai.cangjieVerifySdk", async () => {
-			const ch = vscode.window.createOutputChannel("Cangjie SDK Verify")
+			const ch = getOutputChannel(context, "Cangjie SDK Verify")
+			ch.clear()
 			ch.show(true)
 			ch.appendLine(t("info.cangjie_lsp.detecting_toolchain"))
 			const probes = await probeCangjieToolchain()
@@ -608,7 +626,7 @@ export function registerCangjieCommands(
 				readCangjieEvalTraceSummary(tracePath),
 				readCangjieEvalTraceSummary(globalTracePath),
 			])
-			const channel = vscode.window.createOutputChannel("Cangjie Eval Trace")
+			const channel = getOutputChannel(context, "Cangjie Eval Trace")
 			channel.clear()
 			channel.appendLine("Workspace eval summary:")
 			channel.appendLine(formatCangjieEvalTraceSummaryMarkdown(summary))
@@ -648,7 +666,7 @@ export function registerCangjieCommands(
 			const overview = await buildCompactProjectOverviewSection(cwd, projectInfo, activePackage, activeFilePath)
 			const packageValidation = await buildProjectPackageValidationSection(cwd, projectInfo)
 
-			const channel = vscode.window.createOutputChannel("Cangjie Project Structure")
+			const channel = getOutputChannel(context, "Cangjie Project Structure")
 			channel.clear()
 			channel.appendLine("Cangjie project structure:")
 			channel.appendLine(`Root: ${cwd}`)

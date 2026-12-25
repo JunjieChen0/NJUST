@@ -19,6 +19,8 @@ const {
 	mockOpenSync,
 	mockWriteSync,
 	mockCloseSync,
+	mockReaddirSync,
+	mockTextDocuments,
 	mockParseDefinitions,
 } = vi.hoisted(() => ({
 	mockShowInputBox: vi.fn(),
@@ -38,6 +40,8 @@ const {
 	mockOpenSync: vi.fn(),
 	mockWriteSync: vi.fn(),
 	mockCloseSync: vi.fn(),
+	mockReaddirSync: vi.fn().mockReturnValue([]),
+	mockTextDocuments: [] as Array<{ uri: { fsPath: string }; isDirty: boolean; save: () => Promise<boolean> }>,
 	mockParseDefinitions: vi.fn().mockReturnValue([]),
 }))
 
@@ -64,6 +68,7 @@ vi.mock("vscode", () => ({
 		getWorkspaceFolder: mockGetWorkspaceFolder,
 		findFiles: mockFindFiles,
 		openTextDocument: mockOpenTextDocument,
+		textDocuments: mockTextDocuments,
 	},
 	WorkspaceEdit: class {
 		replace = vi.fn()
@@ -116,6 +121,7 @@ vi.mock("fs", async () => {
 			openSync: mockOpenSync,
 			writeSync: mockWriteSync,
 			closeSync: mockCloseSync,
+			readdirSync: mockReaddirSync,
 		},
 		readFileSync: mockReadFileSync,
 		writeFileSync: mockWriteFileSync,
@@ -126,6 +132,7 @@ vi.mock("fs", async () => {
 		openSync: mockOpenSync,
 		writeSync: mockWriteSync,
 		closeSync: mockCloseSync,
+		readdirSync: mockReaddirSync,
 	}
 })
 
@@ -138,6 +145,13 @@ vi.mock("../../../i18n", () => ({
 }))
 
 import { CangjieRefactoringProvider } from "../CangjieRefactoringProvider"
+
+/** A project named `demo` in /workspace whose moved file has the given source. */
+function mockProject(source: string, dirExists = true) {
+	const isRootToml = (p: string) => /[\\/]workspace[\\/]cjpm\.toml$/.test(p)
+	mockExistsSync.mockImplementation((p: string) => (p.endsWith("cjpm.toml") ? isRootToml(p) : dirExists))
+	mockReadFileSync.mockImplementation((p: string) => (isRootToml(p) ? '[package]\n  name = "demo"\n' : source))
+}
 
 describe("CangjieRefactoringProvider", () => {
 	let provider: CangjieRefactoringProvider
@@ -243,7 +257,7 @@ describe("CangjieRefactoringProvider", () => {
 			const edit = mockApplyEdit.mock.calls[0][0]
 			const calls = edit.replace.mock.calls
 			expect(calls.length).toBe(1)
-			expect(calls[0][2]).toBe("\textracted()")
+			expect(calls[0][2]).toBe("extracted()")
 
 			const insertCalls = edit.insert.mock.calls
 			expect(insertCalls.length).toBe(1)
@@ -299,7 +313,7 @@ describe("CangjieRefactoringProvider", () => {
 			expect(edit.insert.mock.calls[0][2]).toContain("func helper()")
 		})
 
-		it("uses range.end.line + 2 when no enclosing type exists", async () => {
+		it("inserts below the selection when no function encloses it", async () => {
 			const doc = {
 				getText: (r?: any) => (r ? "someCode()" : "someCode()\n\n\n\n"),
 				lineAt: () => ({ text: "someCode()" }),
@@ -313,7 +327,42 @@ describe("CangjieRefactoringProvider", () => {
 			await provider.extractFunction(doc, range)
 
 			const edit = mockApplyEdit.mock.calls[0][0]
-			expect(edit.insert.mock.calls[0][1]).toEqual({ line: 5, character: 0 })
+			expect(edit.insert.mock.calls[0][1]).toEqual({ line: 4, character: 0 })
+		})
+
+		it("inserts after the enclosing function and keeps nested indentation", async () => {
+			const lines = [
+				"class Foo {",
+				"\tfunc bar(): Unit {",
+				"\t\tif (ok) {",
+				"\t\t\trun()",
+				"\t\t}",
+				"\t\tdone()",
+				"\t}",
+				"}",
+			]
+			const doc = {
+				getText: (r?: any) =>
+					!r
+						? lines.join("\n")
+						: r.start.line === 2
+							? lines.slice(2, 5).join("\n")
+							: lines.slice(0, 2).join("\n"),
+				lineAt: (i: number) => ({ text: lines[i] }),
+				lineCount: lines.length,
+				uri: { fsPath: "/test.cj" },
+			} as any
+			const range = { start: { line: 2, character: 0 }, end: { line: 4, character: 3 } } as any
+			mockShowInputBox.mockResolvedValueOnce("helper")
+
+			await provider.extractFunction(doc, range)
+
+			const edit = mockApplyEdit.mock.calls[0][0]
+			expect(edit.replace.mock.calls[0][2]).toBe("\t\thelper()")
+			expect(edit.insert.mock.calls[0][1]).toEqual({ line: 7, character: 0 })
+			expect(edit.insert.mock.calls[0][2]).toBe(
+				"\n\tfunc helper(): Unit {\n\t\tif (ok) {\n\t\t\trun()\n\t\t}\n\t}\n",
+			)
 		})
 
 		it("clamps insertion line to document lineCount", async () => {
@@ -458,8 +507,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/newDir/A.cj")
-			mockExistsSync.mockReturnValue(false)
-			mockReadFileSync.mockReturnValue("package foo\ncontent")
+			mockProject("package foo\ncontent", false)
 
 			await provider.moveFile({ fsPath: "/workspace/src/oldDir/A.cj" })
 
@@ -475,8 +523,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/existingDir/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("content")
+			mockProject("content")
 
 			await provider.moveFile({ fsPath: "/workspace/src/oldDir/A.cj" })
 
@@ -490,8 +537,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: workspaceRoot },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/bar/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("package foo.bar\n\nclass A {}")
+			mockProject("package demo.foo\n\nclass A {}")
 			mockOpenTextDocument.mockResolvedValue({ getText: () => "" })
 
 			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" })
@@ -499,8 +545,7 @@ describe("CangjieRefactoringProvider", () => {
 			// Verify writeSync was called with updated package
 			expect(mockWriteSync).toHaveBeenCalled()
 			const writtenContent = mockWriteSync.mock.calls[0][1]
-			expect(writtenContent).toContain("package bar")
-			expect(writtenContent).not.toContain("package foo.bar")
+			expect(writtenContent).toBe("package demo.bar\n\nclass A {}")
 
 			expect(mockUnlinkSync).toHaveBeenCalled()
 			expect(mockOpenTextDocument).toHaveBeenCalled()
@@ -512,15 +557,14 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/pkg/B.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("package pkg\n\nclass A {}")
+			mockProject("package demo.pkg\n\nclass A {}")
 			mockOpenTextDocument.mockResolvedValue({ getText: () => "" })
 
 			await provider.moveFile({ fsPath: "/workspace/src/pkg/A.cj" })
 
 			expect(mockWriteSync).toHaveBeenCalled()
 			const writtenContent = mockWriteSync.mock.calls[0][1]
-			expect(writtenContent).toBe("package pkg\n\nclass A {}")
+			expect(writtenContent).toBe("package demo.pkg\n\nclass A {}")
 
 			expect(mockUnlinkSync).toHaveBeenCalled()
 			expect(mockOpenTextDocument).toHaveBeenCalled()
@@ -532,8 +576,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/pkg/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("class A {}")
+			mockProject("class A {}")
 			mockOpenTextDocument.mockResolvedValue({ getText: () => "" })
 
 			await provider.moveFile({ fsPath: "/workspace/src/A.cj" })
@@ -546,20 +589,19 @@ describe("CangjieRefactoringProvider", () => {
 			expect(mockApplyEdit).not.toHaveBeenCalled()
 		})
 
-		it("moves file to src root without package update", async () => {
+		it("moves file to src root and uses the project name as package", async () => {
 			mockGetWorkspaceFolder.mockReturnValue({
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("package foo\n\nclass A {}")
+			mockProject("package demo.foo\n\nclass A {}")
 			mockOpenTextDocument.mockResolvedValue({ getText: () => "" })
 
 			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" })
 
 			expect(mockWriteSync).toHaveBeenCalled()
 			const writtenContent = mockWriteSync.mock.calls[0][1]
-			expect(writtenContent).toBe("package foo\n\nclass A {}")
+			expect(writtenContent).toBe("package demo\n\nclass A {}")
 
 			expect(mockUnlinkSync).toHaveBeenCalled()
 			expect(mockApplyEdit).not.toHaveBeenCalled()
@@ -611,8 +653,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("subdir/new_target/file.cj")
-			mockExistsSync.mockReturnValue(false)
-			mockReadFileSync.mockReturnValue("content")
+			mockProject("content", false)
 
 			// Simulate: /workspace is real, /workspace/subdir is real,
 			// but /workspace/subdir/new_target doesn't exist yet.
@@ -656,8 +697,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/bar/B.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("content")
+			mockProject("content")
 
 			// openSync with 'wx' flag fails because target already exists / is symlink
 			mockOpenSync.mockImplementation(() => {
@@ -692,12 +732,11 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/bar/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("package foo\n\nclass A {}")
+			mockProject("package demo.foo\n\nclass A {}")
 
 			mockFindFiles.mockResolvedValue([{ fsPath: "/workspace/src/other/B.cj" }])
 			mockOpenTextDocument.mockResolvedValue({
-				getText: () => "import foo.*\n\nclass B {}",
+				getText: () => "import demo.foo.*\n\nclass B {}",
 			})
 
 			mockApplyEdit.mockImplementation(async () => {
@@ -707,7 +746,7 @@ describe("CangjieRefactoringProvider", () => {
 			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" })
 
 			expect(editCallCount).toBe(1)
-			expect(mockFindFiles).toHaveBeenCalledWith("**/*.cj", "**/target/**", 500)
+			expect(mockFindFiles).toHaveBeenCalledWith("**/*.cj", "**/target/**", 2_000)
 		})
 
 		it("skips unreadable files gracefully", async () => {
@@ -715,15 +754,14 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/bar/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("package foo\n\nclass A {}")
+			mockProject("package demo.foo\n\nclass A {}")
 
 			mockFindFiles.mockResolvedValue([
 				{ fsPath: "/workspace/src/other/B.cj" },
 				{ fsPath: "/workspace/src/other/C.cj" },
 			])
 			mockOpenTextDocument
-				.mockResolvedValueOnce({ getText: () => "import foo.*" })
+				.mockResolvedValueOnce({ getText: () => "import demo.foo.*" })
 				.mockRejectedValueOnce(new Error("Cannot read file"))
 				.mockResolvedValue({ getText: () => "" })
 
@@ -742,8 +780,7 @@ describe("CangjieRefactoringProvider", () => {
 				uri: { fsPath: "/workspace" },
 			})
 			mockShowInputBox.mockResolvedValueOnce("src/bar/A.cj")
-			mockExistsSync.mockReturnValue(true)
-			mockReadFileSync.mockReturnValue("package foo\n\nclass A {}")
+			mockProject("package demo.foo\n\nclass A {}")
 
 			mockFindFiles.mockResolvedValue([{ fsPath: "/workspace/src/other/B.cj" }])
 			mockOpenTextDocument
@@ -757,6 +794,60 @@ describe("CangjieRefactoringProvider", () => {
 			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" })
 
 			expect(editCallCount).toBe(0)
+		})
+
+		async function movedImports(importLines: string, remaining: string[]) {
+			mockGetWorkspaceFolder.mockReturnValue({ uri: { fsPath: "/workspace" } })
+			mockShowInputBox.mockResolvedValueOnce("src/bar/A.cj")
+			mockProject("package demo.foo\n\npublic class A {}")
+			mockReaddirSync.mockReturnValueOnce(remaining)
+			mockFindFiles.mockResolvedValue([{ fsPath: "/workspace/src/other/B.cj" }])
+			mockOpenTextDocument.mockResolvedValue({ getText: () => importLines })
+
+			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" } as any)
+
+			const edit = mockApplyEdit.mock.calls[0]?.[0]
+			return {
+				replaced: edit?.replace.mock.calls.map((c: any[]) => [c[1].start.line, c[2]]) ?? [],
+				inserted: edit?.insert.mock.calls.map((c: any[]) => [c[1].line, c[2]]) ?? [],
+			}
+		}
+
+		it("moves every import when the old package has no files left", async () => {
+			const result = await movedImports("import demo.foo.*\r\nimport demo.foo.A as X // note\r\n", [])
+
+			expect(result.replaced).toEqual([
+				[0, "import demo.bar.*"],
+				[1, "import demo.bar.A as X"],
+			])
+		})
+
+		it("keeps imports of what stays in the old package", async () => {
+			const result = await movedImports("import demo.foo.*\nimport demo.foo.A\nimport demo.foo.Other", [
+				"Other.cj",
+			])
+
+			expect(result.inserted).toEqual([[0, "import demo.bar.*\n"]])
+			expect(result.replaced).toEqual([[1, "import demo.bar.A"]])
+		})
+
+		it("leaves imports of nested packages alone", async () => {
+			const result = await movedImports("import demo.foo.sub.*\nimport demo.foobar.*", [])
+
+			expect(result).toEqual({ replaced: [], inserted: [] })
+		})
+
+		it("saves unsaved changes before moving", async () => {
+			const save = vi.fn().mockResolvedValue(false)
+			mockTextDocuments.push({ uri: { fsPath: "/workspace/src/foo/A.cj" }, isDirty: true, save })
+			try {
+				await movedImports("", [])
+			} finally {
+				mockTextDocuments.length = 0
+			}
+
+			expect(save).toHaveBeenCalled()
+			expect(mockUnlinkSync).not.toHaveBeenCalled()
 		})
 	})
 })

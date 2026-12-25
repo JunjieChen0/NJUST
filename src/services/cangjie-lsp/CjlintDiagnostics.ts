@@ -2,10 +2,12 @@ import * as vscode from "vscode"
 import * as path from "path"
 import * as fs from "fs"
 import * as os from "os"
+import { randomUUID } from "crypto"
 import { execFile } from "child_process"
 import { promisify } from "util"
 import { resolveCangjieToolPath, buildCangjieToolEnv } from "./cangjieToolUtils"
 import type { CangjieLintConfig } from "./CangjieLintConfig"
+import { arePathsEqual } from "../../utils/path"
 import { getErrorMessage } from "../../shared/error-utils"
 import { safeUnlink } from "./safeUnlink"
 import { TelemetryService } from "@njust-ai/telemetry"
@@ -27,12 +29,23 @@ interface CjlintEntry {
 	level?: string
 	message?: string
 	description?: string
+	/** Written by cjlint 1.x: `MANDATORY` or `SUGGESTIONS`. */
+	defectLevel?: string
+	/** Written by cjlint 1.x, such as `G_NAM_04_function_naming_information`. */
+	defectType?: string
+}
+
+/** `G_NAM_04_function_naming_information` → `G.NAM.04`, the name used in the Cangjie coding rules. */
+function getRuleIdFromDefectType(defectType?: string): string {
+	return defectType?.match(/^[A-Z]+_[A-Z]+_\d+/)?.[0].replaceAll("_", ".") ?? ""
 }
 
 export class CjlintDiagnostics implements vscode.Disposable {
 	private diagnosticCollection: vscode.DiagnosticCollection
 	private disposables: vscode.Disposable[] = []
 	private running = false
+	/** Files saved or opened since the last run, or while one was in progress. */
+	private pendingUris = new Map<string, vscode.Uri>()
 	private debounceTimer: ReturnType<typeof setTimeout> | undefined
 
 	constructor(
@@ -63,19 +76,34 @@ export class CjlintDiagnostics implements vscode.Disposable {
 		if (this.debounceTimer) {
 			clearTimeout(this.debounceTimer)
 		}
+		if (changedUri) this.pendingUris.set(changedUri.fsPath, changedUri)
 		this.debounceTimer = setTimeout(() => {
 			this.debounceTimer = undefined
 			if (changedUri) {
-				void this.lintSingleFile(changedUri)
+				void this.lintPendingFiles()
 			} else {
 				void this.lintWorkspace()
 			}
 		}, DEBOUNCE_MS)
 	}
 
+	private async lintPendingFiles(): Promise<void> {
+		// The run in progress picks up whatever is added meanwhile.
+		if (this.running) return
+		for (let next = this.takePending(); next; next = this.takePending()) {
+			await this.lintSingleFile(next)
+		}
+	}
+
+	private takePending(): vscode.Uri | undefined {
+		const [key, uri] = this.pendingUris.entries().next().value ?? []
+		if (key !== undefined) this.pendingUris.delete(key)
+		return uri
+	}
+
 	/**
-	 * Lint a single file instead of the entire workspace.
-	 * Falls back to workspace lint if the file path cannot be resolved.
+	 * Update the diagnostics of one file. cjlint accepts only folders, so its folder is checked and
+	 * the findings for other files are dropped.
 	 */
 	async lintSingleFile(uri: vscode.Uri): Promise<void> {
 		if (this.running) return
@@ -91,10 +119,10 @@ export class CjlintDiagnostics implements vscode.Disposable {
 
 			const folder = vscode.workspace.getWorkspaceFolder(uri)
 			const cwd = folder?.uri.fsPath || path.dirname(filePath)
-			const tmpReport = path.join(os.tmpdir(), `cjlint_single_${Date.now()}`)
+			const tmpReport = path.join(os.tmpdir(), `cjlint_single_${randomUUID()}`)
 
 			try {
-				await execFileAsync(cjlintPath, ["-f", filePath, "-r", "json", "-o", tmpReport], {
+				await execFileAsync(cjlintPath, ["-f", path.dirname(filePath), "-r", "json", "-o", tmpReport], {
 					timeout: 30_000,
 					cwd,
 					env: buildCangjieToolEnv() as NodeJS.ProcessEnv,
@@ -119,7 +147,9 @@ export class CjlintDiagnostics implements vscode.Disposable {
 				this.diagnosticCollection.delete(uri)
 				return
 			}
-			const fileDiags = allDiagnostics.get(normalized) || []
+			const fileDiags = [...allDiagnostics].flatMap(([reported, found]) =>
+				arePathsEqual(reported, normalized) ? found : [],
+			)
 			let deduplicated = this.deduplicateWithLsp(uri, fileDiags)
 			if (this.lintConfig) {
 				deduplicated = this.lintConfig.filterDiagnostics(deduplicated)
@@ -166,7 +196,7 @@ export class CjlintDiagnostics implements vscode.Disposable {
 
 				if (!fs.existsSync(targetDir)) continue
 
-				const tmpReport = path.join(os.tmpdir(), `cjlint_report_${Date.now()}`)
+				const tmpReport = path.join(os.tmpdir(), `cjlint_report_${randomUUID()}`)
 
 				try {
 					await execFileAsync(cjlintPath, ["-f", targetDir, "-r", "json", "-o", tmpReport], {
@@ -182,6 +212,7 @@ export class CjlintDiagnostics implements vscode.Disposable {
 				if (!fs.existsSync(reportPath)) {
 					if (fs.existsSync(tmpReport)) {
 						this.parseReport(tmpReport, folder.uri.fsPath, allDiagnostics)
+						safeUnlink(tmpReport)
 					}
 					continue
 				}
@@ -266,9 +297,9 @@ export class CjlintDiagnostics implements vscode.Disposable {
 				const line = Math.max(0, Number(entry.line || 1) - 1)
 				const col = Math.max(0, Number(entry.colum || entry.column || 1) - 1)
 				const message = entry.message || entry.description || entry.rule_id || entry.defect_id || "lint issue"
-				const ruleId = entry.rule_id || entry.defect_id || ""
+				const ruleId = entry.rule_id || entry.defect_id || getRuleIdFromDefectType(entry.defectType)
 
-				const severity = this.mapSeverity(entry.severity || entry.level)
+				const severity = this.mapSeverity(entry.severity || entry.level || entry.defectLevel)
 
 				const range = new vscode.Range(line, col, line, col + 1)
 				const diagnostic = new vscode.Diagnostic(range, ruleId ? `[${ruleId}] ${message}` : message, severity)
@@ -295,6 +326,7 @@ export class CjlintDiagnostics implements vscode.Disposable {
 				return vscode.DiagnosticSeverity.Warning
 			case "info":
 			case "information":
+			case "suggestions":
 				return vscode.DiagnosticSeverity.Information
 			case "hint":
 				return vscode.DiagnosticSeverity.Hint

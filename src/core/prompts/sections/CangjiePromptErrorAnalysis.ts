@@ -8,6 +8,7 @@ import {
 	getErrorFixDirective as getAnalyzerErrorFixDirective,
 	getMatchingCjcPatternsByCategory,
 } from "../../../services/cangjie-lsp/CangjieErrorAnalyzer"
+import { parseCjcErrors } from "../../../services/cangjie-lsp/cjcDiagnostics"
 import { CangjieSymbolIndex } from "../../../services/cangjie-lsp/CangjieSymbolIndex"
 
 import { resolveCangjieDocsBasePath } from "./CangjieDocsResolver"
@@ -75,20 +76,15 @@ async function formatSingleErrorLocationBlock(cwd: string, filePart: string, lin
 }
 
 async function extractErrorSourceContext(errorOutput: string, cwd: string): Promise<string[]> {
-	const locationRe = /==>\s+(.+?):(\d+):(\d+):/g
 	const contextLines: string[] = []
 	const seen = new Set<string>()
-	let match: RegExpExecArray | null
 
-	while ((match = locationRe.exec(errorOutput)) !== null) {
-		const [, filePart, lineStr] = match
-		const lineNum = parseInt(lineStr!, 10) - 1
-		const filePath = resolveErrorFilePath(cwd, filePart!)
-		const key = `${filePath}:${lineNum}`
+	for (const { location } of parseCjcErrors(errorOutput)) {
+		const key = `${resolveErrorFilePath(cwd, location.file)}:${location.line}`
 		if (seen.has(key)) continue
 		seen.add(key)
 
-		const block = await formatSingleErrorLocationBlock(cwd, filePart!, lineStr!)
+		const block = await formatSingleErrorLocationBlock(cwd, location.file, String(location.line))
 		if (block) contextLines.push(block)
 
 		if (contextLines.length >= ERROR_CONTEXT_MAX_LOCATIONS) break
@@ -153,38 +149,17 @@ async function buildCangjieExecuteCommandErrorAppendixAsync(
 	cwd: string,
 	extensionPath?: string,
 ): Promise<string> {
-	const normalized = output.replace(/\r\n/g, "\n")
-	if (!/==>\s+/.test(normalized)) {
+	const errors = parseCjcErrors(output)
+	if (errors.length === 0) {
 		return enhanceCjcErrorOutput(output, cwd, extensionPath)
 	}
 
 	const docsBase = resolveCangjieDocsBasePath(extensionPath)
 	const docsExist = docsBase != null && (await pathExists(docsBase))
-	const lines = normalized.split("\n")
-	const isLocationLine = (line: string) => /^==>\s+.+:\d+:\d+:/.test(line.trim())
-
-	const blocks: string[][] = []
-	let cur: string[] = []
-	for (const line of lines) {
-		if (isLocationLine(line) && cur.length > 0) {
-			blocks.push(cur)
-			cur = [line]
-		} else {
-			cur.push(line)
-		}
-	}
-	if (cur.length) blocks.push(cur)
-
 	const sections: string[] = []
-	for (const block of blocks) {
-		const text = block.join("\n").trimEnd()
-		if (!text) continue
-
-		const firstNonEmpty = block.map((line) => line.trim()).find(Boolean) ?? ""
-		const locMatch = firstNonEmpty.match(/^==>\s+(.+?):(\d+):(\d+):/)
-		const header = locMatch ? `[${locMatch[1]} 第 ${locMatch[2]} 行 col ${locMatch[3]}]` : "[输出片段]"
-
-		const snippet = locMatch != null ? await formatSingleErrorLocationBlock(cwd, locMatch[1]!, locMatch[2]!) : null
+	for (const { text, location } of errors) {
+		const header = `[${location.file} 第 ${location.line} 行 col ${location.col}]`
+		const snippet = await formatSingleErrorLocationBlock(cwd, location.file, String(location.line))
 
 		const patterns = getMatchingCjcPatternsByCategory(text)
 		let patternBlock: string
@@ -213,10 +188,6 @@ async function buildCangjieExecuteCommandErrorAppendixAsync(
 		sections.push(pieces.join("\n"))
 	}
 
-	if (sections.length === 0) {
-		return enhanceCjcErrorOutput(output, cwd, extensionPath)
-	}
-
 	const repairPriority =
 		"\n\n**修复优先级建议**: " +
 		"1. import/符号错误（级联根因，修复后其他错误可能消失） -> " +
@@ -224,7 +195,7 @@ async function buildCangjieExecuteCommandErrorAppendixAsync(
 		"3. mut/let 限制 -> " +
 		"4. 语法/格式错误"
 
-	const errorCount = blocks.length
+	const errorCount = errors.length
 	const failureHint =
 		errorCount > 5
 			? `\n\n检测到 ${errorCount} 处错误。建议集中修复最可能是根因的 import/符号问题，而非逐个修复所有错误。修复根因后重新编译，观察剩余错误是否减少。`

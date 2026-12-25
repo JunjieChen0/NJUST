@@ -300,6 +300,28 @@ describe("CjlintDiagnostics", () => {
 		expect(mockExecFile).toHaveBeenCalled()
 	})
 
+	it("passes the folder to cjlint and reads its 1.x report format", async () => {
+		await runLintSingleFile(
+			JSON.stringify([
+				{
+					file: path.resolve("/test/file.cj"),
+					line: 2,
+					column: 1,
+					description: "G.NAM.04: Function name 'BadName' recommend to use lower camel case",
+					defectLevel: "SUGGESTIONS",
+					defectType: "G_NAM_04_function_naming_information",
+				},
+				{ file: path.resolve("/test/other.cj"), line: 1, column: 1, description: "other" },
+			]),
+		)
+
+		expect(mockExecFile.mock.calls[0]![1].slice(0, 2)).toEqual(["-f", "/test"])
+		const found = mockCollection.set.mock.calls.at(-1)![1]
+		expect(found).toHaveLength(1)
+		expect(found[0].message).toMatch(/^\[G\.NAM\.04\]/)
+		expect(found[0].severity).toBe(vscode.DiagnosticSeverity.Information)
+	})
+
 	it("lintWorkspace runs cjlint when tool found", async () => {
 		mockResolveCangjieToolPath.mockReturnValue("/opt/cangjie/bin/cjlint")
 		mockExistsSync.mockReturnValue(true)
@@ -1021,7 +1043,7 @@ describe("CjlintDiagnostics", () => {
 			vi.useRealTimers()
 		})
 
-		it("clears existing timer when called again", async () => {
+		it("checks every file saved within the delay, once", async () => {
 			mockResolveCangjieToolPath.mockReturnValue("/opt/cangjie/bin/cjlint")
 			mockExistsSync.mockImplementation((p: string) => {
 				if (p === "/test/file1.cj" || p === "/test/file2.cj") return true
@@ -1040,12 +1062,12 @@ describe("CjlintDiagnostics", () => {
 			const uri2 = { fsPath: "/test/file2.cj" } as any
 
 			;(diagnostics as any).debouncedLint(uri1)
-			;(diagnostics as any).debouncedLint(uri2) // should clear first timer
+			;(diagnostics as any).debouncedLint(uri2)
+			;(diagnostics as any).debouncedLint(uri1)
 
 			await vi.runAllTimersAsync()
 
-			// execFile should only have been called once (for uri2, not uri1)
-			expect(mockExecFile).toHaveBeenCalledTimes(1)
+			expect(mockExecFile).toHaveBeenCalledTimes(2)
 		})
 
 		it("fires lintSingleFile after debounce delay with URI", async () => {

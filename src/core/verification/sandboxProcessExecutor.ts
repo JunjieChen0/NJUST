@@ -4,7 +4,7 @@ import { quote } from "shell-quote"
 import { BaseTerminal } from "../../integrations/terminal/BaseTerminal"
 import { SandboxExecutionService } from "../../services/sandbox/SandboxExecutionService"
 import { SandboxError, CommandFailedError } from "../../services/sandbox/SandboxErrors"
-import { detectCangjieHome } from "../../services/cangjie-lsp/cangjieToolUtils"
+import { detectCangjieHome, getCangjieLibraryDirs } from "../../services/cangjie-lsp/cangjieToolUtils"
 import { logger } from "../../shared/logger"
 import type { ProcessExecutor } from "./CangjieVerificationRunner"
 
@@ -14,21 +14,18 @@ const SDK_ENV_KEYS = new Set(["CANGJIE_HOME", "PATH", "LD_LIBRARY_PATH", "DYLD_L
 export function buildVerificationSdkEnv(): Record<string, string> {
 	const home = detectCangjieHome()
 	if (!home) return {}
-	const platform =
-		process.platform === "win32"
-			? "windows_x86_64_llvm"
-			: process.platform === "darwin"
-				? "darwin_aarch64_llvm"
-				: "linux_x86_64_llvm"
 	const dirs = [
 		path.join(home, "bin"),
 		path.join(home, "tools", "bin"),
 		path.join(home, "tools", "lib"),
-		path.join(home, "runtime", "lib", platform),
-		path.join(home, "lib", platform),
+		...getCangjieLibraryDirs(home),
 	]
 	const env = { CANGJIE_HOME: home, PATH: [...dirs, process.env.PATH ?? process.env.Path ?? ""].join(path.delimiter) }
-	return process.platform === "win32" ? env : { ...env, LD_LIBRARY_PATH: dirs.join(path.delimiter) }
+	if (process.platform === "win32") return env
+	return {
+		...env,
+		[process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH"]: dirs.join(path.delimiter),
+	}
 }
 
 export function verificationCommand(file: string, args: string[], docker: boolean): string {
