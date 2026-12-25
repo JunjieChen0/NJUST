@@ -437,14 +437,9 @@ export class CloudAgentOrchestrator {
 		while (deferredResp.status === "pending" && !this.host.abort) {
 			const pendingTools = deferredResp.pending_tools ?? []
 			const phaseCheck = lifecycleGuard.transitionToPending(pendingTools.length)
-			if (phaseCheck.action === "abort") {
-				await this.host.say("error", `Deferred lifecycle abort: ${phaseCheck.reason}`)
-				break
-			}
-
-			const iterCheck = lifecycleGuard.incrementIteration()
-			if (iterCheck.action === "abort") {
-				await this.host.say("error", `Deferred lifecycle abort: ${iterCheck.reason}`)
+			const limitCheck = phaseCheck.action === "abort" ? phaseCheck : lifecycleGuard.incrementIteration()
+			if (limitCheck.action === "abort") {
+				await this.host.say("error", `Deferred lifecycle abort: ${limitCheck.reason}`)
 				break
 			}
 			iteration = lifecycleGuard.getIteration()

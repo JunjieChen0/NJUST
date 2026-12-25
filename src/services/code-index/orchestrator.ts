@@ -21,7 +21,7 @@ export class CodeIndexOrchestrator {
 
 	constructor(
 		private readonly configManager: CodeIndexConfigManager,
-		private readonly stateManager: CodeIndexStateManager,
+		private stateManager: CodeIndexStateManager,
 		private readonly workspacePath: string,
 		private readonly cacheManager: CacheManager,
 		private readonly vectorStore: IVectorStore,
@@ -307,8 +307,15 @@ export class CodeIndexOrchestrator {
 				this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
 			}
 		} catch (error: unknown) {
+			// Stopping interrupts the scan with an error, but what it has indexed so far stays valid.
+			if (signal.aborted) {
+				await this.cacheManager.flush()
+				this.stopWatcher()
+				this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
+				return
+			}
+
 			const errorMessage = getErrorMessage(error)
-			// Handle abort gracefully — not an error, just a user-initiated stop
 			if (indexingStarted) {
 				try {
 					await this.vectorStore.clearCollection()
@@ -343,8 +350,11 @@ export class CodeIndexOrchestrator {
 			)
 			this.stopWatcher()
 		} finally {
-			this._isProcessing = false
-			this._abortController = null
+			// A stopped run that ends late must not reset the run that replaced it.
+			if (this._abortController === null || this._abortController.signal === signal) {
+				this._isProcessing = false
+				this._abortController = null
+			}
 		}
 	}
 
@@ -358,6 +368,15 @@ export class CodeIndexOrchestrator {
 			this._abortController = null
 		}
 		this.stopWatcher()
+	}
+
+	/**
+	 * Retires this orchestrator before another one takes over the workspace. A scan that is still
+	 * winding down must not report its state over the new one's.
+	 */
+	public dispose(): void {
+		this.stopIndexing()
+		this.stateManager = new CodeIndexStateManager()
 	}
 
 	/**

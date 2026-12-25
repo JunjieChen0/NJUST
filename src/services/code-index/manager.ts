@@ -342,10 +342,8 @@ export class CodeIndexManager {
 	 * Used by both initialize() and handleSettingsChange().
 	 */
 	private async _recreateServices(): Promise<void> {
-		// Stop watcher if it exists
-		if (this._orchestrator) {
-			this.stopWatcher()
-		}
+		// Stop the old services, including a scan that is still running
+		this._orchestrator?.dispose()
 		// Clear existing services to ensure clean state
 		this._orchestrator = undefined
 		this._searchService = undefined
@@ -372,9 +370,11 @@ export class CodeIndexManager {
 			ignoreInstance.add(content)
 			ignoreInstance.add(".gitignore")
 		} catch (error) {
-			// Should never happen: reading file failed even though it exists
-			logger.error("CodeIndexManager", "Unexpected error loading .gitignore:", error)
-			TelemetryService.reportError(error, TelemetryEventName.CODE_INDEX_ERROR)
+			// Many workspaces have no .gitignore
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				logger.error("CodeIndexManager", "Unexpected error loading .gitignore:", error)
+				TelemetryService.reportError(error, TelemetryEventName.CODE_INDEX_ERROR)
+			}
 		}
 
 		// Create RooIgnoreController instance

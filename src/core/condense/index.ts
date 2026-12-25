@@ -942,7 +942,6 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 
 	let summary = ""
 	let cost = 0
-	let _outputTokens = 0
 
 	try {
 		const stream = apiHandler.createMessage(promptToUse, requestMessages)
@@ -951,7 +950,6 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 				summary += chunk.text
 			} else if (chunk.type === "usage") {
 				cost = chunk.totalCost ?? cost
-				_outputTokens += chunk.outputTokens ?? 0
 			}
 		}
 	} catch (error) {

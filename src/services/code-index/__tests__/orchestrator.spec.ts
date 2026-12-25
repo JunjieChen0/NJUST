@@ -25,6 +25,11 @@ vi.mock("vscode", () => {
 				dispose: vi.fn(),
 			}),
 		},
+		EventEmitter: class {
+			event = vi.fn()
+			fire = vi.fn()
+			dispose = vi.fn()
+		},
 		RelativePattern: vi.fn(function (base: string, pattern: string) {
 			return {
 				base,
@@ -311,12 +316,39 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 		orchestrator.stopIndexing()
 		await indexingPromise
 
-		// Current behavior: AbortError thrown from scanner is handled by catch path as Error state
-		const errorCalls = stateManager.setSystemState.mock.calls.filter((call: any[]) => call[0] === "Error")
-		expect(errorCalls.length).toBeGreaterThan(0)
+		const states = stateManager.setSystemState.mock.calls.map((call: any[]) => call[0])
+		expect(states).not.toContain("Error")
+		expect(states.at(-1)).toBe("Standby")
+		expect(vectorStore.clearCollection).not.toHaveBeenCalled()
+		expect(cacheManager.clearCacheFile).not.toHaveBeenCalled()
+	})
 
-		// Current behavior: cleanup clears collection when indexing had started
-		expect(vectorStore.clearCollection).toHaveBeenCalled()
+	it("stops reporting state once it has been replaced", async () => {
+		scanner.scanDirectory.mockImplementation(
+			(_dir: string, _onError: unknown, _onIndexed: unknown, _onParsed: unknown, signal: AbortSignal) =>
+				new Promise((resolve) =>
+					signal.addEventListener("abort", () =>
+						resolve({ stats: { processed: 0, skipped: 0 }, totalBlockCount: 0 }),
+					),
+				),
+		)
+		const orchestrator = new CodeIndexOrchestrator(
+			configManager,
+			stateManager,
+			workspacePath,
+			cacheManager,
+			vectorStore,
+			scanner,
+			fileWatcher,
+		)
+		const indexingPromise = orchestrator.startIndexing()
+		await vi.advanceTimersByTimeAsync(10)
+
+		orchestrator.dispose()
+		const reported = stateManager.setSystemState.mock.calls.length
+		await indexingPromise
+
+		expect(stateManager.setSystemState).toHaveBeenCalledTimes(reported)
 	})
 
 	it("should preserve partial index data after stop", async () => {
