@@ -209,8 +209,8 @@ export default function CookiePolicy() {
 					<h2 className="mt-12 text-2xl font-bold">Contact us</h2>
 					<p>
 						If you have questions about our use of cookies, please contact us at{" "}
-						<a href="mailto:privacy@njust-ai.local" className="text-primary hover:underline">
-							privacy@njust-ai.local
+						<a href="mailto:junjie_chen@njust.edu.cn" className="text-primary hover:underline">
+							junjie_chen@njust.edu.cn
 						</a>
 						.
 					</p>

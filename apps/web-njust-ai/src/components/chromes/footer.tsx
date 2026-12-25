@@ -54,7 +54,9 @@ export function Footer() {
 							rel="noopener noreferrer"
 							className="inline-flex items-center space-x-2 group">
 							<Image
-								src={resolvedTheme === "light" ? "/NJUST_AI-Badge-blk.svg" : "/NJUST_AI-Badge-white.svg"}
+								src={
+									resolvedTheme === "light" ? "/NJUST_AI-Badge-blk.svg" : "/NJUST_AI-Badge-white.svg"
+								}
 								alt="Made with NJUST_AI"
 								width={120}
 								height={40}
@@ -232,7 +234,7 @@ export function Footer() {
 								<ul className="mt-6 space-y-4">
 									<li>
 										<a
-											href="mailto:support@njust-ai.local"
+											href="mailto:junjie_chen@njust.edu.cn"
 											className="text-sm leading-6 text-muted-foreground transition-colors hover:text-foreground">
 											Contact
 										</a>

@@ -58,9 +58,9 @@ export default function Privacy() {
 							browse any page under <strong>njust-ai.local</strong> (the <em>Marketing Site</em>); and/or
 						</li>
 						<li>
-							create an account for, sign in to, or otherwise use <strong>NJUST_AI Cloud</strong> at{" "}
-							the NJUST_AI platform or through the NJUST_AI extension while authenticated to
-							that Cloud account (the <em>Cloud Service</em>).
+							create an account for, sign in to, or otherwise use <strong>NJUST_AI Cloud</strong> at the
+							NJUST_AI platform or through the NJUST_AI extension while authenticated to that Cloud
+							account (the <em>Cloud Service</em>).
 						</li>
 					</ul>
 
@@ -310,8 +310,8 @@ export default function Privacy() {
 					<h2 className="mt-12 text-2xl font-bold">8. Contact Us</h2>
 					<p>
 						Questions or concerns? Email{" "}
-						<a href="mailto:privacy@njust-ai.local" className="text-primary hover:underline">
-							privacy@njust-ai.local
+						<a href="mailto:junjie_chen@njust.edu.cn" className="text-primary hover:underline">
+							junjie_chen@njust.edu.cn
 						</a>
 						.
 					</p>
