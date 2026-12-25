@@ -354,11 +354,11 @@ function matchDefinition(maskedLine: string): { kind: CangjieDefKind; name: stri
 	return undefined
 }
 
-/** Line of the `}` that matches the first `{` on or after `openLine`; `maskedLines` has no strings or comments. */
-function findClosingBrace(maskedLines: string[], openLine: number): number {
+/** Line of the `}` that matches the first `{` from the given position; `maskedLines` has no strings or comments. */
+function findClosingBrace(maskedLines: string[], openLine: number, openColumn = 0): number {
 	let depth = 0
 	for (let i = openLine; i < maskedLines.length; i++) {
-		for (const ch of maskedLines[i]!) {
+		for (const ch of i === openLine ? maskedLines[i]!.slice(openColumn) : maskedLines[i]!) {
 			if (ch === "{") depth++
 			else if (ch === "}" && --depth === 0) return i
 		}
@@ -378,10 +378,10 @@ function findDeclarationEnd(maskedLines: string[], startLine: number): number {
 			// Members of an interface and abstract or foreign functions have no body.
 			if (text === "" || text.startsWith("}") || text.startsWith("@") || matchDefinition(text)) break
 		}
-		for (const ch of text) {
+		for (const [column, ch] of [...maskedLines[i]!].entries()) {
 			if (ch === "(" || ch === "[") parenDepth++
 			else if (ch === ")" || ch === "]") parenDepth--
-			else if (ch === "{" && parenDepth <= 0) return findClosingBrace(maskedLines, i)
+			else if (ch === "{" && parenDepth <= 0) return findClosingBrace(maskedLines, i, column)
 		}
 		if (text !== "") lastHeaderLine = i
 	}
@@ -818,7 +818,7 @@ export async function parseCangjieCjcAst(filePath: string): Promise<CangjieDef[]
 
 		// Read the source file to compute end-lines via brace matching
 		const content = fs.readFileSync(filePath, "utf-8")
-		const sourceLines = content.split("\n")
+		const sourceLines = maskCangjieSource(content).split("\n")
 
 		return astNodes.map((node) => {
 			const startLine = node.startLine ?? 0

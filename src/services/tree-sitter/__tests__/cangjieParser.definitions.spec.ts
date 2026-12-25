@@ -207,6 +207,12 @@ type MyInt = Int64
 		])
 	})
 
+	it("finds the body after a default value with braces", () => {
+		expect(outline("func apply(f: (Int64) -> Int64 = { x => x }): Int64 {\n    return f(1)\n}")).toEqual([
+			"func apply 0-2",
+		])
+	})
+
 	it("ignores declarations and braces in nested comments, multi-line and raw strings", () => {
 		const source = `/* a /* b */ class Nope {} */
 let json = """

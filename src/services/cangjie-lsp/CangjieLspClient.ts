@@ -6,6 +6,7 @@ import {
 	CloseAction,
 	ErrorAction,
 	LanguageClient,
+	State,
 	LanguageClientOptions,
 	Middleware,
 	ServerOptions,
@@ -256,6 +257,7 @@ export class CangjieLspClient {
 	private restartTimer: ReturnType<typeof setTimeout> | undefined
 	/** Serialize stop→start so rapid settings changes and automatic restarts do not overlap. */
 	private restartChain: Promise<void> = Promise.resolve()
+	private isDisposed = false
 	private firstCompletionLogged = false
 	private firstHoverLogged = false
 	/** After cjpm build success: drop stale LSP Error diagnostics for this root (ms since epoch). */
@@ -332,20 +334,28 @@ export class CangjieLspClient {
 				return
 			}
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Configuration changed, restarting server...")
-			this.queueRestart()
+			void this.restartInBackground()
 		})
 	}
 
-	private queueRestart(): void {
-		this.restartChain = this.restartChain
-			.then(async () => {
-				await this.stop()
-				await this.start()
-			})
-			.catch((err) => {
-				this.extensionOutputChannel.appendLine(`[CangjieLSP] Restart failed: ${getErrorMessage(err)}`)
-				TelemetryService.reportError(err, TelemetryEventName.CANGJIE_LSP_ERROR)
-			})
+	/** Restarts run one after another, so that two of them cannot leave two servers behind. */
+	private queueRestart(): Promise<void> {
+		const restart = this.restartChain.then(async () => {
+			if (this.isDisposed) return
+			await this.stop()
+			await this.start()
+		})
+		this.restartChain = restart.catch(() => {}) // The caller handles the error
+		return restart
+	}
+
+	private async restartInBackground(): Promise<void> {
+		try {
+			await this.queueRestart()
+		} catch (err) {
+			this.extensionOutputChannel.appendLine(`[CangjieLSP] Restart failed: ${getErrorMessage(err)}`)
+			TelemetryService.reportError(err, TelemetryEventName.CANGJIE_LSP_ERROR)
+		}
 	}
 
 	private setState(state: CangjieLspState, message?: string): void {
@@ -607,7 +617,7 @@ export class CangjieLspClient {
 
 		this.restartTimer = setTimeout(() => {
 			this.restartTimer = undefined
-			this.queueRestart()
+			void this.restartInBackground()
 		}, delayMs)
 	}
 
@@ -627,6 +637,8 @@ export class CangjieLspClient {
 
 		if (this.client) {
 			try {
+				// A server that is still starting cannot be stopped; start() returns the attempt in progress.
+				if (this.client.state === State.Starting) await this.client.start()
 				if (this.client.isRunning()) {
 					await this.client.stop()
 				}
@@ -644,11 +656,11 @@ export class CangjieLspClient {
 
 	async restart(): Promise<void> {
 		this.autoRestartCount = 0
-		await this.stop()
-		await this.start()
+		await this.queueRestart()
 	}
 
 	async dispose(): Promise<void> {
+		this.isDisposed = true
 		if (this.restartTimer) {
 			clearTimeout(this.restartTimer)
 			this.restartTimer = undefined

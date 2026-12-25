@@ -552,10 +552,17 @@ export class CangjieRuntimePolicy {
 
 		const projectRoots = info.isWorkspace
 			? (info.members ?? []).map((member) => ({
+					projectDir: normalizeRelPath(member.path),
 					prefix: `${normalizeRelPath(member.path).replace(/\/+$/, "")}/${normalizeRelPath((member as { srcDir?: string }).srcDir || "src").replace(/\/+$/, "")}`,
 					rootPackageName: member.name,
 				}))
-			: [{ prefix: normalizeRelPath(info.srcDir || "src").replace(/\/+$/, ""), rootPackageName: info.name }]
+			: [
+					{
+						projectDir: "",
+						prefix: normalizeRelPath(info.srcDir || "src").replace(/\/+$/, ""),
+						rootPackageName: info.name,
+					},
+				]
 		const canonicalCwd = await fs.realpath(this.cwd)
 		for (const dependency of await discoverProjectRoots(this.cwd)) {
 			const relative = path.relative(canonicalCwd, dependency)
@@ -566,6 +573,7 @@ export class CangjieRuntimePolicy {
 				const dependencyInfo = await parseCjpmToml(dependency)
 				if (dependencyInfo && !dependencyInfo.isWorkspace)
 					projectRoots.push({
+						projectDir: normalizeRelPath(relative),
 						prefix: normalizeRelPath(path.join(relative, dependencyInfo.srcDir || "src")).replace(
 							/\/+$/,
 							"",
@@ -581,9 +589,7 @@ export class CangjieRuntimePolicy {
 		const match = projectRoots.find(
 			(root) => normalized === root.prefix || normalized.startsWith(`${root.prefix}/`),
 		)
-		const isBuildScript = projectRoots.some(
-			(root) => normalized === path.posix.join(path.posix.dirname(root.prefix), "build.cj"),
-		)
+		const isBuildScript = projectRoots.some((root) => normalized === path.posix.join(root.projectDir, "build.cj"))
 		if (isBuildScript) return null
 		if (!match) {
 			const allowed = projectRoots.map((root) => `${root.prefix}/`).join(", ")

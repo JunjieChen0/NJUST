@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import type { CangjieSymbolIndex, SymbolEntry } from "./CangjieSymbolIndex"
 import { type CangjieDefKind } from "../../services/tree-sitter/cangjieParser"
 import { logger } from "../../shared/logger"
@@ -70,8 +71,9 @@ export class CangjieCallHierarchyProvider implements vscode.CallHierarchyProvide
 
 		const rangesByName = new Map<string, vscode.Range[]>()
 		const endLine = Math.min(item.range.end.line, document.lineCount)
+		const lines = maskCangjieSource(document.getText()).split("\n")
 		for (let line = item.range.start.line; line < endLine; line++) {
-			for (const match of document.lineAt(line).text.matchAll(CALL_RE)) {
+			for (const match of (lines[line] ?? "").matchAll(CALL_RE)) {
 				const name = match[1]!
 				if (line === item.range.start.line && name === item.name) continue
 				const range = new vscode.Range(line, match.index, line, match.index + name.length)

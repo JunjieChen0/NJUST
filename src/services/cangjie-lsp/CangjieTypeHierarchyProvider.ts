@@ -17,7 +17,8 @@ function withoutTypeArguments(text: string): string {
 
 /** Simple names after `<:` in a declaration header such as `class A<T> <: B & c.D<T> where T <: E`. */
 function supertypeNames(signature: string): string[] {
-	const list = withoutTypeArguments(signature).match(/<:\s*(.*?)(?:\bwhere\b|\{|$)/s)?.[1] ?? ""
+	const [header = ""] = withoutTypeArguments(signature).split(/\bwhere\b/)
+	const list = header.match(/<:\s*(.*?)(?:\{|$)/s)?.[1] ?? ""
 	return list
 		.split("&")
 		.map((name) => name.trim().split(".").pop()!)

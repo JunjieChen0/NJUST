@@ -65,6 +65,21 @@ describe("CangjieTestCodeLensProvider", () => {
 		return lenses.filter((_, i) => i % 2 === 0).map((lens) => lens.command?.arguments?.[0])
 	}
 
+	it("skips nested and multi-line macro arguments", () => {
+		expect(
+			targetNames([
+				"@Test[size in [0, 1, 50]]",
+				"func first(size: Int64) {}",
+				"@Test[",
+				"    size in [0, 1],",
+				"    item in (-1..20)",
+				"]",
+				"func second(size: Int64, item: Int64) {}",
+				'@Tag["]"] @Test func third() {}',
+			]),
+		).toEqual(["first", "second", "third"])
+	})
+
 	it("qualifies a case with its test class, as cjpm's filter requires", () => {
 		expect(
 			targetNames([

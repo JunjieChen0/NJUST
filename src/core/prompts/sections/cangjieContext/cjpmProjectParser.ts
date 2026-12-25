@@ -630,7 +630,7 @@ export async function buildCompactProjectOverviewSection(
 	if (activeFilePath) {
 		const normalizedActivePath = activeFilePath.replace(/\\/g, "/")
 		for (const m of resolvedMembers) {
-			const memberRoot = path.join(cwd, m.path).replace(/\\/g, "/")
+			const memberRoot = path.join(cwd, m.path).replace(/\\/g, "/").replace(/\/+$/, "")
 			if (normalizedActivePath.startsWith(`${memberRoot}/`)) {
 				activeMemberName = m.name
 				break

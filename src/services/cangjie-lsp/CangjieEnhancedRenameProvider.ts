@@ -151,7 +151,11 @@ export class CangjieEnhancedRenameProvider implements vscode.RenameProvider {
 					continue
 				}
 			}
-			if (lines[ref.line]?.slice(ref.column, ref.column + name.length) === name) out.push(ref)
+			const line = lines[ref.line] ?? ""
+			const end = ref.column + name.length
+			// `count` may have become `counter` since the file was saved.
+			const isWholeWord = !/\w/.test(line[ref.column - 1] ?? "") && !/\w/.test(line[end] ?? "")
+			if (isWholeWord && line.slice(ref.column, end) === name) out.push(ref)
 		}
 		return out
 	}

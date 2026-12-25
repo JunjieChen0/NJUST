@@ -181,6 +181,16 @@ describe("CangjieRuntimePolicy", () => {
 		await expect(validate("src/m/a.cj", "package demo.m // helpers\n")).resolves.toBeNull()
 		await expect(validate("src/m/a.cj", "/*\npackage demo.m\n*/\n")).resolves.toContain("Missing Cangjie package")
 		await expect(validate("build.cj", "main() {}\n")).resolves.toBeNull()
+
+		await fs.writeFile(
+			path.join(tempDir, "cjpm.toml"),
+			'[package]\nname = "demo"\nversion = "0.1.0"\nsrc-dir = "src/main"\n',
+			"utf8",
+		)
+		await expect(new CangjieRuntimePolicy(tempDir).validateProjectStructureForWrite("build.cj")).resolves.toBeNull()
+		await expect(
+			new CangjieRuntimePolicy(tempDir).validateProjectStructureForWrite("src/build.cj"),
+		).resolves.toContain("configured source directory")
 	})
 
 	it("includes the workspace member package name in nested source packages", async () => {

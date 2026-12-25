@@ -146,6 +146,7 @@ vi.mock("vscode-languageclient/node", () => ({
 		return instance
 	}),
 	TransportKind: { stdio: 0 },
+	State: { Stopped: 1, Running: 2, Starting: 3 },
 	CloseAction: { DoNotRestart: 1, Restart: 2 },
 	ErrorAction: { Continue: 1, Shutdown: 2 },
 }))
@@ -616,6 +617,21 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		await disposePromise
 		expect(resolved).toBe(true)
 		vi.useRealTimers()
+	})
+
+	it("leaves one server behind when restarts overlap, and none after dispose", async () => {
+		mockExistsSync.mockReturnValue(true)
+		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		await client.start()
+
+		await Promise.all([client.restart(), client.restart()])
+		expect(mockClientInstances).toHaveLength(3)
+		expect(mockClientInstances.map(({ stop }) => stop.mock.calls.length)).toEqual([1, 1, 0])
+
+		await client.dispose()
+		await client.restart()
+		expect(mockClientInstances).toHaveLength(3)
 	})
 
 	it("restart resets auto-restart count and restarts", async () => {

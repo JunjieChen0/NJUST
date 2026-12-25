@@ -261,6 +261,23 @@ describe("CjlintDiagnostics", () => {
 		expect(mockOutput.appendLine).not.toHaveBeenCalledWith(expect.stringContaining("Error"))
 	})
 
+	it("checks a file that was requested while another run was in progress", async () => {
+		mockResolveCangjieToolPath.mockReturnValue("/opt/cangjie/bin/cjlint")
+		mockExistsSync.mockReturnValue(true)
+		const finish: Array<() => void> = []
+		mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: (...args: any[]) => void) => {
+			finish.push(() => cb(null, { stdout: "", stderr: "" }))
+		})
+		const first = diagnostics.lintSingleFile({ fsPath: "/test/a.cj" } as any)
+		await diagnostics.lintSingleFile({ fsPath: "/test/b.cj" } as any)
+		expect(finish).toHaveLength(1)
+
+		finish[0]!()
+		await first
+
+		expect(finish).toHaveLength(2)
+	})
+
 	it("lintWorkspace returns early when cjlint not found", async () => {
 		mockResolveCangjieToolPath.mockReturnValue(undefined)
 		await diagnostics.lintWorkspace()

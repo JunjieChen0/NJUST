@@ -24,3 +24,6 @@
 - Refuse to save modes into a file whose modes are in the wrong place instead of losing them
 - Keep a removed or reconfigured MCP server from coming back while it is still connecting, and apply a raised tool timeout at once
 - Keep the line endings of a file when a diff uses Windows line endings
+- Update group imports when a Cangjie file is moved, and leave imports of unrelated names alone
+- Show test buttons for Cangjie tests with nested or multi-line parameters, and lint every saved Cangjie file even while a check is running
+- Restart the Cangjie language server without leaving a second server behind

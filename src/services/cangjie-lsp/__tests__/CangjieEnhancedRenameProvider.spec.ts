@@ -95,7 +95,7 @@ describe("CangjieEnhancedRenameProvider", () => {
 	})
 
 	it("renames uses in string interpolations, but not in text or comments", async () => {
-		const lines = ['println("name is ${name}") // name', "let other = name"]
+		const lines = ['println("name is ${name}") // name', "let other = name", "let names = 1"]
 		const doc = {
 			fileName: "/ws/test.cj",
 			uri: { fsPath: "/ws/test.cj" },

@@ -26,13 +26,58 @@ function packagesOfPath(importPath: string): string[] {
 	return isTypeName ? [parent] : [importPath, ...(parent === "std" ? [] : [parent])]
 }
 
+/** The items of a group such as `{a.B, c.* , D as E}`; `alias` includes the word `as`. */
+function parseImportGroup(braces: string): Array<{ path: string; alias: string }> {
+	return [...braces.matchAll(/([\w.]+\*?|\*)(\s+as\s+[\w.*]+)?/g)].map(([, path, alias = ""]) => ({
+		path: path!,
+		alias,
+	}))
+}
+
+export interface ImportGroupEdit {
+	start: number
+	end: number
+	text: string
+}
+
+/**
+ * Changes group imports such as `import a.{B, C}` and `import {a.B, c.D}`. `mapPath` returns the full
+ * paths that replace one full path. Items that no longer fit the prefix of their group get a line of their own.
+ */
+export function rewriteImportGroups(source: string, mapPath: (path: string) => string[]): ImportGroupEdit[] {
+	const groups = maskCangjieSource(source).matchAll(
+		/^([ \t]*(?:\w+[ \t]+)?import\s+)(?:([\w.]+)\s*\.\s*)?(\{[^}]*\})/gm,
+	)
+	const edits: ImportGroupEdit[] = []
+	for (const { index, 0: whole, 1: keyword = "", 2: parent, 3: braces = "" } of groups) {
+		const prefix = parent ? `${parent}.` : ""
+		const before = parseImportGroup(braces).map(({ path, alias }) => ({ path: prefix + path, alias }))
+		const after = before.flatMap(({ path, alias }) => mapPath(path).map((mapped) => ({ path: mapped, alias })))
+		if (JSON.stringify(after) === JSON.stringify(before)) continue
+
+		const inGroup = after.filter(({ path }) => path.startsWith(prefix))
+		const items = inGroup.map(({ path, alias }) => path.slice(prefix.length) + alias).join(", ")
+		const lines = [
+			...(items ? [`${keyword}${prefix}{${items}}`] : []),
+			...after
+				.filter((item) => !inGroup.includes(item))
+				.map(({ path, alias }) => `${keyword.trimStart()}${path}${alias}`),
+		]
+		edits.push({ start: index, end: index + whole.length, text: lines.join("\n") })
+	}
+	return edits
+}
+
 /** Package prefixes like `std.io`, `foo.bar` (no trailing dot). */
 export function extractCangjieImportPackagePrefixes(source: string): string[] {
 	const content = maskCangjieSource(source)
 	const packages = [...content.matchAll(IMPORT_RE)].flatMap(([, importPath, braces]) => {
-		if (importPath && braces) return [importPath.replace(/\.+$/, "")]
-		if (importPath) return packagesOfPath(importPath)
-		return (braces?.match(/[\w.]+\*?/g) ?? []).filter((item) => item.includes(".")).flatMap(packagesOfPath)
+		if (!braces) return importPath ? packagesOfPath(importPath) : []
+		const prefix = importPath ? `${importPath.replace(/\.+$/, "")}.` : ""
+		return parseImportGroup(braces)
+			.map(({ path }) => prefix + path)
+			.filter((path) => path.includes("."))
+			.flatMap(packagesOfPath)
 	})
 	const legacy = [...content.matchAll(FROM_IMPORT_RE)].map((match) => match[1]!)
 	return [...new Set([...packages, ...legacy])]

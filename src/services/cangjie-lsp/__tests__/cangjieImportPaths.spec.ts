@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { extractCangjieImportPackagePrefixes } from "../cangjieImportPaths"
+import { extractCangjieImportPackagePrefixes, rewriteImportGroups } from "../cangjieImportPaths"
 
 describe("extractCangjieImportPackagePrefixes", () => {
 	it("extracts wildcard import (import x.y.*)", () => {
@@ -50,8 +50,21 @@ describe("extractCangjieImportPackagePrefixes", () => {
 		["import demo.utils.hi", ["demo.utils.hi", "demo.utils"]],
 		["import std.collection.{\n    ArrayList,\n    HashMap\n}", ["std.collection"]],
 		["import {std.collection.ArrayList, demo.utils.*}", ["std.collection", "demo.utils"]],
+		["import std.{collection.ArrayList as List, fs.*}", ["std.collection", "std.fs"]],
 	])("extracts the packages of %j", (source, expected) => {
 		expect(extractCangjieImportPackagePrefixes(source)).toEqual(expected)
+	})
+
+	it.each([
+		["import demo.foo.{A, B as C}", "import demo.new.A\nimport demo.new.B as C"],
+		["import demo.{\n\tfoo.A,\n\tbar.B\n}", "import demo.{new.A, bar.B}"],
+		["public import {demo.foo.A, std.io.*}", "public import {demo.new.A, std.io.*}"],
+		["import demo.foo.{keep, A}", "import demo.foo.{keep}\nimport demo.new.A"],
+		["import demo.foo.{keep}", undefined],
+		["// import demo.foo.{A}", undefined],
+	])("rewrites the group %j", (source, expected) => {
+		const edits = rewriteImportGroups(source, (path) => [path.replace(/^demo\.foo\.(?!keep)/, "demo.new.")])
+		expect(edits).toEqual(expected ? [{ start: 0, end: source.length, text: expected }] : [])
 	})
 
 	it("handles empty input", () => {

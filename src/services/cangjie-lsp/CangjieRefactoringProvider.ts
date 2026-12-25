@@ -6,9 +6,13 @@ import { parseCangjieDefinitions, type CangjieDef } from "../tree-sitter/cangjie
 import { t } from "../../i18n"
 import { logger } from "../../shared/logger"
 import { inferCangjiePackageFromSrcLayout } from "./cangjieSourceLayout"
+import { rewriteImportGroups } from "./cangjieImportPaths"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import { escapeRegexLiteral } from "../inline-completion/contextExtraction"
 
-const PACKAGE_DECL_RE = /^([ \t]*(?:macro\s+)?package\s+)([\w.]+)/m
+const PACKAGE_DECL_RE = /^([ \t]*(?:(?:public|protected|internal)\s+)?(?:macro\s+)?package\s+)([\w.]+)/m
+/** Definitions that other files cannot import by their name. */
+const NOT_IMPORTABLE_KINDS = new Set(["package", "import", "main", "init", "operator", "extend", "enum_case"])
 const MAX_FILES_TO_UPDATE = 2_000
 
 interface PackageMove {
@@ -65,6 +69,24 @@ function isPathWithinWorkspace(realWorkspaceRoot: string, absolutePath: string):
 		const rel = path.relative(realWorkspaceRoot, realParent)
 		return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
 	}
+}
+
+/** Names of the top-level declarations, without members and local variables. */
+function getTopLevelNames(content: string): Set<string> {
+	const definitions = parseCangjieDefinitions(content).filter((def) => !["package", "import"].includes(def.kind))
+	const isNested = (def: CangjieDef, position: number) =>
+		definitions.some(
+			(outer, i) =>
+				i !== position &&
+				outer.startLine <= def.startLine &&
+				def.endLine <= outer.endLine &&
+				(outer.startLine < def.startLine || def.endLine < outer.endLine || i < position),
+		)
+	return new Set(
+		definitions
+			.filter((def, position) => !NOT_IMPORTABLE_KINDS.has(def.kind) && !isNested(def, position))
+			.map((def) => def.name),
+	)
 }
 
 /**
@@ -198,12 +220,14 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 
 		const content = fs.readFileSync(sourceUri.fsPath, "utf-8")
 
-		const oldPackage = content.match(PACKAGE_DECL_RE)?.[2] ?? inferCangjiePackageFromSrcLayout(sourceUri)
+		const declaration = maskCangjieSource(content).match(PACKAGE_DECL_RE)
+		const oldPackage = declaration?.[2] ?? inferCangjiePackageFromSrcLayout(sourceUri)
 		const newPackage = inferCangjiePackageFromSrcLayout(vscode.Uri.file(absTarget))
 
 		let updatedContent = content
-		if (oldPackage && newPackage && oldPackage !== newPackage) {
-			updatedContent = content.replace(PACKAGE_DECL_RE, (_match, prefix: string) => prefix + newPackage)
+		if (declaration && oldPackage && newPackage && oldPackage !== newPackage) {
+			const nameStart = declaration.index! + declaration[1]!.length
+			updatedContent = content.slice(0, nameStart) + newPackage + content.slice(nameStart + oldPackage.length)
 		}
 
 		// Write using O_EXCL to avoid following symlinks on the final path
@@ -245,7 +269,7 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 			await this.updateImportReferences({
 				oldPackage,
 				newPackage,
-				movedSymbols: new Set(parseCangjieDefinitions(content).map((def) => def.name)),
+				movedSymbols: getTopLevelNames(content),
 				oldPackageHasFiles: fs.readdirSync(path.dirname(sourceUri.fsPath)).some((name) => name.endsWith(".cj")),
 			})
 		}
@@ -265,10 +289,27 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 			`^(\\s*(?:\\w+\\s+)?import\\s+)${escapeRegexLiteral(move.oldPackage)}\\.(\\*|\\w+)(\\s+as\\s+\\w+)?\\s*(?=//|$)`,
 		)
 
+		const movePath = (importPath: string): string[] => {
+			const lastDot = importPath.lastIndexOf(".")
+			if (importPath.slice(0, lastDot) !== move.oldPackage) return [importPath]
+			const imported = importPath.slice(lastDot + 1)
+			const updated = `${move.newPackage}.${imported}`
+			if (!move.oldPackageHasFiles || move.movedSymbols.has(imported)) return [updated]
+			return imported === "*" ? [importPath, updated] : [importPath]
+		}
+
 		for (const uri of files) {
 			try {
 				const doc = await vscode.workspace.openTextDocument(uri)
 				const text = doc.getText()
+
+				const positionAt = (offset: number) => {
+					const before = text.slice(0, offset).split("\n")
+					return new vscode.Position(before.length - 1, before.at(-1)!.length)
+				}
+				for (const { start, end, text: updated } of rewriteImportGroups(text, movePath)) {
+					edit.replace(uri, new vscode.Range(positionAt(start), positionAt(end)), updated)
+				}
 				if (!text.includes(move.oldPackage)) continue
 
 				const lines = text.split(/\r?\n/)

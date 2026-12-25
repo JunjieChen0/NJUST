@@ -90,9 +90,13 @@ export class CjlintDiagnostics implements vscode.Disposable {
 	private async lintPendingFiles(): Promise<void> {
 		// The run in progress picks up whatever is added meanwhile.
 		if (this.running) return
-		for (let next = this.takePending(); next; next = this.takePending()) {
-			await this.lintSingleFile(next)
-		}
+		const next = this.takePending()
+		if (next) await this.lintSingleFile(next)
+	}
+
+	private finishRun(): void {
+		this.running = false
+		void this.lintPendingFiles()
 	}
 
 	private takePending(): vscode.Uri | undefined {
@@ -106,7 +110,10 @@ export class CjlintDiagnostics implements vscode.Disposable {
 	 * the findings for other files are dropped.
 	 */
 	async lintSingleFile(uri: vscode.Uri): Promise<void> {
-		if (this.running) return
+		if (this.running) {
+			this.pendingUris.set(uri.fsPath, uri)
+			return
+		}
 		this.running = true
 		const t0 = Date.now()
 
@@ -164,7 +171,7 @@ export class CjlintDiagnostics implements vscode.Disposable {
 			this.outputChannel.appendLine(`[CjLint] Error (single file): ${message}`)
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
 		} finally {
-			this.running = false
+			this.finishRun()
 		}
 	}
 
@@ -241,7 +248,7 @@ export class CjlintDiagnostics implements vscode.Disposable {
 			this.outputChannel.appendLine(`[CjLint] Error: ${message}`)
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
 		} finally {
-			this.running = false
+			this.finishRun()
 		}
 	}
 
@@ -339,6 +346,7 @@ export class CjlintDiagnostics implements vscode.Disposable {
 		if (this.debounceTimer) {
 			clearTimeout(this.debounceTimer)
 		}
+		this.pendingUris.clear()
 		this.disposables.forEach((d) => d.dispose())
 	}
 }

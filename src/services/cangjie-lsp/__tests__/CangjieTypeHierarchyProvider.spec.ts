@@ -25,7 +25,7 @@ const FILES: Record<string, string[]> = {
 		"public interface Sized<T> {}",
 		"public open class Base {}",
 		"class Item<T> <: Base & Sized<Array<T>> & Named where T <: Other {}",
-		"class Unrelated {}",
+		"class Unrelated<T> where T <: Named & Base {}",
 	],
 	"/ws/b.cj": ["package demo", "interface Other {}", "struct Point <: Named {", "    let x = 1", "}"],
 }

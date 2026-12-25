@@ -30,7 +30,7 @@ const FILES: Record<string, string[]> = {
 		"    return x + helper()",
 		"}",
 		"func second(): Int64 {",
-		"    return helper() + first()",
+		"    return helper() + first() // second()",
 		"}",
 	],
 	"/ws/b.cj": ["package demo", "main(): Int64 {", "    return second()", "}"],
@@ -48,7 +48,7 @@ function documentFor(filePath: string) {
 			)
 			return match && { word: match[0] }
 		},
-		getText: (range: { word: string }) => range.word,
+		getText: (range?: { word: string }) => range?.word ?? lines.join("\n"),
 	} as any
 }
 

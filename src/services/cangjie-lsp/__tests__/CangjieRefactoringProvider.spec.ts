@@ -749,6 +749,26 @@ describe("CangjieRefactoringProvider", () => {
 			expect(mockFindFiles).toHaveBeenCalledWith("**/*.cj", "**/target/**", 2_000)
 		})
 
+		it("moves group imports of top-level names, but not of members with the same name", async () => {
+			mockGetWorkspaceFolder.mockReturnValue({ uri: { fsPath: "/workspace" } })
+			mockShowInputBox.mockResolvedValueOnce("src/bar/A.cj")
+			mockProject(
+				"/*\npackage old\n*/\ninternal package demo.foo\n\nclass A {\n\tfunc reset(): Unit {\n\t\tlet n = 0\n\t}\n}",
+			)
+			mockReaddirSync.mockReturnValue(["B.cj"])
+			mockFindFiles.mockResolvedValue([{ fsPath: "/workspace/src/other/B.cj" }])
+			mockOpenTextDocument.mockResolvedValue({
+				getText: () => "import demo.foo.reset\nimport demo.foo.{A, reset}\n",
+			})
+
+			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" })
+
+			expect(mockWriteSync.mock.calls[0][1]).toContain("package old\n*/\ninternal package demo.bar\n")
+			const edit = mockApplyEdit.mock.calls[0][0]
+			expect(edit.replace).toHaveBeenCalledTimes(1)
+			expect(edit.replace.mock.calls[0][2]).toBe("import demo.foo.{reset}\nimport demo.bar.A")
+		})
+
 		it("skips unreadable files gracefully", async () => {
 			mockGetWorkspaceFolder.mockReturnValue({
 				uri: { fsPath: "/workspace" },
