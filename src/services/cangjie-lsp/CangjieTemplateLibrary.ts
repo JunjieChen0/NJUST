@@ -19,27 +19,20 @@ export interface TemplateParam {
 }
 
 export type CangjieTemplateCategory =
-	| "executable"
-	| "library"
-	| "http-server"
-	| "cli-tool"
-	| "data-processing"
-	| "testing"
-	| "concurrency"
+	"executable" | "library" | "http-server" | "cli-tool" | "data-processing" | "testing" | "concurrency"
 
 // ---------------------------------------------------------------------------
 // Built-in templates
 // ---------------------------------------------------------------------------
 
-const BUILTIN_TEMPLATES: CangjieTemplate[] = [
+/** A function, because the translations are not loaded yet when this module is. */
+const createBuiltinTemplates = (): CangjieTemplate[] => [
 	{
 		id: "exec-hello",
 		title: t("templates.cangjie.hello_world_title"),
 		category: "executable",
 		description: t("templates.cangjie.hello_world_desc"),
 		body: `package {{packageName}}
-
-import std.console.*
 
 main(): Int64 {
     println("Hello, {{projectName}}!")
@@ -59,25 +52,30 @@ main(): Int64 {
 		body: `package {{packageName}}
 
 import std.net.*
-import std.io.*
-import std.console.*
 
 main(): Int64 {
-    let server = ServerSocket({{port}})
-    println("Listening on port {{port}}…")
-    while (true) {
-        let client = server.accept()
-        spawn {
-            handleClient(client)
+    try (server = TcpServerSocket(bindAt: {{port}})) {
+        server.bind()
+        println("Listening on port {{port}}…")
+        while (true) {
+            let client = server.accept()
+            spawn {
+                handleClient(client)
+            }
         }
     }
     return 0
 }
 
-func handleClient(client: Socket): Unit {
-    // This is a template placeholder - actual implementation would read request and write response
-    // The socket is closed after template generation to allow users to fill in their own logic
-    client.close()
+func handleClient(client: TcpSocket): Unit {
+    try (socket = client) {
+        // Reads the start of the request; parse it here to route by method and path.
+        let buffer = Array<UInt8>(4096, repeat: 0)
+        socket.read(buffer)
+        let body = "Hello from {{packageName}}"
+        let head = "HTTP/1.1 200 OK\\r\\nContent-Length: \${body.size}\\r\\nConnection: close\\r\\n\\r\\n"
+        socket.write((head + body).toArray())
+    }
 }
 `,
 		params: [
@@ -92,19 +90,15 @@ func handleClient(client: Socket): Unit {
 		description: t("templates.cangjie.cli_tool_desc"),
 		body: `package {{packageName}}
 
-import std.console.*
-import std.env.*
-
-main(): Int64 {
-    let args = getArgs()
-    if (args.size < 2) {
+main(args: Array<String>): Int64 {
+    if (args.size < 1) {
         println("Usage: {{toolName}} <command>")
         return 1
     }
-    let command = args[1]
+    let command = args[0]
     match (command) {
         case "help" => printHelp()
-        case _ => println("Unknown command: \\(command)")
+        case _ => println("Unknown command: \${command}")
     }
     return 0
 }
@@ -157,21 +151,20 @@ class {{testClassName}} {
 		body: `package {{packageName}}
 
 import std.collection.*
-import std.console.*
 
 main(): Int64 {
-    var items = ArrayList<String>()
-    items.append("alpha")
-    items.append("beta")
-    items.append("gamma")
+    let items = ArrayList<String>()
+    items.add("alpha")
+    items.add("beta")
+    items.add("gamma")
 
-    var counts = HashMap<String, Int64>()
+    let counts = HashMap<String, Int64>()
     for (item in items) {
-        counts[item] = (counts.getOrDefault(item, 0)) + 1
+        counts[item] = (counts.get(item) ?? 0) + 1
     }
 
     for ((k, v) in counts) {
-        println("\\(k): \\(v)")
+        println("\${k}: \${v}")
     }
     return 0
 }
@@ -185,29 +178,42 @@ main(): Int64 {
 		description: t("templates.cangjie.concurrency_desc"),
 		body: `package {{packageName}}
 
+import std.collection.*
 import std.sync.*
-import std.console.*
-import std.time.*
+
+class Counter {
+    private let mutex = Mutex()
+    private var value = 0
+
+    public func increment(): Unit {
+        synchronized(mutex) {
+            value++
+        }
+    }
+
+    public func get(): Int64 {
+        synchronized(mutex) {
+            return value
+        }
+    }
+}
 
 main(): Int64 {
-    let mutex = ReentrantMutex()
-    var counter = 0
-
-    let threads = ArrayList<Thread>()
+    let counter = Counter()
+    let futures = ArrayList<Future<Unit>>()
     for (_ in 0..{{threadCount}}) {
-        let t = spawn {
-            for (_ in 0..1000) {
-                mutex.lock()
-                counter++
-                mutex.unlock()
+        futures.add(
+            spawn {
+                for (_ in 0..1000) {
+                    counter.increment()
+                }
             }
-        }
-        threads.append(t)
+        )
     }
-    for (t in threads) {
-        t.join()
+    for (future in futures) {
+        future.get()
     }
-    println("Counter: \\(counter)")
+    println("Counter: \${counter.get()}")
     return 0
 }
 `,
@@ -252,7 +258,7 @@ public class {{className}} {
 // ---------------------------------------------------------------------------
 
 export class CangjieTemplateLibrary {
-	private templates: CangjieTemplate[] = [...BUILTIN_TEMPLATES]
+	private templates: CangjieTemplate[] = createBuiltinTemplates()
 
 	/**
 	 * Load additional templates from a JSON file (project-local customization).
@@ -289,7 +295,7 @@ export class CangjieTemplateLibrary {
 		let result = template.body
 		for (const param of template.params) {
 			const value = values[param.name] ?? param.defaultValue
-			result = result.replace(new RegExp(`\\{\\{${param.name}\\}\\}`, "g"), value)
+			result = result.replaceAll(`{{${param.name}}}`, () => value)
 		}
 		return result
 	}

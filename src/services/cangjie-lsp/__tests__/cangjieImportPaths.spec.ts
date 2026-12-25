@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { extractCangjieImportPackagePrefixes, posixPathMatchesImportPackage } from "../cangjieImportPaths"
+import { extractCangjieImportPackagePrefixes } from "../cangjieImportPaths"
 
 describe("extractCangjieImportPackagePrefixes", () => {
 	it("extracts wildcard import (import x.y.*)", () => {
@@ -42,6 +42,18 @@ describe("extractCangjieImportPackagePrefixes", () => {
 		expect(result).toEqual(["std.io", "std.collection", "std.math"])
 	})
 
+	it.each([
+		["import std.collection.ArrayList", ["std.collection"]],
+		["import std.collection.HashMap as Map // note", ["std.collection"]],
+		["public import demo.utils.*", ["demo.utils"]],
+		["import std.math", ["std.math"]],
+		["import demo.utils.hi", ["demo.utils.hi", "demo.utils"]],
+		["import std.collection.{\n    ArrayList,\n    HashMap\n}", ["std.collection"]],
+		["import {std.collection.ArrayList, demo.utils.*}", ["std.collection", "demo.utils"]],
+	])("extracts the packages of %j", (source, expected) => {
+		expect(extractCangjieImportPackagePrefixes(source)).toEqual(expected)
+	})
+
 	it("handles empty input", () => {
 		expect(extractCangjieImportPackagePrefixes("")).toEqual([])
 	})
@@ -49,43 +61,5 @@ describe("extractCangjieImportPackagePrefixes", () => {
 	it("ignores indented lines that don't match", () => {
 		const result = extractCangjieImportPackagePrefixes("// import std.io.*\n  x = 1")
 		expect(result).toEqual([])
-	})
-})
-
-describe("posixPathMatchesImportPackage", () => {
-	it("matches exact path", () => {
-		expect(posixPathMatchesImportPackage("std/io/file.cj", "std.io")).toBe(true)
-	})
-
-	it("matches path with prefix directory", () => {
-		expect(posixPathMatchesImportPackage("src/std/io/file.cj", "std.io")).toBe(true)
-	})
-
-	it("matches path with subdirectory", () => {
-		expect(posixPathMatchesImportPackage("std/io/sub/file.cj", "std.io")).toBe(true)
-	})
-
-	it("matches path ending with package", () => {
-		expect(posixPathMatchesImportPackage("project/src/std/io", "std.io")).toBe(true)
-	})
-
-	it("rejects substring false positive (utils vs my_utils)", () => {
-		expect(posixPathMatchesImportPackage("my_utils/file.cj", "utils")).toBe(false)
-	})
-
-	it("rejects empty needle", () => {
-		expect(posixPathMatchesImportPackage("any/path.cj", "")).toBe(false)
-	})
-
-	it("normalizes backslashes", () => {
-		expect(posixPathMatchesImportPackage("std\\io\\file.cj", "std.io")).toBe(true)
-	})
-
-	it("strips leading slashes", () => {
-		expect(posixPathMatchesImportPackage("/std/io/file.cj", "std.io")).toBe(true)
-	})
-
-	it("rejects non-matching path", () => {
-		expect(posixPathMatchesImportPackage("other/module/file.cj", "std.io")).toBe(false)
 	})
 })

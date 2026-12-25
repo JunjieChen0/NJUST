@@ -75,6 +75,13 @@ describe("CangjieSemanticTokensProvider", () => {
 		expect(pushedTokens[0].tokenType).toBe("type")
 	})
 
+	it("marks the declared name, not the same letter inside the keyword", async () => {
+		mockParseCangjieDefinitions.mockReturnValue([{ kind: "let", name: "t", startLine: 0 }])
+		await new CangjieSemanticTokensProvider().provideDocumentSemanticTokens(createMockDocument(["let t = 1"]))
+		// The mocked Range keeps only its first two arguments: line and start column.
+		expect(pushedTokens[0]!.range).toMatchObject({ start: 0, end: 4 })
+	})
+
 	it("generates function token for func definition", async () => {
 		mockParseCangjieDefinitions.mockReturnValue([{ kind: "func", name: "main", startLine: 0 }])
 		const provider = new CangjieSemanticTokensProvider()

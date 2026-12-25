@@ -51,6 +51,7 @@ vi.mock("vscode", () => ({
 		constructor(
 			public command: string,
 			public args: string[],
+			public options?: unknown,
 		) {}
 	},
 	DebugConfigurationProviderTriggerKind: { Initial: 1, Dynamic: 2 },
@@ -72,7 +73,15 @@ vi.mock("fs", async () => {
 	}
 })
 
+const cjdb = vi.hoisted(() => ({ help: "OPTIONS:\n  --dap" }))
+vi.mock("child_process", () => ({
+	execFile: vi.fn((_file: string, _args: string[], _options: unknown, done: (...result: unknown[]) => void) =>
+		done(null, { stdout: cjdb.help, stderr: "" }),
+	),
+}))
+
 vi.mock("../cangjieToolUtils", () => ({
+	buildCangjieToolEnv: vi.fn().mockReturnValue({ CANGJIE_HOME: "/opt/cangjie", UNSET: undefined }),
 	detectCangjieHome: vi.fn().mockReturnValue(undefined),
 }))
 
@@ -171,26 +180,26 @@ describe("CangjieDebugAdapterFactory", () => {
 			expect(typeof CangjieDebugAdapterFactory).toBe("function")
 		})
 
-		it("createDebugAdapterDescriptor returns undefined when cangjieHome not found", () => {
+		it("createDebugAdapterDescriptor returns undefined when cangjieHome not found", async () => {
 			vi.mocked(detectCangjieHome).mockReturnValue(undefined)
 			const factory = new CangjieDebugAdapterFactory()
 			const session = { configuration: {} } as any
-			const result = factory.createDebugAdapterDescriptor(session, undefined)
+			const result = await factory.createDebugAdapterDescriptor(session, undefined)
 			expect(result).toBeUndefined()
 			expect(mockShowErrorMessage).toHaveBeenCalled()
 		})
 
-		it("createDebugAdapterDescriptor returns undefined when debugger not found", () => {
+		it("createDebugAdapterDescriptor returns undefined when debugger not found", async () => {
 			vi.mocked(detectCangjieHome).mockReturnValue("/opt/cangjie")
 			mockExistsSync.mockReturnValue(false)
 			const factory = new CangjieDebugAdapterFactory()
 			const session = { configuration: {} } as any
-			const result = factory.createDebugAdapterDescriptor(session, undefined)
+			const result = await factory.createDebugAdapterDescriptor(session, undefined)
 			expect(result).toBeUndefined()
 			expect(mockShowErrorMessage).toHaveBeenCalled()
 		})
 
-		it("createDebugAdapterDescriptor returns DebugAdapterExecutable when debugger found", () => {
+		it("createDebugAdapterDescriptor returns DebugAdapterExecutable when debugger found", async () => {
 			vi.mocked(detectCangjieHome).mockReturnValue("/opt/cangjie")
 			mockExistsSync.mockImplementation((p: string) => {
 				if (p.includes("cjdb")) return true
@@ -198,13 +207,30 @@ describe("CangjieDebugAdapterFactory", () => {
 			})
 			const factory = new CangjieDebugAdapterFactory()
 			const session = { configuration: {} } as any
-			const result = factory.createDebugAdapterDescriptor(session, undefined)
+			const result = await factory.createDebugAdapterDescriptor(session, undefined)
 			expect(result).toBeDefined()
 			expect((result as any).command).toContain("cjdb")
 			expect((result as any).args).toContain("--dap")
+			expect((result as any).options).toEqual({ env: { CANGJIE_HOME: "/opt/cangjie" } })
 		})
 
-		it("createDebugAdapterDescriptor filters debugger args", () => {
+		it("explains that a command line only cjdb cannot be used", async () => {
+			vi.mocked(detectCangjieHome).mockReturnValue("/opt/cangjie")
+			mockExistsSync.mockReturnValue(true)
+			const { help } = cjdb
+			cjdb.help = "OVERVIEW: LLDB"
+			try {
+				const session = { configuration: {} } as any
+				expect(
+					await new CangjieDebugAdapterFactory().createDebugAdapterDescriptor(session, undefined),
+				).toBeUndefined()
+				expect(mockShowErrorMessage).toHaveBeenCalledWith("errors.cangjie_lsp.debugger_without_dap")
+			} finally {
+				cjdb.help = help
+			}
+		})
+
+		it("createDebugAdapterDescriptor filters debugger args", async () => {
 			vi.mocked(detectCangjieHome).mockReturnValue("/opt/cangjie")
 			mockExistsSync.mockImplementation((p: string) => {
 				if (p.includes("cjdb")) return true
@@ -214,7 +240,7 @@ describe("CangjieDebugAdapterFactory", () => {
 			const session = {
 				configuration: { debuggerArgs: ["--verbose", "bad-arg", "--port=1234"] },
 			} as any
-			const result = factory.createDebugAdapterDescriptor(session, undefined)
+			const result = await factory.createDebugAdapterDescriptor(session, undefined)
 			expect(result).toBeDefined()
 			// --verbose and --port=1234 are valid, "bad-arg" is filtered
 			const args = (result as any).args as string[]

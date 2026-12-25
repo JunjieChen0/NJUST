@@ -1,46 +1,30 @@
 /**
  * Pure helpers for extracting Cangjie import package prefixes from source text.
- * Shared by prompt context and symbol index (no vscode dependency).
+ * Used for prompt context (no vscode dependency).
  */
 
-const IMPORT_REGEX = /^\s*import\s+([\w.]+)\.\*?\s*$/gm
-const IMPORT_BRACE_REGEX = /^\s*import\s+([\w.]+)\s*(?=\{)/gm
-const FROM_IMPORT_REGEX = /^\s*from\s+([\w.]+)\s+import\s+/gm
+/** `import a.b.*`, `import a.b.{C, d.*}`, `import {a.b.C, d.*}`, each with an optional access modifier. */
+const IMPORT_RE =
+	/^[ \t]*(?:(?:public|protected|internal|private)[ \t]+)?import[ \t]+(?:([\w.]+(?:\*)?)[ \t]*)?(\{[^}]*\})?/gm
+const FROM_IMPORT_RE = /^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+/gm
+
+/** Packages a dotted path may refer to: whether `a.b.c` names a package or a declaration is not visible here. */
+function packagesOfPath(importPath: string): string[] {
+	if (importPath.endsWith(".*")) return [importPath.slice(0, -2)]
+	const lastDot = importPath.lastIndexOf(".")
+	if (lastDot === -1) return [importPath]
+	const parent = importPath.slice(0, lastDot)
+	const isTypeName = /^[A-Z]/.test(importPath.slice(lastDot + 1))
+	return isTypeName ? [parent] : [importPath, ...(parent === "std" ? [] : [parent])]
+}
 
 /** Package prefixes like `std.io`, `foo.bar` (no trailing dot). */
 export function extractCangjieImportPackagePrefixes(content: string): string[] {
-	const imports: string[] = []
-	let match: RegExpExecArray | null
-
-	IMPORT_REGEX.lastIndex = 0
-	while ((match = IMPORT_REGEX.exec(content)) !== null) {
-		imports.push(match[1]!)
-	}
-
-	IMPORT_BRACE_REGEX.lastIndex = 0
-	while ((match = IMPORT_BRACE_REGEX.exec(content)) !== null) {
-		imports.push(match[1]!.replace(/\.+$/, ""))
-	}
-
-	FROM_IMPORT_REGEX.lastIndex = 0
-	while ((match = FROM_IMPORT_REGEX.exec(content)) !== null) {
-		imports.push(match[1]!)
-	}
-
-	return [...new Set(imports)]
-}
-
-/**
- * True if `posixRelPath` (forward slashes) plausibly belongs to package `pkg` (`a.b.c` → `a/b/c`).
- * Avoids substring false positives (e.g. `utils` vs `my_utils`).
- */
-export function posixPathMatchesImportPackage(posixRelPath: string, pkg: string): boolean {
-	const norm = posixRelPath.replace(/\\/g, "/").replace(/^\/+/, "")
-	const needle = pkg.replace(/\./g, "/")
-	if (!needle) return false
-	if (norm === needle) return true
-	if (norm.startsWith(needle + "/")) return true
-	if (norm.includes("/" + needle + "/")) return true
-	if (norm.endsWith("/" + needle)) return true
-	return false
+	const packages = [...content.matchAll(IMPORT_RE)].flatMap(([, importPath, braces]) => {
+		if (importPath && braces) return [importPath.replace(/\.+$/, "")]
+		if (importPath) return packagesOfPath(importPath)
+		return (braces?.match(/[\w.]+\*?/g) ?? []).filter((item) => item.includes(".")).flatMap(packagesOfPath)
+	})
+	const legacy = [...content.matchAll(FROM_IMPORT_RE)].map((match) => match[1]!)
+	return [...new Set([...packages, ...legacy])]
 }

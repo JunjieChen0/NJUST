@@ -11,7 +11,6 @@ import {
 	type CangjieSymbolVisibility,
 } from "../tree-sitter/cangjieParser"
 import { Package } from "../../shared/package"
-import { extractCangjieImportPackagePrefixes, posixPathMatchesImportPackage } from "./cangjieImportPaths"
 import { getErrorMessage } from "../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
@@ -25,7 +24,6 @@ interface PrefixTrieNode {
 }
 
 const INDEX_VERSION = 5
-const DEPENDENCY_REBUILD_DELAY_MS = 1_000
 const REFERENCE_RE = /\b([A-Z]\w+|[a-z_]\w*)\b/g
 
 /**
@@ -97,10 +95,6 @@ interface IndexData {
 	files: Record<string, FileEntry>
 }
 
-function getPackageName(symbols: SymbolEntry[] | undefined): string | undefined {
-	return symbols?.find((sym) => sym.kind === "package")?.name
-}
-
 export class CangjieSymbolIndex implements vscode.Disposable {
 	private static instance: CangjieSymbolIndex | undefined
 
@@ -113,18 +107,10 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 	private flushTimer: ReturnType<typeof setTimeout> | undefined
 	private readonly reindexDebounceMs = 400
 	private reindexTimers = new Map<string, ReturnType<typeof setTimeout>>()
-	private dependencyRebuildTimer: ReturnType<typeof setTimeout> | undefined
 	private indexing = false
-	/** mtime-scored raw lines for hot-path reference scans. LRU-evicted at MAX_READ_FILE_CACHE. */
-	private static readonly MAX_READ_FILE_CACHE = 200
 	/** Deduplicates reindex error logs (per file, per session). */
 	private _loggedIndexErrors = new Set<string>()
-	private readFileCache = new Map<string, { mtime: number; lines: string[] }>()
 	private referenceIndex = new Map<string, ReferenceEntry[]>()
-	private dependencyCache = new Map<string, string[]>()
-	private reverseDependencyCache = new Map<string, string[]>()
-	/** package name → Set of file paths belonging to that package (for O(1) import resolution). */
-	private packageToFilesIndex = new Map<string, Set<string>>()
 	private directoryIndex = new Map<string, Set<string>>()
 	private _fileCount = 0
 	private _symbolCount = 0
@@ -223,7 +209,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 				const parsed = JSON.parse(raw) as IndexData
 				if (parsed.version === INDEX_VERSION) {
 					this.data = parsed
-					this.readFileCache.clear()
 					this.rebuildNameIndex()
 					this.outputChannel.appendLine(
 						`[SymbolIndex] Loaded index with ${Object.keys(this.data.files).length} files`,
@@ -264,7 +249,7 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 				}
 			}
 		}
-		this.rebuildDependencyCaches()
+		this.rebuildPrefixTrie()
 		this.rebuildConversionEdges()
 	}
 
@@ -326,56 +311,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 	getConversionHintForTypes(fromTypeKey: string, toTypeKey: string): string | null {
 		if (!fromTypeKey || !toTypeKey) return null
 		return this.conversionEdgeMap.get(`${fromTypeKey}|${toTypeKey}`) ?? null
-	}
-
-	private rebuildPackageToFilesIndex(): void {
-		this.packageToFilesIndex.clear()
-		for (const [filePath, entry] of Object.entries(this.data.files)) {
-			for (const sym of entry.symbols) {
-				if (sym.kind === "package") {
-					const pkg = sym.name
-					let set = this.packageToFilesIndex.get(pkg)
-					if (!set) {
-						set = new Set()
-						this.packageToFilesIndex.set(pkg, set)
-					}
-					set.add(filePath)
-				}
-			}
-		}
-	}
-
-	private rebuildDependencyCaches(): void {
-		this.dependencyCache.clear()
-		this.reverseDependencyCache.clear()
-		this.rebuildPackageToFilesIndex()
-		this.rebuildPrefixTrie()
-		for (const filePath of Object.keys(this.data.files)) {
-			this.updateDependenciesForFile(filePath)
-		}
-	}
-
-	private removeDependenciesForFile(filePath: string): void {
-		const oldDeps = this.dependencyCache.get(filePath) ?? []
-		for (const dep of oldDeps) {
-			const arr = this.reverseDependencyCache.get(dep)
-			if (!arr) continue
-			const next = arr.filter((f) => f !== filePath)
-			if (next.length > 0) this.reverseDependencyCache.set(dep, next)
-			else this.reverseDependencyCache.delete(dep)
-		}
-		this.dependencyCache.delete(filePath)
-	}
-
-	private updateDependenciesForFile(filePath: string): void {
-		this.removeDependenciesForFile(filePath)
-		const deps = this.computeFileDependencies(filePath)
-		this.dependencyCache.set(filePath, deps)
-		for (const dep of deps) {
-			const arr = this.reverseDependencyCache.get(dep) ?? []
-			arr.push(filePath)
-			this.reverseDependencyCache.set(dep, arr)
-		}
 	}
 
 	private addFileToDirectoryIndex(filePath: string): void {
@@ -515,8 +450,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			for (const f of staleFiles) {
 				this.removeFileEntry(f)
 			}
-			if (updated > 0 || staleFiles.length > 0) this.rebuildDependencyCaches()
-
 			if (updated > 0 || staleFiles.length > 0) {
 				this.scheduleSave()
 			}
@@ -573,8 +506,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		try {
 			const stat = fs.statSync(filePath)
 			const content = fs.readFileSync(filePath, "utf-8")
-			this.evictOldestFromReadFileCache()
-			this.readFileCache.set(filePath, { mtime: stat.mtimeMs, lines: content.split("\n") })
 			const defs = this.useCjcAst
 				? await parseCangjieWithFallback(filePath, content)
 				: parseCangjieDefinitions(content)
@@ -615,7 +546,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			if (oldEntry) {
 				this.removeFromNameIndex(oldEntry.symbols)
 				this.removeReferencesFromIndex(filePath, oldEntry.references)
-				this.removeDependenciesForFile(filePath)
 				this.removeFileFromDirectoryIndex(filePath)
 			} else {
 				this._fileCount++
@@ -624,10 +554,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			this.addFileToDirectoryIndex(filePath)
 			this.addToNameIndex(symbols)
 			this.addReferencesToIndex(filePath, references)
-			if (!this.indexing) {
-				this.updateDependenciesForFile(filePath)
-				if (getPackageName(oldEntry?.symbols) !== getPackageName(symbols)) this.scheduleDependencyRebuild()
-			}
 			this.scheduleSave()
 		} catch (err) {
 			// File may have been deleted or be unreadable
@@ -643,53 +569,17 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		// fullIndex drops files that no longer exist when it finishes
 		if (this.indexing || !this.data.files[filePath]) return
 		this.removeFileEntry(filePath)
-		this.scheduleDependencyRebuild()
-	}
-
-	/** Which files a package import refers to changed; one rebuild covers a burst of changes. */
-	private scheduleDependencyRebuild(): void {
-		clearTimeout(this.dependencyRebuildTimer)
-		this.dependencyRebuildTimer = setTimeout(() => {
-			this.dependencyRebuildTimer = undefined
-			this.rebuildDependencyCaches()
-		}, DEPENDENCY_REBUILD_DELAY_MS)
 	}
 
 	private removeFileEntry(filePath: string): void {
-		this.readFileCache.delete(filePath)
 		const entry = this.data.files[filePath]
 		if (entry) {
 			this.removeFromNameIndex(entry.symbols)
 			this.removeReferencesFromIndex(filePath, entry.references)
-			this.removeDependenciesForFile(filePath)
 			this.removeFileFromDirectoryIndex(filePath)
 			delete this.data.files[filePath]
 			this._fileCount = Math.max(0, this._fileCount - 1)
 			this.scheduleSave()
-		}
-	}
-
-	private evictOldestFromReadFileCache(): void {
-		if (this.readFileCache.size >= CangjieSymbolIndex.MAX_READ_FILE_CACHE) {
-			const oldest = this.readFileCache.keys().next().value
-			if (oldest !== undefined) this.readFileCache.delete(oldest)
-		}
-	}
-
-	private getFileLinesCached(filePath: string): string | null {
-		try {
-			const st = fs.statSync(filePath)
-			const hit = this.readFileCache.get(filePath)
-			if (hit && hit.mtime === st.mtimeMs) {
-				return hit.lines.join("\n")
-			}
-			const content = fs.readFileSync(filePath, "utf-8")
-			const lines = content.split("\n")
-			this.evictOldestFromReadFileCache()
-			this.readFileCache.set(filePath, { mtime: st.mtimeMs, lines })
-			return content
-		} catch {
-			return null
 		}
 	}
 
@@ -809,56 +699,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		return this._symbolCount
 	}
 
-	// ── Cross-file dependency graph queries ──
-
-	/**
-	 * O(I) lookup using packageToFilesIndex. Each import prefix is matched
-	 * against the package→files reverse index, avoiding the old O(N*M) scan.
-	 */
-	private computeFileDependencies(filePath: string): string[] {
-		try {
-			const raw = this.getFileLinesCached(filePath)
-			if (raw === null) return []
-			const importedPackages = new Set(extractCangjieImportPackagePrefixes(raw))
-			if (importedPackages.size === 0) return []
-
-			const depFiles = new Set<string>()
-			// Fast path: iterate only over import package names, use reverse index.
-			for (const pkg of importedPackages) {
-				const candidates = this.packageToFilesIndex.get(pkg)
-				if (!candidates) continue
-				for (const fp of candidates) {
-					if (fp === filePath) continue
-					// Verify the path still matches (guard against stale index entries).
-					const relPath = fp.replace(/\\/g, "/")
-					if (posixPathMatchesImportPackage(relPath, pkg)) {
-						depFiles.add(fp)
-					}
-				}
-			}
-			return [...depFiles]
-		} catch {
-			return []
-		}
-	}
-
-	/**
-	 * Extract import paths from a file and map them to indexed files.
-	 * Returns files that the given file depends on (imports from).
-	 */
-	getFileDependencies(filePath: string): string[] {
-		return this.dependencyCache.get(filePath) ?? []
-	}
-
-	/**
-	 * Find all files that import/reference symbols defined in the given file.
-	 * These are the "reverse dependencies" — files that would break if the
-	 * given file's API changes.
-	 */
-	getReverseDependencies(filePath: string): string[] {
-		return this.reverseDependencyCache.get(filePath) ?? []
-	}
-
 	/**
 	 * Symbols declared with `public` in signature (API surface; default visibility is package-internal).
 	 */
@@ -880,7 +720,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		if (this.flushTimer) {
 			clearTimeout(this.flushTimer)
 		}
-		clearTimeout(this.dependencyRebuildTimer)
 		for (const t of this.reindexTimers.values()) {
 			clearTimeout(t)
 		}

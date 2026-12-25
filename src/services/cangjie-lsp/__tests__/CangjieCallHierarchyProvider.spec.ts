@@ -4,73 +4,129 @@ vi.mock("vscode", () => ({
 	SymbolKind: { Constructor: 9, Function: 12, Interface: 11, Enum: 10, Class: 4 },
 	Uri: { file: (p: string) => ({ fsPath: p }) },
 	Range: class {
-		constructor(
-			public start: unknown,
-			public end: unknown,
-		) {}
+		start: { line: number; character: number }
+		end: { line: number; character: number }
+		constructor(startLine: number, startCharacter: number, endLine: number, endCharacter: number) {
+			this.start = { line: startLine, character: startCharacter }
+			this.end = { line: endLine, character: endCharacter }
+		}
 	},
-	Position: class {
-		constructor(
-			public line: number,
-			public character: number,
-		) {}
-	},
+	workspace: { openTextDocument: vi.fn((uri: { fsPath: string }) => Promise.resolve(documentFor(uri.fsPath))) },
 }))
 
-vi.mock("../../tree-sitter/cangjieParser", () => ({}))
-
 import { CangjieCallHierarchyProvider } from "../CangjieCallHierarchyProvider"
+import type { CangjieSymbolIndex, SymbolEntry } from "../CangjieSymbolIndex"
+import { computeCangjieSignature, parseCangjieDefinitions } from "../../tree-sitter/cangjieParser"
+import { asMock } from "../../../__tests__/helpers/asMock"
+
+const FILES: Record<string, string[]> = {
+	"/ws/a.cj": [
+		"package demo",
+		"func helper(): Int64 {",
+		"    return 1",
+		"}",
+		"func first(): Int64 {",
+		"    let x = helper()",
+		"    return x + helper()",
+		"}",
+		"func second(): Int64 {",
+		"    return helper() + first()",
+		"}",
+	],
+	"/ws/b.cj": ["package demo", "main(): Int64 {", "    return second()", "}"],
+}
+
+function documentFor(filePath: string) {
+	const lines = FILES[filePath]!
+	return {
+		uri: { fsPath: filePath },
+		lineCount: lines.length,
+		lineAt: (line: number) => ({ text: lines[line] }),
+		getWordRangeAtPosition: ({ line, character }: { line: number; character: number }) => {
+			const match = [...lines[line]!.matchAll(/\w+/g)].find(
+				(word) => word.index <= character && character <= word.index + word[0].length,
+			)
+			return match && { word: match[0] }
+		},
+		getText: (range: { word: string }) => range.word,
+	} as any
+}
+
+/** The symbol index's queries, answered from the real parser. */
+function createIndex() {
+	const symbols: SymbolEntry[] = Object.entries(FILES).flatMap(([filePath, lines]) =>
+		parseCangjieDefinitions(lines.join("\n")).map((def) => ({
+			name: def.name,
+			kind: def.kind,
+			filePath,
+			startLine: def.startLine,
+			endLine: def.endLine,
+			signature: computeCangjieSignature(lines, def),
+		})),
+	)
+	return asMock<CangjieSymbolIndex>({
+		getAllSymbols: () => symbols,
+		getSymbolsByFile: (filePath: string) => symbols.filter((sym) => sym.filePath === filePath),
+		findDefinitions: (name: string) => symbols.filter((sym) => sym.name === name),
+		findEnclosingSymbol: (filePath: string, line: number) =>
+			symbols.filter((sym) => sym.filePath === filePath && sym.startLine <= line && line <= sym.endLine).at(-1) ??
+			null,
+		findReferences: (name: string) =>
+			Object.entries(FILES).flatMap(([filePath, lines]) =>
+				lines.flatMap((text, line) =>
+					[...text.matchAll(new RegExp(`\\b${name}\\b`, "g"))].map((match) => ({
+						filePath,
+						line,
+						column: match.index,
+					})),
+				),
+			),
+	})
+}
 
 describe("CangjieCallHierarchyProvider", () => {
+	const token = { isCancellationRequested: false } as any
 	let provider: CangjieCallHierarchyProvider
-	let mockIndex: any
 
 	beforeEach(() => {
-		mockIndex = {
-			findEnclosingSymbol: vi.fn().mockReturnValue(null),
-			findReferences: vi.fn().mockReturnValue([]),
-			findDefinitions: vi.fn().mockReturnValue([]),
-		}
-		provider = new CangjieCallHierarchyProvider(mockIndex)
+		provider = new CangjieCallHierarchyProvider(createIndex())
 	})
 
-	describe("prepareCallHierarchy", () => {
-		it("returns empty when no enclosing symbol", async () => {
-			mockIndex.findEnclosingSymbol.mockReturnValue(null)
-			const doc = { uri: { fsPath: "/ws/test.cj" } } as any
-			const result = await provider.prepareCallHierarchy(doc, { line: 0, character: 0 } as any, {} as any)
-			expect(result).toEqual([])
-		})
+	const prepare = async (filePath: string, line: number, character: number) =>
+		await provider.prepareCallHierarchy(documentFor(filePath), { line, character } as any, token)
 
-		it("returns empty when symbol is not callable", async () => {
-			mockIndex.findEnclosingSymbol.mockReturnValue({ name: "MyClass", kind: "class" })
-			const doc = { uri: { fsPath: "/ws/test.cj" } } as any
-			const result = await provider.prepareCallHierarchy(doc, { line: 0, character: 0 } as any, {} as any)
-			expect(result).toEqual([])
-		})
-
-		it("returns item for callable symbol", async () => {
-			mockIndex.findEnclosingSymbol.mockReturnValue({
-				name: "myFunc",
-				kind: "func",
-				filePath: "/ws/test.cj",
-				startLine: 0,
-				endLine: 5,
-				signature: "func myFunc() {}",
-			})
-			const doc = { uri: { fsPath: "/ws/test.cj" } } as any
-			const result = await provider.prepareCallHierarchy(doc, { line: 2, character: 5 } as any, {} as any)
-			expect(result.length).toBe(1)
-			expect(result[0].name).toBe("myFunc")
-		})
+	it("starts from the called function under the cursor, in whichever file declares it", async () => {
+		const [item, ...rest] = await prepare("/ws/b.cj", 2, 13)
+		expect(rest).toEqual([])
+		expect([item!.name, item!.uri.fsPath, item!.range.start.line]).toEqual(["second", "/ws/a.cj", 8])
 	})
 
-	describe("provideCallHierarchyIncomingCalls", () => {
-		it("returns empty when no references", async () => {
-			mockIndex.findReferences.mockReturnValue([])
-			const item = { name: "myFunc", uri: { fsPath: "/ws/test.cj" } } as any
-			const result = await provider.provideCallHierarchyIncomingCalls(item, {} as any)
-			expect(result).toEqual([])
-		})
+	it("falls back to the enclosing function, not a local variable", async () => {
+		const [item] = await prepare("/ws/a.cj", 5, 8)
+		expect(item!.name).toBe("first")
+	})
+
+	it("returns nothing outside a function", async () => {
+		expect(await prepare("/ws/a.cj", 0, 0)).toEqual([])
+	})
+
+	it("groups incoming calls by calling function and leaves out the declaration", async () => {
+		const [helper] = await prepare("/ws/a.cj", 1, 6)
+		const calls = await provider.provideCallHierarchyIncomingCalls(helper!, token)
+		expect(calls.map((call) => [call.from.name, call.fromRanges.map((range) => range.start.line)])).toEqual([
+			["first", [5, 6]],
+			["second", [9]],
+		])
+	})
+
+	it("lists only calls made inside the function, with their columns and targets", async () => {
+		const [second] = await prepare("/ws/b.cj", 2, 13)
+		const calls = await provider.provideCallHierarchyOutgoingCalls(second!, token)
+		expect(
+			calls.map((call) => [call.to.name, call.to.range.start.line, call.fromRanges[0]!.start.character]),
+		).toEqual([
+			["helper", 1, 11],
+			["first", 4, 22],
+		])
 	})
 })

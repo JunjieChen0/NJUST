@@ -10,17 +10,18 @@ interface CjpmTaskDefinition extends vscode.TaskDefinition {
 	args?: string[]
 }
 
+/** VS Code shows and looks up a task as `<source>: <label>`, for example `cjpm: build`. */
 const CJPM_COMMANDS: { command: string; label: string; group?: vscode.TaskGroup; args?: string[] }[] = [
-	{ command: "build", label: "cjpm build", group: vscode.TaskGroup.Build },
-	{ command: "build", label: "cjpm: build (debug)", group: vscode.TaskGroup.Build, args: ["-g"] },
-	{ command: "run", label: "cjpm run" },
-	{ command: "test", label: "cjpm test", group: vscode.TaskGroup.Test },
-	{ command: "bench", label: "cjpm bench", group: vscode.TaskGroup.Test },
-	{ command: "check", label: "cjpm check" },
-	{ command: "clean", label: "cjpm clean", group: vscode.TaskGroup.Clean },
-	{ command: "init", label: "cjpm init" },
-	{ command: "update", label: "cjpm update" },
-	{ command: "tree", label: "cjpm tree" },
+	{ command: "build", label: "build", group: vscode.TaskGroup.Build },
+	{ command: "build", label: "build (debug)", group: vscode.TaskGroup.Build, args: ["-g"] },
+	{ command: "run", label: "run" },
+	{ command: "test", label: "test", group: vscode.TaskGroup.Test },
+	{ command: "bench", label: "bench", group: vscode.TaskGroup.Test },
+	{ command: "check", label: "check" },
+	{ command: "clean", label: "clean", group: vscode.TaskGroup.Clean },
+	{ command: "init", label: "init" },
+	{ command: "update", label: "update" },
+	{ command: "tree", label: "tree" },
 ]
 
 export class CjpmTaskProvider implements vscode.TaskProvider, vscode.Disposable {
@@ -56,7 +57,12 @@ export class CjpmTaskProvider implements vscode.TaskProvider, vscode.Disposable 
 			if (!fs.existsSync(cjpmToml)) continue
 
 			for (const cmd of CJPM_COMMANDS) {
-				const task = this.createTask(cmd.command, cmd.label, folder, cmd.group, cmd.args)
+				const task = this.createTask(
+					{ type: CJPM_TASK_TYPE, command: cmd.command, args: cmd.args },
+					cmd.label,
+					folder,
+					cmd.group,
+				)
 				if (task) tasks.push(task)
 			}
 		}
@@ -70,30 +76,23 @@ export class CjpmTaskProvider implements vscode.TaskProvider, vscode.Disposable 
 			return undefined
 		}
 
-		const folder = task.scope as vscode.WorkspaceFolder | undefined
+		const folder = typeof task.scope === "object" ? task.scope : vscode.workspace.workspaceFolders?.[0]
 		if (!folder) return undefined
 
-		return this.createTask(definition.command, task.name, folder, undefined, definition.args)
+		return this.createTask(definition, task.name, folder)
 	}
 
+	/** `definition` is passed through as is: VS Code rejects a resolved task with another definition object. */
 	private createTask(
-		command: string,
+		definition: CjpmTaskDefinition,
 		label: string,
 		folder: vscode.WorkspaceFolder,
 		group?: vscode.TaskGroup,
-		extraArgs?: string[],
 	): vscode.Task | undefined {
 		const cjpmPath = resolveCangjieToolPath("cjpm", "cangjieTools.cjpmPath")
 		if (!cjpmPath) return undefined
 
-		const args = [command, ...(extraArgs || [])]
-
-		const definition: CjpmTaskDefinition = {
-			type: CJPM_TASK_TYPE,
-			command,
-			args: extraArgs,
-		}
-
+		const args = [definition.command, ...(definition.args ?? [])]
 		const execution = new vscode.ShellExecution(cjpmPath, args, {
 			cwd: folder.uri.fsPath,
 			env: buildCangjieToolEnv(),

@@ -211,7 +211,7 @@ describe("CangjieTemplateLibrary", () => {
 		it("renders http-server template replacing port in multiple places", () => {
 			const template = library.getById("http-server")!
 			const result = library.render(template, { port: "3000", packageName: "srv" })
-			expect(result).toContain("ServerSocket(3000)")
+			expect(result).toContain("TcpServerSocket(bindAt: 3000)")
 			expect(result).toContain("Listening on port 3000")
 			expect(result).not.toContain("{{port}}")
 		})

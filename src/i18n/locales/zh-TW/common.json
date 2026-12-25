@@ -168,6 +168,7 @@
 			"invalid_target_path": "無效的目標路徑：{{path}}。路徑必須位於工作區內，且不能包含路徑穿越序列。",
 			"no_cjpm_workspace": "未找到 cjpm 工作區（缺少 cjpm.toml）。無法執行此命令。",
 			"debugger_not_found": "在 SDK 目錄 {{cangjieHome}} 中找不到倉頡偵錯工具。",
+			"debugger_without_dap": "目前倉頡 SDK 的偵錯工具（{{debuggerPath}}）不支援偵錯配接模式（--dap），無法在 VS Code 中偵錯。請在終端機中使用 cjdb，或改用支援 --dap 的 SDK。",
 			"lsp_start_failed": "倉頡語言伺服器啟動失敗：{{message}}",
 			"lsp_crashed_repeatedly": "倉頡語言伺服器自動重新啟動 {{count}} 次後仍然當機，已停止。",
 			"target_file_exists": "目標檔案已存在：{{path}}",

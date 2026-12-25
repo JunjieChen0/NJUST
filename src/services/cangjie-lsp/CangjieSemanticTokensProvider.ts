@@ -1,5 +1,6 @@
 import * as vscode from "vscode"
 import { parseCangjieDefinitions } from "../../services/tree-sitter/cangjieParser"
+import { findNameColumn } from "./nameColumn"
 
 const KIND_TO_TOKEN_TYPE: Record<string, string> = {
 	class: "type",
@@ -43,7 +44,7 @@ export class CangjieSemanticTokensProvider implements vscode.DocumentSemanticTok
 
 			const line = def.startLine
 			const lineText = document.lineAt(line).text
-			const nameIdx = lineText.indexOf(def.name)
+			const nameIdx = findNameColumn(lineText, def.name)
 			if (nameIdx === -1) continue
 
 			const modifierFlags = KIND_TO_MODIFIER[def.kind] ?? []

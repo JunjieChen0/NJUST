@@ -254,6 +254,18 @@ describe("registerCangjieTestCommands sandbox execution", () => {
 		expect(disposeScopeMock).not.toHaveBeenCalled()
 	})
 
+	it("runs a nested project's test in that project's folder", async () => {
+		existsSyncMock.mockImplementation(
+			(value) => value.toString().replace(/\\/g, "/") === "/two/libs/math/cjpm.toml",
+		)
+		const runTest = getRunTestCommand()
+
+		await runTest("ATest.add", { fsPath: "/two/libs/math/src/math_test.cj" } as vscode.Uri)
+
+		const { cwd } = createTerminalSpy.mock.calls[0]![0] as { cwd: string }
+		expect(cwd.replace(/\\/g, "/")).toBe("/two/libs/math")
+	})
+
 	it("shows policy errors without probing the host or creating a terminal", async () => {
 		existsSyncMock.mockImplementation((value) => value.toString().replace(/\\/g, "/") === "/two/cjpm.toml")
 		evaluatePolicyOnlyMock.mockRejectedValue(new Error("Docker is unavailable"))

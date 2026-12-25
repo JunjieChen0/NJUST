@@ -4,6 +4,7 @@ import * as fs from "fs"
 
 import { NJUST_AI_CONFIG_DIR } from "@njust-ai/types"
 
+import { logger } from "../../shared/logger"
 import { getGlobalRooDirectory } from "../njust-ai-config"
 import { invalidateCangjieContextSectionCache } from "../../core/prompts/sections/cangjie-context"
 
@@ -44,6 +45,11 @@ export function registerCangjieRulesHotReload(
 	try {
 		if (fs.existsSync(globalRulesDir)) {
 			globalWatcher = fs.watch(globalRulesDir, { recursive: true }, notify)
+			// Without a listener, deleting the folder would raise an uncaught error.
+			globalWatcher.on("error", (error) => {
+				logger.debug("CangjieRulesHotReload", "Stopped watching global rules", error)
+				globalWatcher?.close()
+			})
 		}
 	} catch {
 		// intentionally ignored: fs.watch may fail on some paths

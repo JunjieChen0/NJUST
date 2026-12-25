@@ -173,6 +173,7 @@ export function initializeCangjieLanguage(
 		void CangjieMetricsCollector.create(metricsCwd, outputChannel)
 			.then((collector) => {
 				cangjieMetricsCollector = collector
+				cangjieCompileGuard?.setMetricsCollector(collector)
 				context.subscriptions.push(collector)
 			})
 			.catch((err) => {
@@ -321,46 +322,46 @@ type CangjieTestExecutionTarget = "host-windows" | "host-posix" | "docker-linux"
 
 function quoteCangjieTestFilter(testName: string, target: CangjieTestExecutionTarget): string {
 	if (target === "host-windows") {
-		// Detect terminal shell: PowerShell uses '' escaping, cmd.exe needs "" escaping.
-		const shellPath = (vscode.env.shell ?? "").toLowerCase()
-		if (shellPath.includes("powershell") || shellPath.includes("pwsh")) {
-			return `'${testName.replace(/'/g, "''")}'`
-		}
-		// cmd.exe or unknown Windows shell: wrap in double quotes, escape internal double quotes
-		return `"${testName.replace(/"/g, '""')}"`
+		return `'${testName.replace(/'/g, "''")}'`
 	}
 	return shellQuote.quote([testName])
 }
 
-function findCangjieTestWorkspaceFolder(preferredUri?: vscode.Uri): vscode.WorkspaceFolder | undefined {
+/** The nearest `cjpm.toml` folder above the test file, or the active/first Cangjie workspace folder. */
+function findCangjieTestProjectRoot(preferredUri?: vscode.Uri): string | undefined {
 	const folders = vscode.workspace.workspaceFolders
 	if (!folders) return undefined
 
 	if (preferredUri) {
-		const preferredFolder = vscode.workspace.getWorkspaceFolder(preferredUri)
-		return preferredFolder && fs.existsSync(path.join(preferredFolder.uri.fsPath, "cjpm.toml"))
-			? preferredFolder
-			: undefined
+		const workspaceRoot = vscode.workspace.getWorkspaceFolder(preferredUri)?.uri.fsPath
+		if (!workspaceRoot) return undefined
+		let dir = path.dirname(preferredUri.fsPath)
+		while (path.relative(workspaceRoot, dir) !== "") {
+			if (fs.existsSync(path.join(dir, "cjpm.toml"))) return dir
+			const parent = path.dirname(dir)
+			if (parent === dir) break
+			dir = parent
+		}
+		return fs.existsSync(path.join(workspaceRoot, "cjpm.toml")) ? workspaceRoot : undefined
 	}
 
 	const activeUri = vscode.window.activeTextEditor?.document.uri
 	const activeFolder = activeUri ? vscode.workspace.getWorkspaceFolder(activeUri) : undefined
 	if (activeFolder && fs.existsSync(path.join(activeFolder.uri.fsPath, "cjpm.toml"))) {
-		return activeFolder
+		return activeFolder.uri.fsPath
 	}
 
-	return folders.find((folder) => fs.existsSync(path.join(folder.uri.fsPath, "cjpm.toml")))
+	return folders.find((folder) => fs.existsSync(path.join(folder.uri.fsPath, "cjpm.toml")))?.uri.fsPath
 }
 
 export function registerCangjieTestCommands(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		vscode.commands.registerCommand("njust-ai.cangjieRunTest", async (testName: string, fileUri?: vscode.Uri) => {
-			const folder = findCangjieTestWorkspaceFolder(fileUri)
-			if (!folder) {
+			const cwd = findCangjieTestProjectRoot(fileUri)
+			if (!cwd) {
 				vscode.window.showErrorMessage(t("common:notifications.cangjie_no_project"))
 				return
 			}
-			const cwd = folder.uri.fsPath
 			const quotedTestName = shellQuote.quote([testName])
 
 			// ── Route through SandboxExecutionService ────────────────────────────
@@ -442,6 +443,8 @@ export function registerCangjieTestCommands(context: vscode.ExtensionContext): v
 					const terminal = vscode.window.createTerminal({
 						name: "Cangjie Test",
 						cwd,
+						// The command uses PowerShell syntax on Windows, where the default shell may be another one.
+						shellPath: target === "host-windows" ? "powershell.exe" : undefined,
 						env: buildCangjieToolEnv() as Record<string, string>,
 					})
 					terminal.show()
@@ -564,14 +567,15 @@ function registerCangjieCrossFileProviders(
 }
 
 /**
- * Wire up Cangjie commands that depend on ClineProvider and CangjieSymbolIndex.
+ * Wire up Cangjie commands that depend on ClineProvider. The symbol index only exists with a workspace
+ * folder; commands such as "Initialize Project" must also work without one.
  * Must be called after both ClineProvider and Cangjie language are initialized.
  */
 export function wireCangjieCommands(
 	context: vscode.ExtensionContext,
 	getCurrentTaskId: () => string | undefined,
 ): void {
-	if (cangjieLspClient && cangjieSymbolIndex) {
+	if (cangjieLspClient) {
 		registerCangjieCommands(context, cangjieLspClient, cangjieSymbolIndex, getCurrentTaskId)
 	}
 }

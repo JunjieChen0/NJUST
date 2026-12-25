@@ -173,6 +173,7 @@
 			"invalid_target_path": "无效的目标路径：{{path}}。路径必须位于工作区内，不能包含路径穿越序列。",
 			"no_cjpm_workspace": "未找到 cjpm 工作区（缺少 cjpm.toml）。无法运行此命令。",
 			"debugger_not_found": "在 SDK 目录 {{cangjieHome}} 中未找到仓颉调试器。",
+			"debugger_without_dap": "当前仓颉 SDK 的调试器（{{debuggerPath}}）不支持调试适配模式（--dap），无法在 VS Code 中调试。请在终端中使用 cjdb，或换用支持 --dap 的 SDK。",
 			"lsp_start_failed": "仓颉语言服务器启动失败：{{message}}",
 			"lsp_crashed_repeatedly": "仓颉语言服务器自动重启 {{count}} 次后仍然崩溃，已停止。",
 			"target_file_exists": "目标文件已存在：{{path}}",

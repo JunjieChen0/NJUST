@@ -168,6 +168,7 @@
 			"invalid_target_path": "Invalid target path: {{path}}. Path must be within the workspace and cannot contain path traversal sequences.",
 			"no_cjpm_workspace": "No cjpm workspace found (cjpm.toml missing). Cannot run this command.",
 			"debugger_not_found": "Cangjie debugger not found in the SDK at {{cangjieHome}}.",
+			"debugger_without_dap": "The debugger in this Cangjie SDK ({{debuggerPath}}) has no debug adapter mode (--dap), so VS Code cannot debug with it. Run cjdb in a terminal instead, or use an SDK whose cjdb supports --dap.",
 			"lsp_start_failed": "The Cangjie language server could not start: {{message}}",
 			"lsp_crashed_repeatedly": "The Cangjie language server stopped after {{count}} automatic restarts.",
 			"target_file_exists": "The target file already exists: {{path}}",
