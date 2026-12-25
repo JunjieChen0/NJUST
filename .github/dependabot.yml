@@ -21,6 +21,12 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       # Newer versions need TypeScript 6.
       - dependency-name: "@vitest/eslint-plugin"
+      # Newer versions cannot load the grammars in tree-sitter-wasms. Security updates are still proposed.
+      - dependency-name: "web-tree-sitter"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # Only its stylesheet is used, which must match the version rehype-katex renders with.
+      - dependency-name: "katex"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       production-dependencies:
         dependency-type: production

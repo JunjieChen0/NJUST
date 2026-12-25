@@ -5,7 +5,6 @@ import { render, screen, fireEvent, waitFor } from "@/utils/test-utils"
 import { TemperatureControl } from "../TemperatureControl"
 
 vi.mock("@/components/ui", () => ({
-	...vi.importActual("@/components/ui"),
 	Slider: ({ value, onValueChange, "data-testid": dataTestId }: any) => (
 		<input
 			type="range"

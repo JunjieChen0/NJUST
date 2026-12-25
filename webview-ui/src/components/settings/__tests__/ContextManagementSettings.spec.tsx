@@ -18,7 +18,6 @@ vi.mock("@/hooks/useAppTranslation", () => ({
 
 // Mock the UI components
 vi.mock("@/components/ui", () => ({
-	...vi.importActual("@/components/ui"),
 	Slider: ({ value, onValueChange, "data-testid": dataTestId, disabled, min, max }: any) => (
 		<input
 			type="range"

@@ -19,7 +19,6 @@ vitest.mock("@vscode/webview-ui-toolkit/react", () => ({
 }))
 
 vitest.mock("@/components/ui", () => ({
-	...vitest.importActual("@/components/ui"),
 	Dialog: ({ children, open }: any) => (
 		<div role="dialog" aria-modal="true" style={{ display: open ? "block" : "none" }} data-testid="dialog">
 			{children}

@@ -31,7 +31,7 @@
 	"dependencies": {
 		"@njust-ai/ipc": "workspace:^",
 		"@njust-ai/types": "workspace:^",
-		"cmd-ts": "^0.13.0",
+		"cmd-ts": "^0.15.0",
 		"drizzle-orm": "^0.45.2",
 		"execa": "^9.6.0",
 		"node-ipc": "^12.0.0",
