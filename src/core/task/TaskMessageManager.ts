@@ -33,6 +33,7 @@ import { getEffectiveApiHistory } from "../condense"
 import { validateAndFixToolResultIds } from "./validateToolResultIds"
 import { restoreTodoListForTask } from "../tools/UpdateTodoListTool"
 import type { ApiHandler } from "../../api"
+import { insertThinkingBlocks } from "../../api/transform/anthropic-stream"
 import { logger } from "../../shared/logger"
 
 /**
@@ -91,10 +92,7 @@ type ThinkingBlockShape = { type: "thinking"; thinking: string; signature: strin
 type ThoughtSignatureBlockShape = { type: "thoughtSignature"; thoughtSignature: string }
 
 type ExtendedContentBlock =
-	| Anthropic.Messages.ContentBlockParam
-	| ReasoningLikeBlock
-	| ThinkingBlockShape
-	| ThoughtSignatureBlockShape
+	Anthropic.Messages.ContentBlockParam | ReasoningLikeBlock | ThinkingBlockShape | ThoughtSignatureBlockShape
 
 type MessageWithTs = {
 	role: string
@@ -164,6 +162,7 @@ export class TaskMessageManager {
 			const thoughtSignature = handler.getThoughtSignature?.()
 			const reasoningSummary = handler.getSummary?.()
 			const reasoningDetails = handler.getReasoningDetails?.()
+			const thinkingBlocks = handler.getThinkingBlocks?.() ?? []
 
 			// Only Anthropic's API expects/validates the special `thinking` content block signature.
 			// Other providers (notably Gemini 3) use different signature semantics (e.g. `thoughtSignature`)
@@ -190,7 +189,13 @@ export class TaskMessageManager {
 
 			// Store reasoning: Anthropic thinking (with signature), plain text (most providers), or encrypted (OpenAI Native)
 			// Skip if reasoning_details already contains the reasoning (to avoid duplication)
-			if (isAnthropicProtocol && reasoning && thoughtSignature && !reasoningDetails) {
+			if (thinkingBlocks.length > 0) {
+				const content: ExtendedContentBlock[] =
+					typeof messageWithTs.content === "string"
+						? [{ type: "text", text: messageWithTs.content }]
+						: (messageWithTs.content ?? [])
+				messageWithTs.content = insertThinkingBlocks(content, thinkingBlocks)
+			} else if (isAnthropicProtocol && reasoning && thoughtSignature && !reasoningDetails) {
 				// Anthropic provider with extended thinking: Store as proper `thinking` block
 				// This format passes through anthropic-filter.ts and is properly round-tripped
 				// for interleaved thinking with tool use (required by Anthropic API)

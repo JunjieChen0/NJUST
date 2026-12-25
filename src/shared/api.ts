@@ -7,6 +7,8 @@ import {
 } from "@njust-ai/types"
 import { ANTHROPIC_DEFAULT_MAX_TOKENS } from "@njust-ai/core/providers"
 
+import { isClaude5OrLater } from "./claude-models"
+
 // Re-export from @njust-ai/types so consumers can import from either location.
 export { _routerModelProviders as routerModelProviders, _isRouterModelProvider as isRouterModelProvider }
 
@@ -122,7 +124,8 @@ export const getModelMaxOutputTokens = ({
 
 	// For "Hybrid" reasoning models, discard the model's actual maxTokens for Anthropic contexts
 	if (model.supportsReasoningBudget && isAnthropicContext) {
-		return ANTHROPIC_DEFAULT_MAX_TOKENS
+		// Claude 5 and later think even when nothing asks for it, which uses up part of this limit.
+		return isClaude5OrLater(modelId) ? DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS : ANTHROPIC_DEFAULT_MAX_TOKENS
 	}
 
 	// For Anthropic contexts, always ensure a maxTokens value is set

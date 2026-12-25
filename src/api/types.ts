@@ -3,6 +3,7 @@ import OpenAI from "openai"
 
 import type { ModelInfo } from "@njust-ai/types"
 
+import type { CollectedThinkingBlock } from "./transform/anthropic-stream"
 import type { ApiStream } from "./transform/stream"
 
 export interface SingleCompletionHandler {
@@ -73,6 +74,12 @@ export interface ApiHandler {
 	): ApiStream
 
 	getModel(): { id: string; info: ModelInfo }
+
+	/** Signed thinking blocks of the last response, for providers that must get them back. */
+	getThinkingBlocks?(): CollectedThinkingBlock[]
+
+	/** Whether requests may carry thinking blocks from earlier responses. They are removed otherwise. */
+	replaysThinkingBlocks?(): boolean
 
 	/**
 	 * Counts tokens for content blocks

@@ -9,6 +9,7 @@ import { type MinimaxModelId, minimaxDefaultModelId, minimaxModels } from "@njus
 
 import type { ApiHandlerOptions } from "../../shared/api"
 
+import { AnthropicUsageTracker } from "../transform/anthropic-stream"
 import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { mergeEnvironmentDetailsForMiniMax } from "../transform/minimax-format"
@@ -130,44 +131,19 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 			throw Object.assign(new Error(`MiniMax API error (HTTP ${status || "?"}): ${msg}`), { status })
 		}
 
-		let inputTokens = 0
-		let outputTokens = 0
-		let cacheWriteTokens = 0
-		let cacheReadTokens = 0
+		const usage = new AnthropicUsageTracker()
 
 		for await (const chunk of stream) {
 			switch (chunk.type) {
 				case "message_start": {
 					// Tells us cache reads/writes/input/output.
-					const {
-						input_tokens = 0,
-						output_tokens = 0,
-						cache_creation_input_tokens,
-						cache_read_input_tokens,
-					} = chunk.message.usage
-
-					yield {
-						type: "usage",
-						inputTokens: input_tokens,
-						outputTokens: output_tokens,
-						cacheWriteTokens: cache_creation_input_tokens || undefined,
-						cacheReadTokens: cache_read_input_tokens || undefined,
-					}
-
-					inputTokens += input_tokens
-					outputTokens += output_tokens
-					cacheWriteTokens += cache_creation_input_tokens || 0
-					cacheReadTokens += cache_read_input_tokens || 0
+					yield usage.update(chunk.message.usage)
 
 					break
 				}
 				case "message_delta":
-					// Tells us stop_reason, stop_sequence, and output tokens
-					yield {
-						type: "usage",
-						inputTokens: 0,
-						outputTokens: chunk.usage.output_tokens || 0,
-					}
+					// Tells us stop_reason, stop_sequence, and the output tokens so far.
+					yield usage.update(chunk.usage)
 
 					break
 				case "message_stop":
@@ -233,6 +209,12 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		}
 
 		// Calculate and yield final cost
+		const {
+			input: inputTokens,
+			output: outputTokens,
+			cacheWrite: cacheWriteTokens,
+			cacheRead: cacheReadTokens,
+		} = usage
 		if (inputTokens > 0 || outputTokens > 0 || cacheWriteTokens > 0 || cacheReadTokens > 0) {
 			const { totalCost } = calculateApiCostAnthropic(
 				this.getModel().info,

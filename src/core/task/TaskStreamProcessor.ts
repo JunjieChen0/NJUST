@@ -10,6 +10,7 @@ import {
 
 import type { Task } from "./Task"
 import type { ApiHandlerCreateMessageMetadata } from "../../api"
+import { stripThinkingBlocks } from "../../api/transform/anthropic-stream"
 import { resolveParallelNativeToolCalls } from "../../shared/parallelToolCalls"
 import { getModelMaxOutputTokens } from "../../shared/api"
 
@@ -184,9 +185,8 @@ export class TaskStreamProcessor {
 			if (err.status === 429) {
 				const providerKey = this.task.apiConfiguration?.apiProvider ?? "default"
 				try {
-					const { TokenBucketRateLimiter } = await import(
-						"../../services/rate-limiter/TokenBucketRateLimiter"
-					)
+					const { TokenBucketRateLimiter } =
+						await import("../../services/rate-limiter/TokenBucketRateLimiter")
 					await TokenBucketRateLimiter.getInstance().drain(providerKey)
 				} catch {
 					/* best-effort */
@@ -484,12 +484,12 @@ export class TaskStreamProcessor {
 		}
 
 		const cleanConversationHistory: (
-			| Anthropic.Messages.MessageParam
-			| ReasoningItemForRequest
-			| AssistantMessageWithReasoningDetails
+			Anthropic.Messages.MessageParam | ReasoningItemForRequest | AssistantMessageWithReasoningDetails
 		)[] = []
 
-		for (const msg of messages) {
+		const sendable = this.task.api.replaysThinkingBlocks?.() ? messages : stripThinkingBlocks(messages)
+
+		for (const msg of sendable) {
 			// Standalone reasoning: send encrypted, skip plain text
 			if (msg.type === "reasoning") {
 				if (msg.encrypted_content) {

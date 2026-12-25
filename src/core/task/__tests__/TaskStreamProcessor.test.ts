@@ -294,6 +294,22 @@ describe("TaskStreamProcessor", () => {
 			expect(result[1]).toMatchObject({ role: "assistant", content: "Hi there" })
 		})
 
+		it("只有当前接口接受时才回传 thinking 块", () => {
+			const content = [
+				{ type: "thinking", thinking: "Look", signature: "sig" },
+				{ type: "text", text: "Reading" },
+			]
+			const messages = [{ role: "assistant", content }]
+
+			mockTask.api.replaysThinkingBlocks = () => true
+			expect(processor.buildCleanConversationHistory(messages as any)[0]).toMatchObject({ content })
+
+			mockTask.api.replaysThinkingBlocks = undefined
+			expect(processor.buildCleanConversationHistory(messages as any)[0]).toMatchObject({
+				content: [{ type: "text", text: "Reading" }],
+			})
+		})
+
 		it("应将加密的 reasoning 块提取为独立项", () => {
 			const messages = [
 				{

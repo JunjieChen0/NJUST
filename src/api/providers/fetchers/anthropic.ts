@@ -30,7 +30,8 @@ export async function fetchAnthropicModels(options: ListModelsOptions = {}): Pro
 				maxTokens: item.max_tokens ?? undefined,
 				contextWindow: item.max_input_tokens ?? 200_000,
 				supportsImages: item.capabilities?.image_input?.supported ?? undefined,
-				supportsPromptCache: item.capabilities?.prompt_cache?.supported ?? false,
+				// The API does not report prompt caching; every Claude model it lists supports it.
+				supportsPromptCache: item.capabilities?.prompt_cache?.supported ?? item.id.startsWith("claude-"),
 				supportsReasoningBudget: item.capabilities?.thinking?.supported ?? undefined,
 				...(typeof item.deprecated === "boolean" ? { deprecated: item.deprecated } : {}),
 				estimatedFields: [

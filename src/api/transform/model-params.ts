@@ -12,6 +12,7 @@ import {
 	shouldUseReasoningEffort,
 	getModelMaxOutputTokens,
 } from "../../shared/api"
+import { requiresAdaptiveThinking } from "../../shared/claude-models"
 
 import {
 	type AnthropicReasoningParams,
@@ -145,6 +146,15 @@ export function getModelParams({
 	const params: BaseModelParams = { maxTokens, temperature, reasoningEffort, reasoningBudget, verbosity }
 
 	if (format === "anthropic") {
+		if (requiresAdaptiveThinking(modelId)) {
+			return {
+				format,
+				...params,
+				temperature: undefined,
+				reasoning: reasoningBudget ? { type: "adaptive", display: "summarized" } : undefined,
+			}
+		}
+
 		return {
 			format,
 			...params,

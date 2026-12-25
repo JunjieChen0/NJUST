@@ -160,6 +160,28 @@ describe("TaskMessageManager", () => {
 		])
 	})
 
+	it("stores signed thinking blocks where the model produced them", async () => {
+		const first = { type: "thinking", thinking: "Look first", signature: "sig-1" }
+		const second = { type: "thinking", thinking: "Now edit", signature: "sig-2" }
+		const toolUse = { type: "tool_use", id: "tool-1", name: "read_file", input: {} }
+		const ctx = createContext({
+			api: { getThinkingBlocks: () => [{ block: first }, { block: second, beforeToolUseId: "tool-1" }] } as any,
+			apiConfiguration: { apiProvider: "anthropic", apiModelId: "claude-opus-4-6" } as any,
+		})
+
+		await new TaskMessageManager(ctx).addToApiConversationHistory(
+			{ role: "assistant", content: [{ type: "text", text: "Reading" }, toolUse] } as any,
+			"Look first\nNow edit",
+		)
+
+		expect(ctx.apiConversationHistory[0]!.content).toEqual([
+			first,
+			{ type: "text", text: "Reading" },
+			second,
+			toolUse,
+		])
+	})
+
 	it("keeps reasoning_details without duplicating plain reasoning", async () => {
 		const ctx = createContext({
 			api: {

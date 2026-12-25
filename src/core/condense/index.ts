@@ -7,6 +7,7 @@ import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
 import { ApiHandler, ApiHandlerCreateMessageMetadata } from "../../api"
 import { ApiMessage } from "../task-persistence/apiMessages"
+import { stripThinkingBlocks } from "../../api/transform/anthropic-stream"
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
 import { findLast } from "../../shared/array"
 import { logger } from "../../shared/logger"
@@ -279,7 +280,7 @@ async function compactWithPTLRetry(
 	metadata: ApiHandlerCreateMessageMetadata | undefined,
 	maxRetries: number,
 ): Promise<{ summary: string; cost: number; outputTokens: number }> {
-	let retryMessages = messagesForAPI
+	let retryMessages = stripThinkingBlocks(messagesForAPI)
 	for (let retry = 0; retry <= maxRetries; retry++) {
 		try {
 			const requestMessages = prepareFn(retryMessages, condenseInstructions)
@@ -296,8 +297,8 @@ async function compactWithPTLRetry(
 				if (chunk.type === "text") {
 					s += chunk.text
 				} else if (chunk.type === "usage") {
-					c = chunk.totalCost ?? 0
-					t = chunk.outputTokens ?? 0
+					c = chunk.totalCost ?? c
+					t += chunk.outputTokens ?? 0
 				}
 			}
 			if (s.trim().length > 0) {
@@ -929,7 +930,7 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 
 	// For 'up_to': send only messagesToSummarize (cache hit on prefix)
 	// For 'from': send all messages (cache on early prefix)
-	const apiMessages = direction === "up_to" ? messagesToSummarize : messages
+	const apiMessages = stripThinkingBlocks(direction === "up_to" ? messagesToSummarize : messages)
 
 	const messagesWithToolResults = injectSyntheticToolResults(apiMessages)
 	const messagesWithTextToolBlocks = transformMessagesForCondensing(
@@ -949,8 +950,8 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 			if (chunk.type === "text") {
 				summary += chunk.text
 			} else if (chunk.type === "usage") {
-				cost = chunk.totalCost ?? 0
-				_outputTokens = chunk.outputTokens ?? 0
+				cost = chunk.totalCost ?? cost
+				_outputTokens += chunk.outputTokens ?? 0
 			}
 		}
 	} catch (error) {

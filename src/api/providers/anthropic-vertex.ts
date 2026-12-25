@@ -13,7 +13,15 @@ import {
 import { safeJsonParse } from "@njust-ai/core"
 
 import { ApiHandlerOptions } from "../../shared/api"
+import { isClaude5OrLater } from "../../shared/claude-models"
 
+import {
+	AnthropicUsageTracker,
+	ThinkingBlockCollector,
+	stripThinkingBlocks,
+	withThinkingFallback,
+	type CollectedThinkingBlock,
+} from "../transform/anthropic-stream"
 import { ApiStream } from "../transform/stream"
 import { addCacheBreakpoints } from "../transform/caching/vertex"
 import { getModelParams } from "../transform/model-params"
@@ -30,6 +38,7 @@ import { unknownModelInfo } from "./resolveModelInfo"
 export class AnthropicVertexHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
 	private client: AnthropicVertex
+	private lastThinkingBlocks: ThinkingBlockCollector | undefined
 
 	constructor(options: ApiHandlerOptions) {
 		super()
@@ -86,7 +95,10 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		const { supportsPromptCache } = info
 
 		// Filter out non-Anthropic blocks (reasoning, thoughtSignature, etc.) before sending to the API
-		const sanitizedMessages = filterNonAnthropicBlocks(messages)
+		const anthropicMessages = filterNonAnthropicBlocks(messages)
+		const sanitizedMessages = this.replaysThinkingBlocks()
+			? anthropicMessages
+			: stripThinkingBlocks(anthropicMessages)
 
 		const nativeToolParams = {
 			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
@@ -106,7 +118,9 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		 * This ensures we stay under the 4-block limit while maintaining effective caching
 		 * for the most relevant context.
 		 */
-		const params: Anthropic.Messages.MessageCreateParamsStreaming = {
+		const buildParams = (
+			requestMessages: Anthropic.Messages.MessageParam[],
+		): Anthropic.Messages.MessageCreateParamsStreaming => ({
 			model: id,
 			max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
 			temperature,
@@ -115,39 +129,40 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 			system: supportsPromptCache
 				? [{ text: systemPrompt, type: "text" as const, cache_control: { type: "ephemeral" } }]
 				: systemPrompt,
-			messages: supportsPromptCache ? addCacheBreakpoints(sanitizedMessages) : sanitizedMessages,
+			messages: supportsPromptCache ? addCacheBreakpoints(requestMessages) : requestMessages,
 			stream: true,
 			...nativeToolParams,
-		}
+		})
 
-		// and prompt caching
-		const requestOptions = betas?.length ? { headers: { "anthropic-beta": betas.join(",") } } : undefined
+		const requestOptions =
+			betas?.length || metadata?.signal
+				? {
+						...(betas?.length ? { headers: { "anthropic-beta": betas.join(",") } } : {}),
+						...(metadata?.signal ? { signal: metadata.signal } : {}),
+					}
+				: undefined
 
-		const stream = await this.client.messages.create(params, requestOptions)
+		const thinkingBlocks = new ThinkingBlockCollector()
+		this.lastThinkingBlocks = thinkingBlocks
+
+		const stream = await withThinkingFallback(sanitizedMessages, (requestMessages) =>
+			this.client.messages.create(buildParams(requestMessages), requestOptions),
+		)
+
+		const usage = new AnthropicUsageTracker()
 
 		for await (const chunk of stream) {
+			thinkingBlocks.observe(chunk)
 			switch (chunk.type) {
 				case "message_start": {
 					if (!chunk.message?.usage) continue
-					const usage = chunk.message.usage
-
-					yield {
-						type: "usage",
-						inputTokens: usage.input_tokens || 0,
-						outputTokens: usage.output_tokens || 0,
-						cacheWriteTokens: usage.cache_creation_input_tokens || undefined,
-						cacheReadTokens: usage.cache_read_input_tokens || undefined,
-					}
+					yield usage.update(chunk.message.usage)
 
 					break
 				}
 				case "message_delta": {
 					if (!chunk.usage) continue
-					yield {
-						type: "usage",
-						inputTokens: 0,
-						outputTokens: chunk.usage.output_tokens || 0,
-					}
+					yield usage.update(chunk.usage)
 
 					break
 				}
@@ -216,14 +231,24 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 					break
 				}
 				case "content_block_stop": {
-					// Block complete - no action needed for now.
-					// NativeToolCallParser handles tool call completion
-					// Note: Signature for multi-turn thinking would require using stream.finalMessage()
-					// after iteration completes, which requires restructuring the streaming approach.
+					// NativeToolCallParser handles tool call completion.
 					break
 				}
 			}
 		}
+	}
+
+	getThinkingBlocks(): CollectedThinkingBlock[] {
+		return this.replaysThinkingBlocks() ? (this.lastThinkingBlocks?.getBlocks() ?? []) : []
+	}
+
+	/**
+	 * Models before Claude 5 need the thinking of the current tool loop back. Later models also check that
+	 * the system prompt has not changed since, and ours does, so they get the history without it.
+	 */
+	replaysThinkingBlocks(): boolean {
+		const { id, reasoning } = this.getModel()
+		return reasoning !== undefined && !isClaude5OrLater(id)
 	}
 
 	getModel() {
@@ -307,13 +332,9 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 			}
 
 			const response = await this.client.messages.create(params)
-			const content = response.content[0]!
-
-			if (content.type === "text") {
-				return (content as Anthropic.TextBlock).text
-			}
-
-			return ""
+			// Thinking comes first when it is enabled.
+			const content = response.content.find(({ type }) => type === "text")
+			return content?.type === "text" ? content.text : ""
 		} catch (error) {
 			if (error instanceof Error) {
 				throw new Error(`Vertex completion error: ${error.message}`)

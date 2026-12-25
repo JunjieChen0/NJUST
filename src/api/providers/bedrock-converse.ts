@@ -11,6 +11,7 @@ import { BEDROCK_1M_CONTEXT_MODEL_IDS, BEDROCK_SERVICE_TIER_MODEL_IDS } from "@n
 import type { BedrockModelId } from "@njust-ai/core/providers"
 import type { ModelInfo, ProviderSettings } from "@njust-ai/types"
 
+import { ThinkingBlockCollector, stripThinkingBlocks, withThinkingFallback } from "../transform/anthropic-stream"
 import { ApiStream } from "../transform/stream"
 import { MultiPointStrategy } from "../transform/cache-strategy/multi-point-strategy"
 import { ModelInfo as CacheModelInfo } from "../transform/cache-strategy/types"
@@ -19,6 +20,7 @@ import { convertToBedrockConverseMessages as sharedConverter } from "../transfor
 import { getApiRequestTimeout } from "./utils/timeout-config"
 import { logger } from "../../shared/logger"
 import { shouldUseReasoningBudget } from "../../shared/api"
+import { requiresAdaptiveThinking } from "../../shared/claude-models"
 import type { ApiHandlerCreateMessageMetadata } from "../types"
 import { convertToolsForBedrock, convertToolChoiceForBedrock } from "./bedrock-tools"
 import {
@@ -87,6 +89,8 @@ export interface BedrockConverseHandler {
 	setCostModelConfig(model: BedrockConverseModel): void
 	getPreviousCachePointPlacements(conversationId: string): CachePointPlacement[] | undefined
 	setPreviousCachePointPlacements(conversationId: string, placements: CachePointPlacement[]): void
+	startThinkingBlocks(): ThinkingBlockCollector
+	replaysThinkingBlocks(): boolean
 }
 
 /**
@@ -126,16 +130,20 @@ export async function* bedrockCreateMessageInner(
 				}`
 			: "default_conversation"
 
-	const formatted = handler.convertToBedrockConverseMessages(
-		messages,
-		systemPrompt,
-		usePromptCache,
-		modelConfig.info,
-		conversationId,
-	)
+	const format = (requestMessages: Anthropic.Messages.MessageParam[]) =>
+		handler.convertToBedrockConverseMessages(
+			requestMessages,
+			systemPrompt,
+			usePromptCache,
+			modelConfig.info,
+			conversationId,
+		)
+
+	const sendableMessages = handler.replaysThinkingBlocks() ? messages : stripThinkingBlocks(messages)
+	const formatted = format(sendableMessages)
 
 	const baseModelId = handler.parseBaseModelId(modelConfig.id)
-	const isBedrockClaudeOpus47 = baseModelId === "anthropic.claude-opus-4-7"
+	const adaptiveThinkingOnly = requiresAdaptiveThinking(baseModelId)
 
 	let additionalModelRequestFields: BedrockAdditionalModelFields | undefined
 	let thinkingEnabled = false
@@ -151,9 +159,9 @@ export async function* bedrockCreateMessageInner(
 
 	if ((isThinkingExplicitlyEnabled || isThinkingEnabledBySettings) && modelConfig.info.supportsReasoningBudget) {
 		thinkingEnabled = true
-		// Claude Opus 4.7 on Bedrock only supports adaptive thinking (not enabled + budget_tokens).
+		// Claude Opus 4.7 and later only support adaptive thinking (not enabled + budget_tokens).
 		// https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-4-7.html
-		if (isBedrockClaudeOpus47) {
+		if (adaptiveThinkingOnly) {
 			additionalModelRequestFields = {
 				thinking: { type: "adaptive" },
 			}
@@ -174,7 +182,7 @@ export async function* bedrockCreateMessageInner(
 
 	const inferenceConfig: BedrockInferenceConfig = {
 		maxTokens: modelConfig.maxTokens || (modelConfig.info.maxTokens as number),
-		...(!isBedrockClaudeOpus47 && {
+		...(!adaptiveThinkingOnly && {
 			temperature: modelConfig.temperature ?? (handler.options.modelTemperature as number),
 		}),
 	}
@@ -227,10 +235,10 @@ export async function* bedrockCreateMessageInner(
 	// Build payload with optional service_tier at top level
 	// Service tier is a top-level parameter per AWS documentation, NOT inside additionalModelRequestFields
 	// https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html
-	const payload: BedrockPayloadWithServiceTier = {
+	const buildPayload = ({ messages, system }: ReturnType<typeof format>): BedrockPayloadWithServiceTier => ({
 		modelId: modelConfig.id,
-		messages: formatted.messages,
-		system: formatted.system,
+		messages,
+		system,
 		inferenceConfig,
 		...(additionalModelRequestFields && { additionalModelRequestFields }),
 		// Add anthropic_version at top level when using thinking features
@@ -238,7 +246,7 @@ export async function* bedrockCreateMessageInner(
 		toolConfig,
 		// Add service_tier as a top-level parameter (not inside additionalModelRequestFields)
 		...(useServiceTier && { service_tier: handler.options.awsBedrockServiceTier }),
-	}
+	})
 
 	// Create AbortController with configurable timeout (from VSCode settings, default 300s)
 	const controller = new AbortController()
@@ -249,10 +257,16 @@ export async function* bedrockCreateMessageInner(
 			controller.abort()
 		}, getApiRequestTimeout())
 
-		const command = new ConverseStreamCommand(payload)
-		const response = (await handler.client.send(command, {
-			abortSignal: controller.signal,
-		})) as { stream?: AsyncIterable<unknown> } | undefined
+		const abortSignal = metadata?.signal ? AbortSignal.any([metadata.signal, controller.signal]) : controller.signal
+		const thinkingBlocks = handler.startThinkingBlocks()
+		const response = (await withThinkingFallback(sendableMessages, (requestMessages) =>
+			handler.client.send(
+				new ConverseStreamCommand(
+					buildPayload(requestMessages === sendableMessages ? formatted : format(requestMessages)),
+				),
+				{ abortSignal },
+			),
+		)) as { stream?: AsyncIterable<unknown> } | undefined
 
 		if (!response?.stream) {
 			clearTimeout(timeoutId)
@@ -375,6 +389,7 @@ export async function* bedrockCreateMessageInner(
 				else if (cbStart.start?.toolUse || cbStart.contentBlock?.toolUse) {
 					const toolUse = cbStart.start?.toolUse || cbStart.contentBlock?.toolUse
 					if (toolUse) {
+						thinkingBlocks.startOtherBlock(toolUse.toolUseId)
 						yield {
 							type: "tool_call_partial",
 							index: cbStart.contentBlockIndex ?? 0,
@@ -396,6 +411,18 @@ export async function* bedrockCreateMessageInner(
 			if (streamEvent.contentBlockDelta) {
 				const cbDelta = streamEvent.contentBlockDelta
 				const delta = cbDelta.delta
+
+				if (delta?.reasoningContent) {
+					const { text, signature, redactedContent } = delta.reasoningContent
+					if (redactedContent) {
+						thinkingBlocks.addRedacted(Buffer.from(redactedContent).toString("base64"))
+					} else {
+						thinkingBlocks.append({ thinking: text, signature })
+					}
+				} else if (delta?.text) {
+					// Bedrock announces tool calls with a start event, but not text.
+					thinkingBlocks.startOtherBlock()
+				}
 
 				// Process reasoning and text content deltas
 				// Multiple structures are supported for AWS SDK compatibility:
@@ -440,6 +467,12 @@ export async function* bedrockCreateMessageInner(
 				}
 				continue
 			}
+
+			if (streamEvent.contentBlockStop) {
+				thinkingBlocks.endBlock()
+				continue
+			}
+
 			// Handle message stop
 			if (streamEvent.messageStop) {
 				continue
