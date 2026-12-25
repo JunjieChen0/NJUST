@@ -69,7 +69,7 @@ export async function generateErrorDiagnostics(params: GenerateDiagnosticsParams
 
 		// Prepend human-readable guidance comments before the JSON payload
 		const headerComment =
-			"// Please share this file with NJUST_AI Support (support@njust-ai.local) to diagnose the issue faster\n" +
+			"// Please share this file with NJUST_AI Support (junjie_chen@njust.edu.cn) to diagnose the issue faster\n" +
 			"// Just make sure you're OK sharing the contents of the conversation below.\n\n"
 		const jsonContent = JSON.stringify(diagnostics, null, 2)
 		const fullContent = headerComment + jsonContent

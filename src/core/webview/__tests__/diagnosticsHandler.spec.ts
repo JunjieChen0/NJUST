@@ -93,7 +93,7 @@ describe("generateErrorDiagnostics", () => {
 		// taskId.slice(0, 8) = "test-tas" from "test-task-id"
 		expect(String(writtenPath)).toContain("njust-ai-diagnostics-test-tas")
 		expect(String(writtenContent)).toContain(
-			"// Please share this file with NJUST_AI Support (support@njust-ai.local) to diagnose the issue faster",
+			"// Please share this file with NJUST_AI Support (junjie_chen@njust.edu.cn) to diagnose the issue faster",
 		)
 		expect(String(writtenContent)).toContain('"error":')
 		expect(String(writtenContent)).toContain('"history":')

@@ -30,7 +30,7 @@ export const EXTERNAL_LINKS = {
 	CLOUD_APP_SIGNUP_HOME: "",
 	CLOUD_APP_SIGNUP_PRO: "",
 	CLOUD_APP_TEAM_TRIAL: "",
-	SUPPORT: "mailto:support@njust-ai.local",
+	SUPPORT: "mailto:junjie_chen@njust.edu.cn",
 }
 
 export const INTERNAL_LINKS = {
