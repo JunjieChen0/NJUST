@@ -25,6 +25,7 @@ function buildExecutionEnvironment(): Record<string, string | undefined> {
 export class ExecaTerminalProcess extends BaseTerminalProcess {
 	private terminalRef: WeakRef<RooTerminal>
 	private aborted = false
+	private isFinished = false
 	private pid?: number
 	private subprocess?: ReturnType<typeof execa>
 	private pidUpdatePromise?: Promise<void>
@@ -67,6 +68,7 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 				"Command blocked: contains command substitution operators:",
 				normalizedCommand,
 			)
+			this.terminal.busy = false
 			this.emit(
 				"error",
 				new Error(
@@ -185,6 +187,7 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 		}
 
 		this.terminal.setActiveStream(undefined)
+		this.isFinished = true
 		this.emitRemainingBufferIfListening()
 		this.stopHotTimer()
 		this.emit("completed", this.fullOutput)
@@ -317,6 +320,13 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 
 	public override getUnretrievedOutput() {
 		const output = this.fullOutput.slice(this.lastRetrievedIndex)
+
+		// Nothing more can follow, so the last line is complete even without a line break.
+		if (this.isFinished) {
+			this.lastRetrievedIndex = this.fullOutput.length
+			return output
+		}
+
 		let index = output.lastIndexOf("\n")
 
 		if (index === -1) {

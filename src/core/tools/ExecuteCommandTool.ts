@@ -1282,12 +1282,20 @@ function formatPersistedOutput(
 ): string {
 	const exitStatus = formatExitStatus(exitDetails)
 	const sizeStr = formatBytes(result.totalBytes)
-	const artifactId = result.artifactPath ? path.basename(result.artifactPath) : ""
+
+	if (!result.artifactPath) {
+		return [
+			`Command executed in '${workingDir}'. ${exitStatus}`,
+			"",
+			`Output (${sizeStr}) could not be saved. Only this preview is available:`,
+			result.preview,
+		].join("\n")
+	}
 
 	return [
 		`Command executed in '${workingDir}'. ${exitStatus}`,
 		"",
-		`Output (${sizeStr}) persisted. Artifact ID: ${artifactId}`,
+		`Output (${sizeStr}) persisted. Artifact ID: ${path.basename(result.artifactPath)}`,
 		"",
 		"Preview:",
 		result.preview,

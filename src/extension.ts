@@ -463,7 +463,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
 		const tmpDir = os.tmpdir()
 		const resolved = path.resolve(rawSocketPath)
 		const resolvedTmp = path.resolve(tmpDir)
-		if (!rawSocketPath.includes("\0") && resolved.toLowerCase().startsWith(resolvedTmp.toLowerCase())) {
+		if (!rawSocketPath.includes("\0") && resolved.toLowerCase().startsWith(resolvedTmp.toLowerCase() + path.sep)) {
 			socketPath = rawSocketPath
 		} else {
 			outputChannel.appendLine(

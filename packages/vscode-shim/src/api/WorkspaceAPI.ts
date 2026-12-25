@@ -72,10 +72,10 @@ export class WorkspaceAPI {
 			const normalizedWorkspacePath = path.normalize(workspacePath)
 
 			// Check if the path is within this workspace folder
-			if (normalizedFsPath.startsWith(normalizedWorkspacePath)) {
-				// Get the relative path
-				let relativePath = path.relative(normalizedWorkspacePath, normalizedFsPath)
-
+			let relativePath = path.relative(normalizedWorkspacePath, normalizedFsPath)
+			const isOutside =
+				relativePath === ".." || relativePath.startsWith(".." + path.sep) || path.isAbsolute(relativePath)
+			if (!isOutside) {
 				// If includeWorkspaceFolder is true and there are multiple workspace folders,
 				// prepend the workspace folder name
 				if (includeWorkspaceFolder && this.workspaceFolders.length > 1) {

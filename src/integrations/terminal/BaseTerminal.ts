@@ -166,8 +166,9 @@ export abstract class BaseTerminal implements RooTerminal {
 	public getUnretrievedOutput(): string {
 		let output = ""
 
-		// First check completed processes to maintain chronological order
-		for (const process of this.completedProcesses) {
+		// First check completed processes to maintain chronological order.
+		// The queue holds the most recent process first.
+		for (const process of [...this.completedProcesses].reverse()) {
 			const processOutput = process.getUnretrievedOutput()
 
 			if (processOutput) {

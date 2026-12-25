@@ -439,6 +439,61 @@ describe("TaskHistoryStore", () => {
 		})
 	})
 
+	describe("tasks beyond the cache limit", () => {
+		const maxCachedTasks = TaskHistoryStore.MAX_CACHED_TASKS
+
+		beforeEach(() => {
+			Object.defineProperty(TaskHistoryStore, "MAX_CACHED_TASKS", { value: 2, configurable: true })
+		})
+
+		afterEach(() => {
+			Object.defineProperty(TaskHistoryStore, "MAX_CACHED_TASKS", { value: maxCachedTasks, configurable: true })
+		})
+
+		it("does not schedule an index write for tasks it already evicted", async () => {
+			for (let i = 1; i <= 4; i++) {
+				await store.upsert(makeHistoryItem({ id: `task-${i}`, ts: i }))
+			}
+			await store.flushIndex()
+			const writeSpy = vi.spyOn(store as unknown as { scheduleIndexWrite: () => void }, "scheduleIndexWrite")
+
+			await store.reconcile()
+
+			expect(writeSpy).not.toHaveBeenCalled()
+		})
+
+		it("keeps stored metadata when an evicted task is updated", async () => {
+			await store.upsert(makeHistoryItem({ id: "old", ts: 1, status: "delegated", childIds: ["child"] }))
+			await store.upsert(makeHistoryItem({ id: "b", ts: 2 }))
+			await store.upsert(makeHistoryItem({ id: "c", ts: 3 }))
+			expect(store.get("old")).toBeUndefined()
+
+			await store.upsert(makeHistoryItem({ id: "old", ts: 4 }))
+
+			expect(store.get("old")).toMatchObject({ ts: 4, status: "delegated", childIds: ["child"] })
+		})
+	})
+
+	describe("recovery after an unclean shutdown", () => {
+		it("prefers the task files over a stale index", async () => {
+			const stale = makeHistoryItem({ id: "task-1", ts: 1, task: "stale" })
+			await store.upsert(stale)
+			await store.flushIndex()
+			const tasksDir = path.join(tmpDir, "tasks")
+			await fs.writeFile(
+				path.join(tasksDir, "task-1", GlobalFileNames.historyItem),
+				JSON.stringify({ ...stale, ts: 2, task: "fresh" }),
+			)
+			await fs.writeFile(path.join(tasksDir, "_index.wal"), "1")
+
+			const restarted = new TaskHistoryStore(tmpDir)
+			await restarted.initialize()
+
+			expect(restarted.get("task-1")).toMatchObject({ ts: 2, task: "fresh" })
+			await restarted.disposeAsync()
+		})
+	})
+
 	describe("invalidate()", () => {
 		it("re-reads a task from disk", async () => {
 			await store.initialize()

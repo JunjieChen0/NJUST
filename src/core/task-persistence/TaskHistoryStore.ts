@@ -55,6 +55,8 @@ export class TaskHistoryStore {
 	private readonly globalStoragePath: string
 	private readonly onWrite?: (items: HistoryItem[]) => Promise<void>
 	private cache: Map<string, HistoryItem> = new Map()
+	/** Tasks on disk that were dropped from the cache because of {@link MAX_CACHED_TASKS}. */
+	private evictedIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
@@ -98,10 +100,11 @@ export class TaskHistoryStore {
 			// 2. Reconcile cache against actual task directories on disk.
 			// If a WAL marker exists (unclean shutdown), reconciliation
 			// rebuilds the index from per-task files.
-			if (await this.hasWalMarker()) {
+			const isIndexStale = await this.hasWalMarker()
+			if (isIndexStale) {
 				logger.info("TaskHistoryStore", "[TaskHistoryStore] WAL marker found — forcing full reconciliation")
 			}
-			await this.reconcile()
+			await this.reconcile({ rereadCached: isIndexStale })
 
 			// 3. Start fs.watch for cross-instance reactivity
 			this.startWatcher()
@@ -203,7 +206,8 @@ export class TaskHistoryStore {
 	 */
 	async upsert(item: HistoryItem): Promise<HistoryItem[]> {
 		return this.withLock(async () => {
-			const existing = this.cache.get(item.id)
+			const existing =
+				this.cache.get(item.id) ?? (this.evictedIds.has(item.id) ? await this.readTaskFile(item.id) : undefined)
 
 			// Merge: preserve existing metadata unless explicitly overwritten
 			const merged = existing ? { ...existing, ...item } : item
@@ -213,6 +217,7 @@ export class TaskHistoryStore {
 
 			// Update in-memory cache
 			this.cache.set(merged.id, merged)
+			this.evictedIds.delete(merged.id)
 			this.trimCacheToMaxSize()
 
 			// Schedule debounced index write
@@ -287,8 +292,9 @@ export class TaskHistoryStore {
 	 *
 	 * - Tasks on disk but missing from cache: read and add
 	 * - Tasks in cache but missing from disk: remove
+	 * - With `rereadCached`, cached tasks are refreshed from their files as well
 	 */
-	async reconcile(): Promise<void> {
+	async reconcile({ rereadCached = false }: { rereadCached?: boolean } = {}): Promise<void> {
 		// Run through the write lock to prevent interleaving with upsert/delete
 		return this.withLock(async () => {
 			const tasksDir = await this.getTasksDir()
@@ -308,9 +314,13 @@ export class TaskHistoryStore {
 			const cacheIds = new Set(this.cache.keys())
 			let changed = false
 
+			// Evicted tasks are known already. Reading them again would mark the index as
+			// changed, and writing the index triggers the watcher and the next reconcile.
+			this.evictedIds = new Set([...this.evictedIds].filter((taskId) => onDiskIds.has(taskId)))
+
 			// Tasks on disk but not in cache: read their history_item.json
 			for (const taskId of onDiskIds) {
-				if (!cacheIds.has(taskId)) {
+				if (rereadCached || (!cacheIds.has(taskId) && !this.evictedIds.has(taskId))) {
 					try {
 						const item = await this.readTaskFile(taskId)
 						if (item) {
@@ -420,8 +430,10 @@ export class TaskHistoryStore {
 		if (this.cache.size <= TaskHistoryStore.MAX_CACHED_TASKS) {
 			return
 		}
-		const newest = this.getAll().slice(0, TaskHistoryStore.MAX_CACHED_TASKS)
-		this.cache = new Map(newest.map((item) => [item.id, item]))
+		const all = this.getAll()
+		const evicted = all.slice(TaskHistoryStore.MAX_CACHED_TASKS)
+		this.cache = new Map(all.slice(0, TaskHistoryStore.MAX_CACHED_TASKS).map((item) => [item.id, item]))
+		this.evictedIds = new Set([...this.evictedIds, ...evicted.map((item) => item.id)])
 	}
 
 	/**
@@ -488,8 +500,11 @@ export class TaskHistoryStore {
 			this.indexWriteTimer = null
 			try {
 				await this.writeIndex()
-				// Index persisted successfully — clear the WAL marker
-				await this.clearWalMarker()
+				// Index persisted successfully — clear the WAL marker, unless a newer
+				// change is already waiting for its own index write.
+				if (!this.indexWriteTimer) {
+					await this.clearWalMarker()
+				}
 			} catch (err) {
 				logger.error("TaskHistoryStore", "Failed to write index:", err)
 				TelemetryService.reportError(

@@ -495,7 +495,8 @@ async function atomicWriteFile(absPath: string, content: string): Promise<void> 
 	let fd: fs.FileHandle | undefined
 	try {
 		fd = await fs.open(tmpPath, "w", originalMode ?? 0o644)
-		await fd.write(content, 0, "utf-8")
+		// writeFile keeps going until everything is written; write() may stop early.
+		await fd.writeFile(content, "utf-8")
 		await fd.sync() // Flush to disk before rename
 		await fd.close()
 		fd = undefined
@@ -540,8 +541,10 @@ export async function execListFiles(
 
 	const [files, didHitLimit] = await listFiles(absPath, params.recursive ?? false, 500)
 
+	// absPath is a real path, so compare with the real workspace path.
+	const realCwd = await resolveRealPath(path.resolve(cwd))
 	const relFiles = files
-		.map((f) => path.relative(cwd, f).replace(/\\/g, "/"))
+		.map((f) => path.relative(realCwd, f).replace(/\\/g, "/"))
 		.filter((relPath) => !pathValidator || pathValidator.validateAccess(relPath))
 	let result = relFiles.join("\n")
 
@@ -584,7 +587,9 @@ export async function execSearchFiles(
 		throw new Error(`Directory not found: ${params.path}`)
 	}
 
-	const rawResult = await regexSearchFiles(cwd, absPath, params.regex, params.file_pattern, pathValidator)
+	// absPath is a real path, so report results relative to the real workspace path.
+	const realCwd = await resolveRealPath(path.resolve(cwd))
+	const rawResult = await regexSearchFiles(realCwd, absPath, params.regex, params.file_pattern, pathValidator)
 	let result = truncateSearchResults(rawResult)
 
 	if (resourceLimits) {

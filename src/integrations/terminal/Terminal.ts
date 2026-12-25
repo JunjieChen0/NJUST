@@ -21,8 +21,8 @@ export class Terminal extends BaseTerminal {
 		const iconPath = new vscode.ThemeIcon("rocket")
 		this.terminal = terminal ?? vscode.window.createTerminal({ cwd, name: "NJUST_AI", iconPath, env })
 
-		if (Terminal.getTerminalZdotdir()) {
-			ShellIntegrationManager.terminalTmpDirs.set(id, env.ZDOTDIR!)
+		if (env.ZDOTDIR) {
+			ShellIntegrationManager.terminalTmpDirs.set(id, env.ZDOTDIR)
 		}
 	}
 
