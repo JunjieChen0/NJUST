@@ -112,6 +112,7 @@ describe("GrepTool", () => {
 				"import",
 				undefined,
 				task.rooIgnoreController,
+				{ exclude: undefined, contextLines: undefined },
 			)
 			expect(callbacks.askApproval).toHaveBeenCalledWith("tool", expect.stringContaining("search results"))
 			expect(callbacks.pushToolResult).toHaveBeenCalledWith("search results")
@@ -130,7 +131,20 @@ describe("GrepTool", () => {
 				"test",
 				undefined,
 				task.rooIgnoreController,
+				{ exclude: undefined, contextLines: undefined },
 			)
+		})
+
+		it("passes exclude and contextLines", async () => {
+			const task = createTask()
+
+			await grepTool.execute(
+				{ pattern: "test", exclude: "*.test.ts", contextLines: 3 },
+				task,
+				createCallbacks() as any,
+			)
+
+			expect(regexSearchFilesMock.mock.calls[0][5]).toEqual({ exclude: "*.test.ts", contextLines: 3 })
 		})
 
 		it("passes include as filePattern", async () => {
@@ -145,6 +159,7 @@ describe("GrepTool", () => {
 				"test",
 				"*.ts",
 				task.rooIgnoreController,
+				{ exclude: undefined, contextLines: undefined },
 			)
 		})
 

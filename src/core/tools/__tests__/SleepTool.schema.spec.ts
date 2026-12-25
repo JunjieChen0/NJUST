@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest"
+import { asMock } from "../../../__tests__/helpers/asMock"
+import type { Task } from "../../task/Task"
+import type { ToolCallbacks } from "../BaseTool"
 import { sleepTool } from "../SleepTool"
 
 describe("SleepTool schema", () => {
@@ -20,5 +23,18 @@ describe("SleepTool schema", () => {
 	it("fails with negative number", () => {
 		const result = sleepTool.inputSchema.safeParse({ seconds: -1 })
 		expect(result.success).toBe(false)
+	})
+
+	it("stops waiting when the task is cancelled", async () => {
+		const toolAbortController = new AbortController()
+		const handleError = vi.fn()
+		const running = sleepTool.execute(
+			{ seconds: 300 },
+			asMock<Task>({ toolAbortController }),
+			asMock<ToolCallbacks>({ pushToolResult: vi.fn(), handleError }),
+		)
+		toolAbortController.abort()
+		await running
+		expect(handleError).toHaveBeenCalledWith("sleeping", expect.objectContaining({ name: "AbortError" }))
 	})
 })

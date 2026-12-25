@@ -1,3 +1,5 @@
+import { setTimeout } from "node:timers/promises"
+
 import { z } from "zod"
 
 import { Task } from "../task/Task"
@@ -48,7 +50,7 @@ export class SleepTool extends BaseTool<"sleep"> {
 
 			const clampedSeconds = Math.min(seconds, MAX_SLEEP_SECONDS)
 
-			await new Promise((resolve) => setTimeout(resolve, clampedSeconds * 1000))
+			await setTimeout(clampedSeconds * 1000, undefined, { signal: task.toolAbortController?.signal })
 
 			task.consecutiveMistakeCount = 0
 			pushToolResult(`Waited for ${clampedSeconds} seconds.`)

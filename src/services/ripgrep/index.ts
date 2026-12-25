@@ -208,6 +208,7 @@ export async function regexSearchFiles(
 	regex: string,
 	filePattern?: string,
 	pathValidator?: IPathValidator,
+	{ exclude, contextLines = 1 }: { exclude?: string; contextLines?: number } = {},
 ): Promise<string> {
 	// ripgrep matches in linear time, so only the length needs a limit.
 	if (regex.length > MAX_REGEX_LENGTH) {
@@ -229,7 +230,12 @@ export async function regexSearchFiles(
 		args.push("--glob", filePattern)
 	}
 
-	args.push("--context", "1", "--no-messages", "--", directoryPath)
+	// Later globs win, so the exclusion comes last.
+	if (exclude) {
+		args.push("--glob", `!${exclude}`)
+	}
+
+	args.push("--context", String(contextLines), "--no-messages", "--", directoryPath)
 
 	let output: string
 	try {

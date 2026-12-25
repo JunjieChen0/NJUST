@@ -10,6 +10,7 @@ import { ignoreAbortError } from "../../utils/errorHandling"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import type { ToolUse } from "../../shared/tools"
 
+import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 
 interface GlobParams {
@@ -71,12 +72,19 @@ export class GlobTool extends BaseTool<"glob"> {
 				return
 			}
 
-			// Run glob – respects .gitignore by default (glob v11)
-			const filteredMatches = await glob(pattern, {
+			const matches = await glob(pattern, {
 				cwd: absolutePath,
 				nodir: true,
 				dot: true,
 				posix: true,
+				ignore: ["**/node_modules/**", "**/.git/**"],
+			})
+			// A pattern such as "../**" can leave the workspace even when the search folder is inside it.
+			const filteredMatches = matches.filter((match) => {
+				const matchPath = path.resolve(absolutePath, match)
+				return (
+					!isPathOutsideWorkspace(matchPath) && allowRooIgnorePathAccess(task.rooIgnoreController, matchPath)
+				)
 			})
 
 			// Limit results

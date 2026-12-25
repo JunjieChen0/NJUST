@@ -42,6 +42,15 @@ describe("regexSearchFiles", () => {
 		expect(spawn.mock.calls[0]![1]).toContain(regex)
 	})
 
+	it("excludes files and uses the requested number of context lines", async () => {
+		mockRipgrep([])
+
+		await regexSearchFiles(cwd, cwd, "foo", "*.ts", undefined, { exclude: "*.test.ts", contextLines: 3 })
+
+		const args = spawn.mock.calls[0]![1].join(" ")
+		expect(args).toContain("--glob *.ts --glob !*.test.ts --context 3 ")
+	})
+
 	it("reports an invalid pattern instead of an empty result", async () => {
 		mockRipgrep([], "regex parse error: unclosed group")
 

@@ -138,10 +138,22 @@ describe("GlobTool", () => {
 				nodir: true,
 				dot: true,
 				posix: true,
+				ignore: ["**/node_modules/**", "**/.git/**"],
 			})
 			expect(pushToolResult).toHaveBeenCalledWith(expect.stringContaining("a.ts\nb.ts\nc.ts"))
 			// Should reset consecutiveMistakeCount
 			expect(task.consecutiveMistakeCount).toBe(0)
+		})
+
+		it("leaves out files outside the workspace and files blocked by .rooignore", async () => {
+			globMock.mockResolvedValue(["../secret.txt", "private.key", "a.ts"])
+			isPathOutsideWorkspaceMock.mockImplementation((file: string) => file.endsWith("secret.txt"))
+			const callbacks = makeCallbacks()
+			const rooIgnoreController = { validateAccess: (file: string) => !file.endsWith("private.key") }
+
+			await new GlobTool().execute({ pattern: "../**" }, makeTask({ rooIgnoreController }), callbacks)
+
+			expect(callbacks.pushToolResult).toHaveBeenCalledWith('Found 1 file(s) matching "../**":\na.ts')
 		})
 
 		it("handles empty results", async () => {

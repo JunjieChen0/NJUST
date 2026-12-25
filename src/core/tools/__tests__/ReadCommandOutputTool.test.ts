@@ -343,6 +343,20 @@ describe("ReadCommandOutputTool", () => {
 			expect(result).toMatch(/4 \|.*Error on line 4/)
 		})
 
+		it("shows the start of a match that is longer than the limit", async () => {
+			setupSearchMock(`short\nerror ${"x".repeat(500)}\nerror 2\n`)
+
+			await tool.execute(
+				{ artifact_id: "cmd-1706119234567.txt", search: "error", limit: 100 },
+				mockTask,
+				mockCallbacks,
+			)
+
+			const result = mockCallbacks.pushToolResult.mock.calls[0][0]
+			expect(result).toContain("2 | error xxx")
+			expect(result).toContain("size limit was reached")
+		})
+
 		it("should handle empty search results gracefully", async () => {
 			const artifactId = "cmd-1706119234567.txt"
 			const content = "Line 1\nLine 2\nLine 3\n"
