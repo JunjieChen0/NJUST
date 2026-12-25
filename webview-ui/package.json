@@ -52,7 +52,7 @@
 		"fzf": "^0.5.2",
 		"hast-util-to-jsx-runtime": "^2.3.6",
 		"i18next": "^26.3.4",
-		"katex": "^0.16.47",
+		"katex": "^0.18.2",
 		"knuth-shuffle-seeded": "^1.0.6",
 		"lru-cache": "^11.1.0",
 		"lucide-react": "^0.577.0",
