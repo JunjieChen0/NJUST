@@ -7,7 +7,7 @@
  */
 
 import { analyzeBashCommand, type BashAnalysisResult, type RiskLevel } from "../permissions/BashCommandAnalyzer"
-import { containsDangerousSubstitution } from "@njust-ai/core/auto-approval"
+import { containsDangerousSubstitution, isIrreversibleCommand } from "@njust-ai/core/auto-approval"
 import { unescapeHtmlEntities } from "../../../utils/text-normalization"
 
 // ── SQL destructive patterns ─────────────────────────────────────────
@@ -109,6 +109,12 @@ export function checkCommandSafety(command: string): CommandSafetyResult {
 			extraReasons.push(`[ENV] ${reason}`)
 			risk = riskMax(risk, "medium")
 		}
+	}
+
+	// Same rules as auto-approval, which also know the Windows and PowerShell commands
+	if (isIrreversibleCommand(trimmed)) {
+		extraReasons.push("[DANGEROUS] Bulk deletion or lost history")
+		risk = riskMax(risk, "dangerous")
 	}
 
 	// Unified dangerous shell substitution detection (was previously only in auto-approval)

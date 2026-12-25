@@ -194,6 +194,8 @@ export async function updateServerTimeoutWithHub(
 
 		// Update the server config in the appropriate file
 		await updateServerConfigWithHub(hub, serverName, { timeout }, connection.server.source || "global")
+		// The file watcher ignores this change, and tool calls read the timeout from here.
+		connection.server.config = JSON.stringify({ ...JSON.parse(connection.server.config || "{}"), timeout })
 
 		await hub.notifyWebviewOfServerChanges()
 	} catch (error) {

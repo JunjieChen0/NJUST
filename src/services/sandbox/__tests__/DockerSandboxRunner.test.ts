@@ -1396,6 +1396,23 @@ describe("DockerSandboxRunner", () => {
 		})
 	})
 
+	it("replaces a container that was deleted outside the extension", async () => {
+		mockSpawn.mockImplementation(() => {
+			const child = createFakeChild({ closeOnKill: false })
+			setImmediate(() => child.emit("close", 0))
+			return child
+		})
+		const runner = new DockerSandboxRunner({ ...DEFAULT_SETTINGS })
+		await runner.run(makeRequest({ executionId: "first" }))
+
+		mockExecFileAsync.mockRejectedValueOnce(new Error("Error: No such object"))
+		await expect(runner.run(makeRequest({ executionId: "second" }))).rejects.toThrow()
+		await expect(runner.run(makeRequest({ executionId: "third" }))).resolves.toMatchObject({ exitCode: 0 })
+
+		const creations = mockExecFileAsync.mock.calls.filter(([, args]) => (args as string[])[0] === "create")
+		expect(creations).toHaveLength(2)
+	})
+
 	describe("streaming process lifecycle", () => {
 		it("isolates output callback failures", async () => {
 			const child = createFakeChild({ closeOnKill: false })
@@ -1521,6 +1538,26 @@ describe("DockerSandboxRunner", () => {
 			await removeContainer("container-1")
 
 			expect(mockExecFileAsync).toHaveBeenCalledWith("docker", ["rm", "-f", "container-1"], { timeout: 30_000 })
+		})
+
+		it("treats a container that no longer exists as removed", async () => {
+			mockExecFileAsync.mockRejectedValueOnce(new Error("Error: No such container: container-1"))
+			const runner = new DockerSandboxRunner({ ...DEFAULT_SETTINGS })
+			await expect(runnerAccess(runner).removeContainer("container-1")).resolves.toBeUndefined()
+		})
+
+		it("keeps the container of another user's running window", async () => {
+			mockExecFileAsync.mockResolvedValueOnce({ stdout: "container-other 4242-window\n", stderr: "" })
+			const kill = vi.spyOn(process, "kill").mockImplementation(() => {
+				throw Object.assign(new Error("not permitted"), { code: "EPERM" })
+			})
+			try {
+				const runner = new DockerSandboxRunner({ ...DEFAULT_SETTINGS })
+				await expect(runner.cleanupStaleContainers()).resolves.toBe(0)
+				expect(mockExecFileAsync).toHaveBeenCalledTimes(1)
+			} finally {
+				kill.mockRestore()
+			}
 		})
 
 		it("kills a container and verifies that it is stopped after removal fails", async () => {

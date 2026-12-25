@@ -11,7 +11,7 @@ import { formatResponse } from "../prompts/responses"
 import { t } from "../../i18n"
 import type { ToolUse, ToolResponse } from "../../shared/tools"
 import { ignoreAbortError } from "../../utils/errorHandling"
-import { toolNamesMatch } from "../../utils/mcp-name"
+import { buildMcpToolName, toolNamesMatch } from "../../utils/mcp-name"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { logger } from "../../shared/logger"
@@ -151,7 +151,10 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 
 			// Get all servers to find the specific one
 			const servers = mcpHub.getAllServers()
-			const server = servers.find((s) => s.name === serverName)
+			// The same order as the hub uses for the call: project servers come first.
+			const server =
+				servers.find((s) => s.name === serverName && s.source === "project") ??
+				servers.find((s) => s.name === serverName)
 
 			if (!server) {
 				// Fail fast: server not found
@@ -188,7 +191,11 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 			}
 
 			// Check if the requested tool exists (using fuzzy matching to handle model mangling of hyphens)
-			const tool = server.tools.find((t) => toolNamesMatch(t.name, toolName))
+			// The model may also know the tool by its shortened name without special characters.
+			const functionName = buildMcpToolName(serverName, toolName)
+			const tool =
+				server.tools.find((t) => toolNamesMatch(t.name, toolName)) ??
+				server.tools.find((t) => toolNamesMatch(buildMcpToolName(serverName, t.name), functionName))
 
 			if (!tool) {
 				// Tool not found - provide list of available tools

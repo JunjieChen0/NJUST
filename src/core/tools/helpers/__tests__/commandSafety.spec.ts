@@ -112,4 +112,11 @@ describe("checkCommandSafety", () => {
 		expect(result.shellAnalysis.riskLevel).toBe(riskLevel)
 		expect(result.requiresConfirmation).toBe(requiresConfirmation)
 	})
+
+	it.each(["rd /s /q build", "Remove-Item -Recurse src", "del *.ts", "git push -f"])(
+		"requires confirmation for the bulk deletion or lost history of %s",
+		(command) => {
+			expect(checkCommandSafety(command)).toMatchObject({ riskLevel: "dangerous", requiresConfirmation: true })
+		},
+	)
 })

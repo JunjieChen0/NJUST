@@ -520,7 +520,8 @@ export class NativeToolCallFormatter {
 
 			NativeToolCallFormatter.remapParamAliases(resolvedName, args)
 
-			NativeToolCallFormatter.coerceArgTypes(args)
+			// Custom tools validate their arguments against their own schema.
+			if (!customToolRegistry.has(resolvedName)) NativeToolCallFormatter.coerceArgTypes(args)
 
 			const params: Partial<Record<ToolParamName, string>> = {}
 

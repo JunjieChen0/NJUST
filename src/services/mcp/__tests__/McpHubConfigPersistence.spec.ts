@@ -396,6 +396,7 @@ describe("McpHubConfigPersistence", () => {
 
 			await updateServerTimeoutWithHub(hub, "testServer", 120)
 
+			expect(JSON.parse(connection.server.config)).toEqual({ timeout: 120 })
 			expect(hub.notifyWebviewOfServerChanges).toHaveBeenCalled()
 		})
 

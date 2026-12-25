@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
 
-import { containsShellIoRedirection } from "../commandSecurity"
+import { assertCommandSecurity, containsShellIoRedirection } from "../commandSecurity"
 
 describe("containsShellIoRedirection", () => {
 	it.each([
@@ -49,5 +49,16 @@ describe("containsShellIoRedirection", () => {
 			vi.doUnmock("shell-quote")
 			vi.resetModules()
 		}
+	})
+})
+
+describe("assertCommandSecurity", () => {
+	it.each(["mcp", "cloud-agent"])("does not let %s chain commands with a line break", (source) => {
+		expect(() => assertCommandSecurity("git status\nnpm publish", source)).toThrow(/line breaks/)
+		expect(() => assertCommandSecurity("git status\n", source)).not.toThrow()
+	})
+
+	it("lets the local user run several lines", () => {
+		expect(() => assertCommandSecurity("git status\nnpm test", "local")).not.toThrow()
 	})
 })

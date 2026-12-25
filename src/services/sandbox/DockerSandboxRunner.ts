@@ -70,8 +70,8 @@ function isProcessAlive(pid: number): boolean {
 		process.kill(pid, 0)
 		return true
 	} catch (error) {
-		logger.debug("DockerSandboxRunner", "Process is not alive", { pid, error })
-		return false
+		logger.debug("DockerSandboxRunner", "Process is not alive or belongs to another user", { pid, error })
+		return (error as NodeJS.ErrnoException).code === "EPERM"
 	}
 }
 
@@ -613,6 +613,11 @@ export class DockerSandboxRunner implements CommandRunner {
 				(executionError instanceof CommandTimeoutError || executionError instanceof CommandCancelledError)
 			) {
 				await this.evictAndRemoveContainer(key, container.containerId, executionError)
+			}
+
+			// For example deleted outside the extension: replace it on the next run.
+			if (container && executionError instanceof ContainerStartFailedError) {
+				this.unusableContainers.add(container.containerId)
 			}
 
 			if (
@@ -1221,7 +1226,6 @@ export class DockerSandboxRunner implements CommandRunner {
 			await this.removeContainer(containerId)
 			return true
 		} catch (error) {
-			if (this.isMissingContainerError(error)) return true
 			logger.warn("DockerSandboxRunner", "Unable to remove aborted container creation", {
 				containerId: containerId.slice(0, 12),
 				error,
@@ -1239,9 +1243,14 @@ export class DockerSandboxRunner implements CommandRunner {
 	 * Remove a container forcefully.
 	 */
 	private async removeContainer(containerId: string): Promise<void> {
-		await execFileAsync("docker", ["rm", "-f", containerId], {
-			timeout: DOCKER_CLI_TIMEOUT_MS,
-		})
+		try {
+			await execFileAsync("docker", ["rm", "-f", containerId], {
+				timeout: DOCKER_CLI_TIMEOUT_MS,
+			})
+		} catch (error) {
+			if (!this.isMissingContainerError(error)) throw error
+			logger.debug("DockerSandboxRunner", "Container was already removed", { containerId, error })
+		}
 		logger.info("DockerSandboxRunner", "container_removed", {
 			containerId: containerId.slice(0, 12),
 		})

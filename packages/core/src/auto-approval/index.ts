@@ -240,5 +240,5 @@ export async function checkAutoApproval({
 }
 
 export { AutoApprovalHandler } from "./AutoApprovalHandler.js"
-export { needsConfirmationInBypass } from "./commandPolicy.js"
+export { isIrreversibleCommand, needsConfirmationInBypass } from "./commandPolicy.js"
 export { containsDangerousSubstitution, getCommandDecision, getSingleCommandDecision } from "./commands.js"
