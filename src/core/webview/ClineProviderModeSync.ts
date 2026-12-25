@@ -302,27 +302,22 @@ export async function deleteProviderProfileWithProvider(
 	provider: ClineProvider,
 	profileToDelete: ProviderSettingsEntry,
 ): Promise<void> {
-	const globalSettings = provider.contextProxy.getValues()
-	let profileToActivate: string | undefined = globalSettings.currentApiConfigName
-
-	if (profileToDelete.name === profileToActivate) {
-		profileToActivate = getProviderProfileEntriesWithProvider(provider).find(
-			({ name }) => name !== profileToDelete.name,
-		)?.name
-	}
-
-	if (!profileToActivate) {
+	const remaining = getProviderProfileEntriesWithProvider(provider).filter(
+		({ name }) => name !== profileToDelete.name,
+	)
+	const nextProfile = remaining[0]
+	if (!nextProfile) {
 		throw new Error("You cannot delete the last profile")
 	}
 
-	const entries = getProviderProfileEntriesWithProvider(provider).filter(({ name }) => name !== profileToDelete.name)
+	await provider.providerSettingsManager.deleteConfig(profileToDelete.name)
 
-	await provider.contextProxy.setValues({
-		...globalSettings,
-		currentApiConfigName: profileToActivate,
-		listApiConfigMeta: entries,
-	})
+	if (provider.contextProxy.getValue("currentApiConfigName") === profileToDelete.name) {
+		await provider.activateProviderProfile({ name: nextProfile.name })
+		return
+	}
 
+	await provider.contextProxy.setValue("listApiConfigMeta", await provider.providerSettingsManager.listConfig())
 	await provider.postStateToWebview()
 }
 

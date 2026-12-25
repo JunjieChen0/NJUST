@@ -167,7 +167,12 @@
 			"cjpm_not_found": "未找到 cjpm。請確認已安裝倉頡 SDK 並設定 CANGJIE_HOME。",
 			"invalid_identifier": "請輸入合法的倉頡識別字",
 			"invalid_target_path": "無效的目標路徑：{{path}}。路徑必須位於工作區內，且不能包含路徑穿越序列。",
-			"no_cjpm_workspace": "未找到 cjpm 工作區（缺少 cjpm.toml）。無法執行此命令。"
+			"no_cjpm_workspace": "未找到 cjpm 工作區（缺少 cjpm.toml）。無法執行此命令。",
+			"debugger_not_found": "在 SDK 目錄 {{cangjieHome}} 中找不到倉頡偵錯工具。",
+			"lsp_start_failed": "倉頡語言伺服器啟動失敗：{{message}}",
+			"lsp_crashed_repeatedly": "倉頡語言伺服器自動重新啟動 {{count}} 次後仍然當機，已停止。",
+			"target_file_exists": "目標檔案已存在：{{path}}",
+			"write_failed": "無法寫入 {{path}}：{{error}}"
 		},
 		"cloud_agent": {
 			"api_key_hint_401": "401：請檢查 API Key。提示：透過 Cloud Agent Profile 介面設定（已遷移 SecretStorage），",
@@ -179,7 +184,15 @@
 			"task_failed": "Cloud Agent 任務失敗。",
 			"workspace_ops_failed": "Cloud Agent 的檔案修改未能全部套用。",
 			"workspace_ops_rejected": "有 {{count}} 個 Cloud Agent 檔案修改被拒絕或被攔截，未套用。",
-			"compile_still_failing": "套用 Cloud Agent 的修改後，本機編譯仍然失敗。"
+			"compile_still_failing": "套用 Cloud Agent 的修改後，本機編譯仍然失敗。",
+			"workspace_ops_invalid": "Cloud Agent 傳回的檔案修改無效，已忽略：{{validationMessage}}",
+			"workspace_ops_invalid_deferred": "Cloud Agent 在執行過程中傳回的檔案修改無效，已忽略：{{validationMessage}}",
+			"final_workspace_ops_invalid": "Cloud Agent 最終傳回的檔案修改無效，已忽略：{{validationMessage}}",
+			"server_revision_changed": "Cloud Agent 伺服器在執行期間發生變化（從 {{old}} 變為 {{new}}）。請重新開始任務。",
+			"session_recovery_failed": "無法恢復 Cloud Agent 工作階段：{{msg}}",
+			"max_iterations_reached": "Cloud Agent 已達到 {{max}} 輪上限，任務停止。",
+			"compile_fix_failed": "Cloud Agent 修復編譯錯誤失敗：{{msg}}",
+			"compile_fix_ops_invalid": "Cloud Agent 傳回的編譯修復無效，已忽略：{{validationMessage}}"
 		},
 		"run_code": {
 			"matlab_live_script_unsupported": "不支援 MATLAB Live Script (.mlx)。",
@@ -206,7 +219,11 @@
 			"executable_not_found_in_target": "未在 target/ 下找到可執行檔。使用 cjpm: build (debug) 或先執行 build。",
 			"execute_on_cj_file": "請在倉頡 .cj 來源檔案上執行此命令。",
 			"open_cj_file_first": "請先開啟 .cj 檔案。",
-			"tools_unavailable": "倉頡 SDK 工具無法用。請檢查安裝。"
+			"tools_unavailable": "倉頡 SDK 工具無法用。請檢查安裝。",
+			"test_file_exists_in_test_dir": "測試檔案已存在：{{path}}",
+			"test_file_exists": "測試檔案 {{name}} 已存在。",
+			"rename_discrepancy": "語言伺服器找到 {{lspCount}} 處可重新命名的位置，索引找到 {{indexCount}} 處（多 {{diff}} 處）。要使用哪個結果？",
+			"macro_expand_failed": "巨集展開失敗：{{msg}}"
 		}
 	},
 	"info": {
@@ -283,7 +300,12 @@
 		},
 		"cloud_agent": {
 			"compile_no_fix": "編譯通過，無需修復。",
-			"task_completed": "Cloud Agent 任務完成。"
+			"task_completed": "Cloud Agent 任務完成。",
+			"ops_not_enabled": "Cloud Agent 傳回了 {{count}} 個檔案修改，但套用修改的功能已關閉。如需套用，請開啟 {{packageName}}.cloudAgent.applyRemoteWorkspaceOps。",
+			"ops_skipped": "套用修改的功能已關閉，略過了 Cloud Agent 的 {{count}} 個檔案修改。",
+			"run_id_updated": "Cloud Agent 執行 ID 已從 {{old}} 變為 {{new}}。",
+			"session_expired": "Cloud Agent 工作階段 {{runId}} 已過期，正在恢復（第 {{current}} 次，最多 {{max}} 次）…",
+			"session_recovered": "Cloud Agent 工作階段已恢復（執行 {{runId}}）。"
 		},
 		"path_copied_to_clipboard": "圖片路徑已複製到剪貼簿"
 	},
@@ -425,7 +447,18 @@
 			"kind_var": "var",
 			"macro_call": "巨集呼叫",
 			"macro_def_location": "巨集定義位置",
-			"macro_not_in_index": "未在索引中找到巨集定義"
+			"macro_not_in_index": "未在索引中找到巨集定義",
+			"hover_line_range": "第 {{start}}–{{end}} 行",
+			"last_compile": "上次編譯：{{sec}} 秒（{{mode}}）",
+			"incremental_savings": "\n上次完整編譯：{{fullSec}} 秒，節省 {{savePct}}%",
+			"lsp_idle": "倉頡語言伺服器{{version}}：閒置",
+			"lsp_starting": "倉頡語言伺服器{{version}}：正在啟動…",
+			"lsp_running": "倉頡語言伺服器{{version}}：執行中",
+			"lsp_warning": "倉頡語言伺服器{{version}}：{{message}}",
+			"lsp_abnormal": "倉頡語言伺服器{{version}}：狀態異常",
+			"lsp_error": "倉頡語言伺服器{{version}}：{{message}}",
+			"lsp_start_failed": "倉頡語言伺服器{{version}}：啟動失敗",
+			"lsp_stopped": "倉頡語言伺服器{{version}}：已停止"
 		}
 	},
 	"codelens": {
@@ -489,7 +522,10 @@
 			"add_wildcard_case_check_return": "新增萬用 case（檢查 return）",
 			"expand_macro": "展開巨集",
 			"go_to_macro_def": "前往巨集定義",
-			"let_to_var": "將 let 改為 var"
+			"let_to_var": "將 let 改為 var",
+			"add_import": "新增 import {{pkg}}",
+			"add_return_typed": "新增 return 敘述（{{returnType}}）",
+			"add_package": "新增 package {{pkg}}"
 		}
 	},
 	"tools": {

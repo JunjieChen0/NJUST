@@ -172,7 +172,12 @@
 			"cjpm_not_found": "未找到 cjpm。请确认已安装仓颉 SDK 并设置 CANGJIE_HOME。",
 			"invalid_identifier": "请输入合法的仓颉标识符",
 			"invalid_target_path": "无效的目标路径：{{path}}。路径必须位于工作区内，不能包含路径穿越序列。",
-			"no_cjpm_workspace": "未找到 cjpm 工作区（缺少 cjpm.toml）。无法运行此命令。"
+			"no_cjpm_workspace": "未找到 cjpm 工作区（缺少 cjpm.toml）。无法运行此命令。",
+			"debugger_not_found": "在 SDK 目录 {{cangjieHome}} 中未找到仓颉调试器。",
+			"lsp_start_failed": "仓颉语言服务器启动失败：{{message}}",
+			"lsp_crashed_repeatedly": "仓颉语言服务器自动重启 {{count}} 次后仍然崩溃，已停止。",
+			"target_file_exists": "目标文件已存在：{{path}}",
+			"write_failed": "无法写入 {{path}}：{{error}}"
 		},
 		"cloud_agent": {
 			"api_key_hint_401": "401：请检查 API Key。提示：通过 Cloud Agent Profile 界面设置（已迁移 SecretStorage），",
@@ -184,7 +189,15 @@
 			"task_failed": "Cloud Agent 任务失败。",
 			"workspace_ops_failed": "Cloud Agent 的文件修改未能全部应用。",
 			"workspace_ops_rejected": "有 {{count}} 个 Cloud Agent 文件修改被拒绝或被拦截，未应用。",
-			"compile_still_failing": "应用 Cloud Agent 的修改后，本地编译仍然失败。"
+			"compile_still_failing": "应用 Cloud Agent 的修改后，本地编译仍然失败。",
+			"workspace_ops_invalid": "Cloud Agent 返回的文件修改无效，已忽略：{{validationMessage}}",
+			"workspace_ops_invalid_deferred": "Cloud Agent 在执行过程中返回的文件修改无效，已忽略：{{validationMessage}}",
+			"final_workspace_ops_invalid": "Cloud Agent 最终返回的文件修改无效，已忽略：{{validationMessage}}",
+			"server_revision_changed": "Cloud Agent 服务器在执行期间发生变化（从 {{old}} 变为 {{new}}）。请重新开始任务。",
+			"session_recovery_failed": "无法恢复 Cloud Agent 会话：{{msg}}",
+			"max_iterations_reached": "Cloud Agent 已达到 {{max}} 轮上限，任务停止。",
+			"compile_fix_failed": "Cloud Agent 修复编译错误失败：{{msg}}",
+			"compile_fix_ops_invalid": "Cloud Agent 返回的编译修复无效，已忽略：{{validationMessage}}"
 		},
 		"run_code": {
 			"matlab_live_script_unsupported": "不支持 MATLAB Live Script (.mlx)。",
@@ -211,7 +224,11 @@
 			"executable_not_found_in_target": "未在 target/ 下找到可执行文件。使用 cjpm: build (debug) 或先执行 build。",
 			"execute_on_cj_file": "请在仓颉 .cj 源文件上执行此命令。",
 			"open_cj_file_first": "请先打开 .cj 文件。",
-			"tools_unavailable": "仓颉 SDK 工具不可用。请检查安装。"
+			"tools_unavailable": "仓颉 SDK 工具不可用。请检查安装。",
+			"test_file_exists_in_test_dir": "测试文件已存在：{{path}}",
+			"test_file_exists": "测试文件 {{name}} 已存在。",
+			"rename_discrepancy": "语言服务器找到 {{lspCount}} 处可重命名的位置，索引找到 {{indexCount}} 处（多 {{diff}} 处）。要使用哪个结果？",
+			"macro_expand_failed": "宏展开失败：{{msg}}"
 		}
 	},
 	"info": {
@@ -288,7 +305,12 @@
 		},
 		"cloud_agent": {
 			"compile_no_fix": "编译通过，无需修复。",
-			"task_completed": "Cloud Agent 任务完成。"
+			"task_completed": "Cloud Agent 任务完成。",
+			"ops_not_enabled": "Cloud Agent 返回了 {{count}} 个文件修改，但应用修改的功能已关闭。如需应用，请开启 {{packageName}}.cloudAgent.applyRemoteWorkspaceOps。",
+			"ops_skipped": "应用修改的功能已关闭，跳过了 Cloud Agent 的 {{count}} 个文件修改。",
+			"run_id_updated": "Cloud Agent 运行 ID 已从 {{old}} 变为 {{new}}。",
+			"session_expired": "Cloud Agent 会话 {{runId}} 已过期，正在恢复（第 {{current}} 次，最多 {{max}} 次）…",
+			"session_recovered": "Cloud Agent 会话已恢复（运行 {{runId}}）。"
 		},
 		"path_copied_to_clipboard": "图片路径已复制到剪贴板"
 	},
@@ -430,7 +452,18 @@
 			"kind_var": "var",
 			"macro_call": "宏调用",
 			"macro_def_location": "宏定义位置",
-			"macro_not_in_index": "未在索引中找到宏定义"
+			"macro_not_in_index": "未在索引中找到宏定义",
+			"hover_line_range": "第 {{start}}–{{end}} 行",
+			"last_compile": "上次编译：{{sec}} 秒（{{mode}}）",
+			"incremental_savings": "\n上次全量编译：{{fullSec}} 秒，节省 {{savePct}}%",
+			"lsp_idle": "仓颉语言服务器{{version}}：空闲",
+			"lsp_starting": "仓颉语言服务器{{version}}：正在启动…",
+			"lsp_running": "仓颉语言服务器{{version}}：运行中",
+			"lsp_warning": "仓颉语言服务器{{version}}：{{message}}",
+			"lsp_abnormal": "仓颉语言服务器{{version}}：状态异常",
+			"lsp_error": "仓颉语言服务器{{version}}：{{message}}",
+			"lsp_start_failed": "仓颉语言服务器{{version}}：启动失败",
+			"lsp_stopped": "仓颉语言服务器{{version}}：已停止"
 		}
 	},
 	"codelens": {
@@ -494,7 +527,10 @@
 			"add_wildcard_case_check_return": "添加通配 case（检查 return）",
 			"expand_macro": "展开宏",
 			"go_to_macro_def": "跳转到宏定义",
-			"let_to_var": "将 let 改为 var"
+			"let_to_var": "将 let 改为 var",
+			"add_import": "添加 import {{pkg}}",
+			"add_return_typed": "添加 return 语句（{{returnType}}）",
+			"add_package": "添加 package {{pkg}}"
 		}
 	},
 	"tools": {

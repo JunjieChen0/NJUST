@@ -97,6 +97,8 @@ void translationsReady.then(() =>
 	i18next.init({
 		lng: "en",
 		fallbackLng: "en",
+		// Many keys are used without a namespace and are defined in common.json.
+		defaultNS: "common",
 		debug: false,
 		resources: translations,
 		parseMissingKeyHandler: isDevMode ? (key: string) => `[MISSING] ${key}` : undefined,

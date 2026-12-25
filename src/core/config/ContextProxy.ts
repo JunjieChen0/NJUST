@@ -14,6 +14,7 @@ import {
 	type NJUST_AISettings,
 	providerSettingsSchema,
 	globalSettingsSchema,
+	codebaseIndexProviderSchema,
 	isSecretStateKey,
 	isProviderName,
 	isRetiredProvider,
@@ -30,6 +31,20 @@ type SecretStateKey = keyof SecretState
 type NJUST_AISettingsKey = keyof NJUST_AISettings
 
 const PASS_THROUGH_STATE_KEYS = ["taskHistory"]
+
+/** Secrets that earlier versions kept in plaintext global state. */
+const LEGACY_PLAINTEXT_SECRET_KEYS = [
+	"webSearchApiKey",
+	"mimoApiKey",
+	"mimoTokenPlanApiKey",
+	"rooApiKey",
+	"vertexJsonCredentials",
+] as const satisfies readonly SecretStateKey[]
+
+/** Secrets of a provider profile. Codebase index keys are set separately and not saved in profiles. */
+const PROFILE_SECRET_KEYS = PROVIDER_SETTINGS_KEYS.filter(
+	(key) => isSecretStateKey(key) && !(key in codebaseIndexProviderSchema.shape),
+) as SecretStateKey[]
 
 export const isPassThroughStateKey = (key: string) => PASS_THROUGH_STATE_KEYS.includes(key)
 
@@ -85,7 +100,9 @@ export class ContextProxy {
 		]
 
 		await Promise.all(promises)
-		await this.migrateWebSearchApiKey()
+		for (const key of LEGACY_PLAINTEXT_SECRET_KEYS) {
+			await this.migratePlaintextSecret(key)
+		}
 
 		// Migration: Check for old nested image generation settings and migrate them
 		await this.migrateImageGenerationSettings()
@@ -101,6 +118,8 @@ export class ContextProxy {
 
 		// Schedule periodic secret cache refresh to pick up credential rotations.
 		// Without this, rotated API keys would require an extension restart.
+		// A reset initializes again, so replace the previous timer.
+		clearInterval(this.secretRefreshInterval)
 		this.secretRefreshInterval = setInterval(async () => {
 			for (const key of [...SECRET_STATE_KEYS, ...GLOBAL_SECRET_KEYS]) {
 				try {
@@ -116,23 +135,19 @@ export class ContextProxy {
 		this._isInitialized = true
 	}
 
-	private async migrateWebSearchApiKey(): Promise<void> {
+	private async migratePlaintextSecret(key: (typeof LEGACY_PLAINTEXT_SECRET_KEYS)[number]): Promise<void> {
 		try {
-			const legacyKey = this.originalContext.globalState.get<string>("webSearchApiKey")
+			const legacyKey = this.originalContext.globalState.get<string>(key)
 			if (legacyKey === undefined) return
-			const storedKey = await this.originalContext.secrets.get("webSearchApiKey")
-			if (storedKey !== undefined) this.secretCache.webSearchApiKey = storedKey
+			const storedKey = await this.originalContext.secrets.get(key)
+			if (storedKey !== undefined) this.secretCache[key] = storedKey
 			if (legacyKey && storedKey === undefined) {
-				await this.originalContext.secrets.store("webSearchApiKey", legacyKey)
-				this.secretCache.webSearchApiKey = legacyKey
+				await this.originalContext.secrets.store(key, legacyKey)
+				this.secretCache[key] = legacyKey
 			}
-			await this.originalContext.globalState.update("webSearchApiKey", undefined)
+			await this.originalContext.globalState.update(key, undefined)
 		} catch (error) {
-			logger.warn(
-				"ContextProxy",
-				"Cannot migrate the web search key to secret storage; will retry on restart",
-				error,
-			)
+			logger.warn("ContextProxy", `Cannot migrate ${key} to secret storage; will retry on restart`, error)
 		}
 	}
 
@@ -552,13 +567,16 @@ export class ContextProxy {
 
 		await this.setValues({
 			...PROVIDER_SETTINGS_KEYS.filter((key) => !isSecretStateKey(key))
-				.filter((key) => !!this.stateCache[key])
+				.filter((key) => this.stateCache[key] !== undefined)
 				.reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
+			// Otherwise the key of the previous profile would be sent to the server of the new one.
+			...Object.fromEntries(
+				PROFILE_SECRET_KEYS.filter((key) => this.secretCache[key] !== undefined).map((key) => [key, undefined]),
+			),
 			...values,
 		})
 
-		// The clearing loop above only touches non-secret keys, so a profile
-		// without a fallback must clear the SecretStorage blob explicitly.
+		// The fallback is stored under its own key, so a profile without one must clear it explicitly.
 		if (!values.fallbackProvider) {
 			await this.storeSecret("fallbackProviderSecrets", undefined)
 		}
@@ -662,8 +680,8 @@ export class ContextProxy {
 		this.secretCache = {}
 
 		const operations = [
-			// This legacy field is no longer in GLOBAL_STATE_KEYS, but can survive failed migration.
-			this.originalContext.globalState.update("webSearchApiKey", undefined),
+			// These legacy fields are no longer in GLOBAL_STATE_KEYS, but can survive failed migration.
+			...LEGACY_PLAINTEXT_SECRET_KEYS.map((key) => this.originalContext.globalState.update(key, undefined)),
 			...GLOBAL_STATE_KEYS.map((key) => this.originalContext.globalState.update(key, undefined)),
 			...SECRET_STATE_KEYS.map((key) => this.originalContext.secrets.delete(key)),
 			...GLOBAL_SECRET_KEYS.map((key) => this.originalContext.secrets.delete(key)),
