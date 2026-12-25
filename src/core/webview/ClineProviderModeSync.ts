@@ -13,13 +13,12 @@ import { t } from "../../i18n"
 import { defaultModeSlug, getModeBySlug, type Mode } from "../../shared/modes"
 import { cangjieDiagnosticModeSwitch } from "../../services/cangjie-lsp/cangjieDiagnosticModeSwitch"
 import { getErrorMessage } from "../../shared/error-utils"
-import type { Task } from "../task/Task"
 import type { ClineProvider } from "./ClineProvider"
 import { shouldRebuildTaskApiHandler } from "./ClineProviderProfiles"
 
 export async function restoreHistoryModeAndProfileWithProvider(
 	provider: ClineProvider,
-	historyItem: HistoryItem & { rootTask?: Task; parentTask?: Task },
+	historyItem: Pick<HistoryItem, "id" | "mode" | "apiConfigName">,
 	skipProfileRestoreFromHistory: boolean,
 ): Promise<void> {
 	if (historyItem.mode) {

@@ -163,4 +163,20 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		expect(storeA.getAll().length).toBe(10)
 		expect(storeB.getAll().length).toBe(10)
 	})
+
+	it("does not write older entries of another instance's tasks to the index", async () => {
+		const item = makeHistoryItem({ id: "shared", ts: 1000, tokensIn: 1 })
+		await storeA.initialize()
+		await storeA.upsert(item)
+		await storeA.flushIndex()
+		await storeB.initialize()
+
+		await storeA.upsert({ ...item, ts: 2000, tokensIn: 2 })
+		await storeA.flushIndex()
+		await storeB.upsert(makeHistoryItem({ id: "other" }))
+		await storeB.flushIndex()
+
+		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+		expect(index.entries.find((entry: HistoryItem) => entry.id === "shared").tokensIn).toBe(2)
+	})
 })

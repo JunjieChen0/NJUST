@@ -104,10 +104,8 @@ export class IpcServer extends EventEmitter<IpcServerEvents> implements NJUST_AI
 		const result = ipcMessageSchema.safeParse(data)
 
 		if (!result.success) {
-			this.log(
-				`[server#onMessage] invalid payload -> ${JSON.stringify(result.error.issues)} -> ${JSON.stringify(data)}`,
-			)
-
+			// The payload can hold API keys, so only the problems found in it are logged.
+			this.log(`[server#onMessage] invalid payload -> ${JSON.stringify(result.error.issues)}`)
 			return
 		}
 

@@ -22,6 +22,7 @@ export interface IDelegationHost {
 	log(message: string): void
 	stack: { pop(options?: { skipDelegationRepair?: boolean }): Promise<void> }
 	handleModeSwitch(mode: string): Promise<void>
+	restoreTaskModeAndProfile(historyItem: Pick<HistoryItem, "id" | "mode" | "apiConfigName">): Promise<void>
 	createTask(text: string, images?: string[], parentTask?: Task, options?: unknown): Promise<Task>
 	getTaskWithId(id: string): Promise<{ historyItem: HistoryItem }>
 	updateTaskHistory(item: HistoryItem, options?: unknown): Promise<unknown[]>
@@ -177,6 +178,12 @@ export async function delegateParentAndOpenChildWithProvider(
 	//    This ensures the child's system prompt and configuration are based on the correct mode.
 	//    The mode switch must happen before createTask() because the Task constructor
 	//    initializes its mode from provider.getState() during initializeTaskMode().
+	//    The parent is still the current task, so the switch changes its mode and profile too.
+	const parentSettings = {
+		id: parentTaskId,
+		mode: await parent.getTaskMode(),
+		apiConfigName: await parent.getTaskApiConfigName(),
+	}
 	try {
 		await provider.handleModeSwitch(mode as Mode)
 	} catch (e) {
@@ -211,7 +218,11 @@ export async function delegateParentAndOpenChildWithProvider(
 		})
 	} catch (error) {
 		parent.isPaused = false
+		await provider.restoreTaskModeAndProfile(parentSettings)
 		throw error
+	} finally {
+		parent.setTaskMode(parentSettings.mode)
+		parent.setTaskApiConfigName(parentSettings.apiConfigName)
 	}
 	// Inherit streaming model snapshot for better prompt-cache/tool-schema reuse continuity.
 	if (parent.cachedStreamingModel) {
@@ -261,6 +272,7 @@ export async function delegateParentAndOpenChildWithProvider(
 			: historyItem.delegatedAgentTypes
 		const updatedHistory: typeof historyItem = {
 			...historyItem,
+			...parentSettings,
 			status: "delegated",
 			delegatedToId: child.taskId,
 			awaitingChildId: child.taskId,
@@ -403,10 +415,13 @@ export async function reopenParentFromDelegationWithProvider(
 	// 7) Reuse the in-memory parent left on the stack. The fallback supports older
 	//    persisted delegations created when the parent was disposed before spawning.
 	const stackedParent = provider.getCurrentTask()
-	const parentInstance =
-		stackedParent?.taskId === parentTaskId
-			? stackedParent
-			: await provider.createTaskWithHistoryItem(updatedHistory, { startTask: false })
+	let parentInstance: Task | undefined
+	if (stackedParent?.taskId === parentTaskId) {
+		parentInstance = stackedParent
+		await provider.restoreTaskModeAndProfile(updatedHistory)
+	} else {
+		parentInstance = await provider.createTaskWithHistoryItem(updatedHistory, { startTask: false })
+	}
 
 	// Files the child wrote decide which cjpm project the parent's system verification targets.
 	if (parentInstance && completedChildRuntimeSnapshot?.writtenPaths?.length) {

@@ -57,6 +57,8 @@ export class TaskHistoryStore {
 	private cache: Map<string, HistoryItem> = new Map()
 	/** Tasks on disk that were dropped from the cache because of {@link MAX_CACHED_TASKS}. */
 	private evictedIds: Set<string> = new Set()
+	/** Tasks this window changed; its cached items are newer than those in the index file. */
+	private changedIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
@@ -217,6 +219,7 @@ export class TaskHistoryStore {
 
 			// Update in-memory cache
 			this.cache.set(merged.id, merged)
+			this.changedIds.add(merged.id)
 			this.evictedIds.delete(merged.id)
 			this.trimCacheToMaxSize()
 
@@ -440,24 +443,20 @@ export class TaskHistoryStore {
 	 * Load the `_index.json` file into the in-memory cache.
 	 */
 	private async loadIndex(): Promise<void> {
-		const indexPath = await this.getIndexPath()
+		for (const entry of await this.readIndexEntries()) {
+			this.cache.set(entry.id, entry)
+		}
+		this.trimCacheToMaxSize()
+	}
 
+	private async readIndexEntries(): Promise<HistoryItem[]> {
 		try {
-			const raw = await fs.readFile(indexPath, "utf8")
-			const index: HistoryIndex = JSON.parse(raw)
-
-			if (index.version === 1 && Array.isArray(index.entries)) {
-				for (const entry of index.entries) {
-					if (entry.id) {
-						this.cache.set(entry.id, entry)
-					}
-				}
-				this.trimCacheToMaxSize()
-			}
+			const index: HistoryIndex = JSON.parse(await fs.readFile(await this.getIndexPath(), "utf8"))
+			return index.version === 1 && Array.isArray(index.entries) ? index.entries.filter((entry) => entry.id) : []
 		} catch (error) {
 			logger.debug("TaskHistoryStore", "task index read failed", error)
-			// Index doesn't exist or is corrupted; cache stays empty.
-			// Reconciliation will rebuild it from per-task files.
+			// Index doesn't exist or is corrupted; reconciliation rebuilds it from per-task files.
+			return []
 		}
 	}
 
@@ -466,6 +465,12 @@ export class TaskHistoryStore {
 	 */
 	private async writeIndex(): Promise<void> {
 		const indexPath = await this.getIndexPath()
+		for (const entry of await this.readIndexEntries()) {
+			const cached = this.cache.get(entry.id)
+			if (cached && entry.ts > cached.ts && !this.changedIds.has(entry.id)) {
+				this.cache.set(entry.id, entry) // Another window continued this task.
+			}
+		}
 		const index: HistoryIndex = {
 			version: 1,
 			updatedAt: Date.now(),
