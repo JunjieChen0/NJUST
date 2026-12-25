@@ -27,6 +27,13 @@ updates:
       # Only its stylesheet is used, which must match the version rehype-katex renders with.
       - dependency-name: "katex"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # 6.x never times out while its condition is pending. 7.x fixes that but needs Node.js 22,
+      # and VS Code 1.95 and the CLI run on Node.js 20.
+      - dependency-name: "p-wait-for"
+        versions: [">=6"]
+      # 10.x needs Node.js 22. The evals image runs on Node.js 20.
+      - dependency-name: "p-queue"
+        versions: [">=10"]
     groups:
       production-dependencies:
         dependency-type: production
@@ -44,6 +51,10 @@ updates:
       time: "09:30"
       timezone: UTC
     open-pull-requests-limit: 3
+    ignore:
+      # 2.x needs Changesets CLI 3.
+      - dependency-name: "changesets/action"
+        versions: [">=2"]
     groups:
       github-actions:
         patterns: ["*"]
