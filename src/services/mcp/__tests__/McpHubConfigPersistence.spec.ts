@@ -216,6 +216,32 @@ describe("McpHubConfigPersistence", () => {
 			expect(writtenData.mcpServers).toBeDefined()
 		})
 
+		it("should keep other top-level settings", async () => {
+			vi.mocked(fs.readFile).mockResolvedValue(
+				JSON.stringify({ $schema: "schema.json", mcpServers: { testServer: { command: "node" } } }),
+			)
+
+			await updateServerConfigWithHub(hub, "testServer", { timeout: 30 })
+
+			expect(vi.mocked(safeWriteJson).mock.calls[0]![1]).toMatchObject({ $schema: "schema.json" })
+		})
+
+		it("should not lose concurrent updates", async () => {
+			let file = JSON.stringify({ mcpServers: { a: { command: "node" }, b: { command: "node" } } })
+			vi.mocked(fs.readFile).mockImplementation(async () => file)
+			vi.mocked(safeWriteJson).mockImplementation(async (_path, data) => {
+				await new Promise((resolve) => setTimeout(resolve, 5))
+				file = JSON.stringify(data)
+			})
+
+			await Promise.all([
+				updateServerConfigWithHub(hub, "a", { timeout: 1 }),
+				updateServerConfigWithHub(hub, "b", { timeout: 2 }),
+			])
+
+			expect(JSON.parse(file).mcpServers).toMatchObject({ a: { timeout: 1 }, b: { timeout: 2 } })
+		})
+
 		it("should ensure alwaysAllow defaults to empty array", async () => {
 			vi.mocked(fs.readFile).mockResolvedValue(
 				JSON.stringify({
@@ -230,7 +256,7 @@ describe("McpHubConfigPersistence", () => {
 		})
 
 		it("should throw when settings file is not accessible", async () => {
-			vi.mocked(fs.access).mockRejectedValue(new Error("ENOENT"))
+			vi.mocked(fs.readFile).mockRejectedValue(new Error("ENOENT"))
 
 			await expect(updateServerConfigWithHub(hub, "testServer", { disabled: true })).rejects.toThrow(
 				"Settings file not accessible",
@@ -457,7 +483,7 @@ describe("McpHubConfigPersistence", () => {
 				transport: {} as any,
 			}
 			vi.mocked(hub.findConnection).mockReturnValue(connection)
-			vi.mocked(fs.access).mockRejectedValue(new Error("ENOENT"))
+			vi.mocked(fs.readFile).mockRejectedValue(new Error("ENOENT"))
 
 			await expect(deleteServerWithHub(hub, "testServer")).rejects.toThrow("Settings file not accessible")
 		})

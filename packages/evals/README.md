@@ -39,7 +39,7 @@ Additionally, you'll find in Docker Desktop that database and redis services are
 
 Navigate to [localhost:3446](http://localhost:3446/) in your browser and click the 🚀 button.
 
-By default an evals run will run all programming exercises in [NJUST_AI Evals](https://github.com/NJUST-AI/NJUST_AI-Evals) repository with default settings. You must choose a model; there is no default. You can also select any subset of the exercises you'd like. For advanced configuration you can import a NJUST_AI settings file which will allow you to run the evals with NJUST_AI configured any way you'd like (this includes custom modes, custom instructions, etc).
+By default an evals run will run all programming exercises in [NJUST_AI Evals](https://github.com/RooCodeInc/Roo-Code-Evals) repository with default settings. You must choose a model; there is no default. You can also select any subset of the exercises you'd like. For advanced configuration you can import a NJUST_AI settings file which will allow you to run the evals with NJUST_AI configured any way you'd like (this includes custom modes, custom instructions, etc).
 
 <img width="1053" src="https://github.com/user-attachments/assets/2367eef4-6ae9-4ac2-8ee4-80f981046486" />
 

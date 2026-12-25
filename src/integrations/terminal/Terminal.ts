@@ -191,7 +191,8 @@ export class Terminal extends BaseTerminal {
 
 		// Handle ZDOTDIR for zsh if enabled
 		if (Terminal.getTerminalZdotdir()) {
-			env.ZDOTDIR = ShellIntegrationManager.zshInitTmpDir(env)
+			const zdotdir = ShellIntegrationManager.zshInitTmpDir(env)
+			if (zdotdir) env.ZDOTDIR = zdotdir
 		}
 
 		return env

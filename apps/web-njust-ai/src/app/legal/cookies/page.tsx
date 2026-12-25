@@ -165,7 +165,7 @@ export default function CookiePolicy() {
 					<p>
 						Our blog at{" "}
 						<a
-							href="https://blog.njust-ai.local"
+							href="/blog"
 							target="_blank"
 							rel="noopener noreferrer"
 							className="text-primary hover:underline">

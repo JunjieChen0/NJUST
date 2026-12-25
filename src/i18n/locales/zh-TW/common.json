@@ -404,7 +404,7 @@
 	},
 	"docsLink": {
 		"label": "Docs",
-		"url": "https://docs.njust-ai.local"
+		"url": "https://github.com/JunjieChen0/NJUST/tree/main/docs"
 	},
 	"tooltips": {
 		"bypass_mode_enabled": "安全旁路模式已啟用 — 點擊可切換權限模式",

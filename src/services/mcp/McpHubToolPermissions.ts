@@ -10,6 +10,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 
 import type { McpConnection } from "./McpHub"
+import { mcpConfigMutex } from "./mcpConfigMutex"
 
 /** Narrow structural view of the hub used by tool-permission helpers (public members only). */
 interface McpToolConfigHub {
@@ -169,43 +170,45 @@ export async function updateServerToolListWithHub(
 	// Use a consistent path format for both reading and writing
 	const normalizedPath = process.platform === "win32" ? configPath.replace(/\\/g, "/") : configPath
 
-	// Read the appropriate config file
-	const content = await fs.readFile(normalizedPath, "utf-8")
-	const config = JSON.parse(content)
+	await mcpConfigMutex.runExclusive(async () => {
+		// Read the appropriate config file
+		const content = await fs.readFile(normalizedPath, "utf-8")
+		const config = JSON.parse(content)
 
-	if (!config.mcpServers) {
-		config.mcpServers = {}
-	}
-
-	if (!config.mcpServers[serverName]) {
-		config.mcpServers[serverName] = {
-			type: "stdio",
-			command: "node",
-			args: [], // Default to an empty array; can be set later if needed
+		if (!config.mcpServers) {
+			config.mcpServers = {}
 		}
-	}
 
-	if (!config.mcpServers[serverName][listName]) {
-		config.mcpServers[serverName][listName] = []
-	}
+		if (!config.mcpServers[serverName]) {
+			config.mcpServers[serverName] = {
+				type: "stdio",
+				command: "node",
+				args: [], // Default to an empty array; can be set later if needed
+			}
+		}
 
-	const targetList = config.mcpServers[serverName][listName]
-	const toolIndex = targetList.indexOf(toolName)
+		if (!config.mcpServers[serverName][listName]) {
+			config.mcpServers[serverName][listName] = []
+		}
 
-	if (addTool && toolIndex === -1) {
-		targetList.push(toolName)
-	} else if (!addTool && toolIndex !== -1) {
-		targetList.splice(toolIndex, 1)
-	}
+		const targetList = config.mcpServers[serverName][listName]
+		const toolIndex = targetList.indexOf(toolName)
 
-	// Set flag to prevent file watcher from triggering server restart
-	hub.setProgrammaticUpdateFlag()
-	try {
-		await safeWriteJson(normalizedPath, config, { prettyPrint: true })
-	} finally {
-		// Reset flag after watcher debounce period (non-blocking)
-		hub.scheduleProgrammaticUpdateFlagReset()
-	}
+		if (addTool && toolIndex === -1) {
+			targetList.push(toolName)
+		} else if (!addTool && toolIndex !== -1) {
+			targetList.splice(toolIndex, 1)
+		}
+
+		// Set flag to prevent file watcher from triggering server restart
+		hub.setProgrammaticUpdateFlag()
+		try {
+			await safeWriteJson(normalizedPath, config, { prettyPrint: true })
+		} finally {
+			// Reset flag after watcher debounce period (non-blocking)
+			hub.scheduleProgrammaticUpdateFlagReset()
+		}
+	})
 
 	if (connection) {
 		connection.server.tools = await fetchToolsListWithHub(hub, serverName, source)

@@ -124,7 +124,7 @@ export function findLongestPrefixMatch(command: string, prefixes: string[]): str
 	let longestMatch: string | null = null
 
 	for (const prefix of prefixes) {
-		const lowerPrefix = prefix.toLowerCase()
+		const lowerPrefix = prefix.trim().toLowerCase()
 		// Handle wildcard "*" - it matches any command
 		if (lowerPrefix === "*" || matchesCommandPrefix(trimmedCommand, lowerPrefix)) {
 			if (!longestMatch || lowerPrefix.length > longestMatch.length) {
@@ -159,14 +159,14 @@ export function isAutoApprovedSingleCommand(
 	}
 
 	// Check if wildcard is present in allowlist
-	const hasWildcard = allowedCommands.some((cmd) => cmd.toLowerCase() === "*")
+	const hasWildcard = allowedCommands.some((cmd) => cmd.trim() === "*")
 
 	// If no denylist provided (undefined), use simple allowlist logic
 	if (deniedCommands === undefined) {
 		const trimmedCommand = command.trim().toLowerCase()
 
 		return allowedCommands.some((prefix) => {
-			const lowerPrefix = prefix.toLowerCase()
+			const lowerPrefix = prefix.trim().toLowerCase()
 			// Handle wildcard "*" - it matches any command
 			return lowerPrefix === "*" || matchesCommandPrefix(trimmedCommand, lowerPrefix)
 		})
@@ -292,7 +292,7 @@ export function getCommandDecision(
 	// Check each sub-command and collect decisions
 	const decisions: CommandDecision[] = subCommands.map((cmd) => {
 		// Remove simple PowerShell-like redirections (e.g. 2>&1) before checking
-		const cmdWithoutRedirection = cmd.replace(/\d*>&\d*/, "").trim()
+		const cmdWithoutRedirection = cmd.replace(/(?<!\d)\d+>&\d*|>&\d*/, "").trim()
 
 		return getSingleCommandDecision(cmdWithoutRedirection, allowedCommands, deniedCommands)
 	})

@@ -117,9 +117,9 @@ export function PillarsSection() {
 										real damage.
 									</p>
 									<p>
-										Njust-AI&apos;s Modes keep models focused on a given task and limit their access to
-										tools which are relevant to their role, keeping the context window clearer and
-										avoiding surprises.
+										Njust-AI&apos;s Modes keep models focused on a given task and limit their access
+										to tools which are relevant to their role, keeping the context window clearer
+										and avoiding surprises.
 									</p>
 									<p>
 										Modes are even smart enough to ask to switch to another when stepping outside
@@ -164,7 +164,9 @@ export function PillarsSection() {
 										Developer tools need to fit like gloves. Highly tweakable,
 										keyboard-shortcut-heavy gloves.
 									</p>
-									<p>We made Njust-AI thoughtfully configurable to fit your workflow as best it can.</p>
+									<p>
+										We made Njust-AI thoughtfully configurable to fit your workflow as best it can.
+									</p>
 								</div>
 							</div>
 						</div>
@@ -181,7 +183,7 @@ export function PillarsSection() {
 								<div className="text-muted-foreground my-4 space-y-1">
 									<p>
 										The NJUST_AI Extension is{" "}
-										<Link target="_blank" href="https://github.com/NJUST-AI/NJUST_AI">
+										<Link target="_blank" href="https://github.com/JunjieChen0/NJUST">
 											open source
 										</Link>{" "}
 										so you can see for yourself exactly what it&apos;s doing and we don&apos;t use

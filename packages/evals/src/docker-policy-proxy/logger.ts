@@ -22,7 +22,8 @@ function shouldLog(level: LogLevel): boolean {
 
 function formatMessage(level: LogLevel, scope: string, message: string, data?: unknown): string {
 	const timestamp = new Date().toISOString()
-	const base = `[${timestamp}] [${level.toUpperCase()}] [${scope}] ${message}`
+	// Requests supply parts of the message; keep each entry on one line so they cannot forge others.
+	const base = `[${timestamp}] [${level.toUpperCase()}] [${scope}] ${message.replace(/[\r\n]+/g, " ")}`
 	if (data !== undefined) {
 		return `${base} ${JSON.stringify(data)}`
 	}

@@ -46,6 +46,7 @@
 - [高 Token 消耗](runbooks/005-high-token-consumption.md)
 - [构建体积与激活性能](runbooks/006-bundle-perf-regression.md)
 - [存档被禁用与测试数据隔离](runbooks/007-checkpoints-disabled.md)
+- [发布后发现严重问题](runbooks/008-bad-release.md)
 
 ## 文档维护
 

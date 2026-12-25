@@ -134,6 +134,7 @@ describe("long or nested commands", () => {
 		["unclosed expansions with a transformation", "${@P"],
 		["unclosed arithmetic", "$(("],
 		["unclosed zsh substitutions", "(=("],
+		["digits", "1"],
 	])("checks 60 KB of %s without freezing", (_name, part) => {
 		const command = `echo ${part.repeat(60_000 / part.length)}`
 		const start = performance.now()
@@ -141,6 +142,15 @@ describe("long or nested commands", () => {
 		getCommandDecision(command, ["echo"])
 
 		expect(performance.now() - start).toBeLessThan(2_000)
+	})
+
+	it.each(["1>&2>&3", "12>&34>&5", ">&2", "2>&1"])("keeps treating %s as a redirection", (redirection) => {
+		expect(getCommandDecision(`git status ${redirection}`, ["*"], ["rm"])).toBe("auto_approve")
+	})
+
+	it("ignores spaces around list entries", () => {
+		expect(getCommandDecision("rm -rf build", ["*"], ["rm "])).toBe("auto_deny")
+		expect(getCommandDecision("git status", [" git "], [])).toBe("auto_approve")
 	})
 
 	it.each(["echo $((1)); rm x; echo $((2))", "echo $((1)) && rm x && echo $((2))", "echo $(( (1+2)*3 )); rm x"])(

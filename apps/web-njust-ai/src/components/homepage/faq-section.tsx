@@ -92,7 +92,7 @@ const faqs: FAQItem[] = [
 				(or GitHub). Add your AI keys (OpenAI, Anthropic, or other) in the extension settings. Open the Njust-AI
 				panel (the rocket icon) in VS Code, and start typing commands in plain English!{" "}
 				<a
-					href="https://docs.njust-ai.local/tutorial-videos"
+					href="https://github.com/JunjieChen0/NJUST/tree/main/docs"
 					target="_blank"
 					rel="noopener noreferrer"
 					className="text-primary underline-offset-4 hover:underline">
@@ -123,7 +123,7 @@ const faqs: FAQItem[] = [
 				approval. And because NJUST_AI is fully open-source, it&apos;s auditable—you can review exactly how it
 				works before deploying it.{" "}
 				<a
-					href="https://njust-ai.local/enterprise"
+					href="/enterprise"
 					target="_blank"
 					rel="noopener noreferrer"
 					className="text-primary underline-offset-4 hover:underline">
@@ -158,7 +158,7 @@ const faqs: FAQItem[] = [
 			<>
 				Yes, please do! NJUST_AI is open-source on{" "}
 				<a
-					href="https://github.com/NJUST-AI/NJUST_AI"
+					href="https://github.com/JunjieChen0/NJUST"
 					target="_blank"
 					rel="noopener noreferrer"
 					className="text-primary underline-offset-4 hover:underline">
@@ -190,7 +190,7 @@ const faqs: FAQItem[] = [
 			<>
 				Check out our{" "}
 				<a
-					href="https://docs.njust-ai.local"
+					href="https://github.com/JunjieChen0/NJUST/tree/main/docs"
 					target="_blank"
 					rel="noopener noreferrer"
 					className="text-primary underline-offset-4 hover:underline">
@@ -222,7 +222,7 @@ const faqs: FAQItem[] = [
 				</a>{" "}
 				tutorials and{" "}
 				<a
-					href="https://blog.njust-ai.local"
+					href="/blog"
 					target="_blank"
 					rel="noopener noreferrer"
 					className="text-primary underline-offset-4 hover:underline">

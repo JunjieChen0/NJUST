@@ -2,7 +2,7 @@ const STATS_FETCH_TIMEOUT_MS = 3_000
 
 export async function getGitHubStars() {
 	try {
-		const res = await fetch("https://api.github.com/repos/NJUST-AI/NJUST_AI", {
+		const res = await fetch("https://api.github.com/repos/JunjieChen0/NJUST", {
 			signal: AbortSignal.timeout(STATS_FETCH_TIMEOUT_MS),
 		})
 		const data = await res.json()

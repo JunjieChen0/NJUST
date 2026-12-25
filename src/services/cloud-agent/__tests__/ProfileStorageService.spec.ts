@@ -125,6 +125,17 @@ describe("ProfileStorageService", () => {
 			expect(active?.id).toBe("user-test")
 		})
 
+		it("falls back when the workspace profile no longer exists", () => {
+			const user = createUserProfile()
+			globalState = createMockMemento({
+				"cloudAgent.profiles": [user],
+				"cloudAgent.activeProfileId": "user-test",
+			})
+			workspaceState = createMockMemento({ "cloudAgent.activeProfileId": "deleted-profile" })
+			service = new ProfileStorageService(globalState, workspaceState, secrets)
+			expect(service.getActiveProfile()?.id).toBe("user-test")
+		})
+
 		it("falls back to first built-in when nothing is set", () => {
 			const active = service.getActiveProfile()
 			expect(active?.id).toBe(BUILT_IN_PROFILES[0].id)

@@ -13,34 +13,14 @@ export class ShellIntegrationManager {
 	public static terminalTmpDirs: Map<number, string> = new Map()
 
 	/**
-	 * Initialize a temporary directory for ZDOTDIR
+	 * Initialize a temporary directory for ZDOTDIR.
+	 * It must be complete before the terminal starts, because zsh reads .zshrc only once.
 	 * @param env The environment variables object to modify
-	 * @returns The path to the temporary directory
+	 * @returns The path to the temporary directory, or undefined if it could not be created
 	 */
-	public static zshInitTmpDir(env: Record<string, string>): string {
-		// Create a temporary directory with the sticky bit set for security
-		const tmpDir = path.join(os.tmpdir(), `njust-ai-zdotdir-${Math.random().toString(36).substring(2, 15)}`)
-		logger.info("ShellIntegrationManager", `Creating temporary directory for ZDOTDIR: ${tmpDir}`)
-
-		// Save original ZDOTDIR as NJUST_AI_ZDOTDIR
-		if (process.env.ZDOTDIR) {
-			env.NJUST_AI_ZDOTDIR = process.env.ZDOTDIR
-		}
-
-		// Create the temporary directory
-		vscode.workspace.fs
-			.createDirectory(vscode.Uri.file(tmpDir))
-			.then(() => {
-				logger.info("ShellIntegrationManager", `Created temporary directory for ZDOTDIR at ${tmpDir}`)
-
-				// Create .zshrc in the temporary directory
-				const zshrcPath = `${tmpDir}/.zshrc`
-
-				// Get the path to the shell integration script
-				const shellIntegrationPath = this.getShellIntegrationPath("zsh")
-
-				const zshrcContent = `
-	source "${shellIntegrationPath}"
+	public static zshInitTmpDir(env: Record<string, string>): string | undefined {
+		const zshrcContent = `
+	source "${this.getShellIntegrationPath("zsh")}"
 	ZDOTDIR=\${NJUST_AI_ZDOTDIR:-$HOME}
 	unset NJUST_AI_ZDOTDIR
 	[ -f "$ZDOTDIR/.zshenv" ] && source "$ZDOTDIR/.zshenv"
@@ -49,26 +29,21 @@ export class ShellIntegrationManager {
 	[ -f "$ZDOTDIR/.zlogin" ] && source "$ZDOTDIR/.zlogin"
 	[ "$ZDOTDIR" = "$HOME" ] && unset ZDOTDIR
 	`
-				logger.info(
-					"ShellIntegrationManager",
-					`Creating .zshrc file at ${zshrcPath} with content:\n${zshrcContent}`,
-				)
-				vscode.workspace.fs.writeFile(vscode.Uri.file(zshrcPath), Buffer.from(zshrcContent)).then(
-					// Success handler
-					() => {
-						logger.info("ShellIntegrationManager", `Successfully created .zshrc file at ${zshrcPath}`)
-					},
-					// Error handler
-					(error: Error) => {
-						logger.error("ShellIntegrationManager", `Error creating .zshrc file at ${zshrcPath}: ${error}`)
-					},
-				)
-			})
-			.then(undefined, (error: Error) => {
-				logger.error("ShellIntegrationManager", `Error creating temporary directory at ${tmpDir}: ${error}`)
-			})
+		try {
+			// mkdtemp creates a new directory that only the current user can open.
+			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "njust-ai-zdotdir-"))
+			fs.writeFileSync(path.join(tmpDir, ".zshrc"), zshrcContent, { mode: 0o600 })
 
-		return tmpDir
+			// Save original ZDOTDIR as NJUST_AI_ZDOTDIR
+			if (process.env.ZDOTDIR) {
+				env.NJUST_AI_ZDOTDIR = process.env.ZDOTDIR
+			}
+			logger.info("ShellIntegrationManager", `Created temporary directory for ZDOTDIR: ${tmpDir}`)
+			return tmpDir
+		} catch (error) {
+			logger.error("ShellIntegrationManager", "Error creating temporary directory for ZDOTDIR", error)
+			return undefined
+		}
 	}
 
 	/**

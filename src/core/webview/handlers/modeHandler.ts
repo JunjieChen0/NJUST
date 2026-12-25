@@ -487,18 +487,14 @@ async function handleCreateCommand(context: MessageHandlerContext, message: Webv
 		}
 
 		const filePath = path.join(commandsDir, `${commandName}.md`)
-		if (
-			await fs
-				.access(filePath)
-				.then(() => true)
-				.catch(() => false)
-		) {
+		const templateContent = t("common:errors.command_template_content")
+		try {
+			await fs.writeFile(filePath, templateContent, { encoding: "utf8", flag: "wx" })
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
 			vscode.window.showErrorMessage(t("common:errors.command_already_exists", { commandName }))
 			return
 		}
-
-		const templateContent = t("common:errors.command_template_content")
-		await fs.writeFile(filePath, templateContent, "utf8")
 		provider.log(`Created new command file: ${filePath}`)
 
 		void openFile(filePath)

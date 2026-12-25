@@ -95,8 +95,9 @@ function parseCommandLine(command: string): string[] {
 	const variables: string[] = []
 	const parameterExpansions: string[] = []
 
-	// First handle PowerShell redirections by temporarily replacing them
-	let processedCommand = command.replace(/\d*>&\d*/g, (match) => {
+	// First handle PowerShell redirections by temporarily replacing them. The lookbehind keeps
+	// this linear: without it, every digit of a long number starts its own scan.
+	let processedCommand = command.replace(/(?<!\d)\d+>&\d*|>&\d*/g, (match) => {
 		redirections.push(match)
 		return `__REDIR_${redirections.length - 1}__`
 	})

@@ -49,7 +49,7 @@ export function Footer() {
 
 						{/* Made with NJUST_AI */}
 						<a
-							href="https://njust-ai.local"
+							href="https://github.com/JunjieChen0/NJUST"
 							target="_blank"
 							rel="noopener noreferrer"
 							className="inline-flex items-center space-x-2 group">

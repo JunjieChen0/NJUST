@@ -8,6 +8,7 @@ import { logger } from "../../shared/logger"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import type { McpHubInternal } from "./McpHub"
+import { mcpConfigMutex } from "./mcpConfigMutex"
 import type { ServerConfigSchema } from "./McpHubConfigSchema"
 import type { z } from "zod"
 
@@ -133,58 +134,49 @@ export async function updateServerConfigWithHub(
 		configPath = await hub.getMcpSettingsFilePath()
 	}
 
-	// Ensure the settings file exists and is accessible
-	try {
-		await fs.access(configPath)
-	} catch (error) {
-		logger.error("McpHub", "Settings file not accessible:", error)
-		TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)
-		throw new Error("Settings file not accessible")
-	}
+	await mcpConfigMutex.runExclusive(async () => {
+		const content = await fs.readFile(configPath, "utf-8").catch((error: unknown) => {
+			logger.error("McpHub", "Settings file not accessible:", error)
+			TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)
+			throw new Error("Settings file not accessible")
+		})
+		const config = JSON.parse(content)
 
-	// Read and parse the config file
-	const content = await fs.readFile(configPath, "utf-8")
-	const config = JSON.parse(content)
+		// Validate the config structure
+		if (!config || typeof config !== "object") {
+			throw new Error("Invalid config structure")
+		}
 
-	// Validate the config structure
-	if (!config || typeof config !== "object") {
-		throw new Error("Invalid config structure")
-	}
+		if (!config.mcpServers || typeof config.mcpServers !== "object") {
+			config.mcpServers = {}
+		}
 
-	if (!config.mcpServers || typeof config.mcpServers !== "object") {
-		config.mcpServers = {}
-	}
+		if (!config.mcpServers[serverName]) {
+			config.mcpServers[serverName] = {}
+		}
 
-	if (!config.mcpServers[serverName]) {
-		config.mcpServers[serverName] = {}
-	}
+		// Create a new server config object to ensure clean structure
+		const serverConfig = {
+			...config.mcpServers[serverName],
+			...configUpdate,
+		}
 
-	// Create a new server config object to ensure clean structure
-	const serverConfig = {
-		...config.mcpServers[serverName],
-		...configUpdate,
-	}
+		// Ensure required fields exist
+		if (!serverConfig.alwaysAllow) {
+			serverConfig.alwaysAllow = []
+		}
 
-	// Ensure required fields exist
-	if (!serverConfig.alwaysAllow) {
-		serverConfig.alwaysAllow = []
-	}
+		config.mcpServers[serverName] = serverConfig
 
-	config.mcpServers[serverName] = serverConfig
-
-	// Write the entire config back
-	const updatedConfig = {
-		mcpServers: config.mcpServers,
-	}
-
-	// Set flag to prevent file watcher from triggering server restart
-	hub.setProgrammaticUpdateFlag()
-	try {
-		await safeWriteJson(configPath, updatedConfig, { prettyPrint: true })
-	} finally {
-		// Reset flag after watcher debounce period (non-blocking)
-		hub.scheduleProgrammaticUpdateFlagReset()
-	}
+		// Set flag to prevent file watcher from triggering server restart
+		hub.setProgrammaticUpdateFlag()
+		try {
+			await safeWriteJson(configPath, config, { prettyPrint: true })
+		} finally {
+			// Reset flag after watcher debounce period (non-blocking)
+			hub.scheduleProgrammaticUpdateFlagReset()
+		}
+	})
 }
 
 export async function updateServerTimeoutWithHub(
@@ -239,38 +231,31 @@ export async function deleteServerWithHub(
 			configPath = await hub.getMcpSettingsFilePath()
 		}
 
-		// Ensure the settings file exists and is accessible
-		try {
-			await fs.access(configPath)
-		} catch {
-			throw new Error("Settings file not accessible")
-		}
+		const remainingServers = await mcpConfigMutex.runExclusive(async () => {
+			const content = await fs.readFile(configPath, "utf-8").catch((error: unknown) => {
+				throw new Error("Settings file not accessible", { cause: error })
+			})
+			const config = JSON.parse(content)
 
-		const content = await fs.readFile(configPath, "utf-8")
-		const config = JSON.parse(content)
-
-		// Validate the config structure
-		if (!config || typeof config !== "object") {
-			throw new Error("Invalid config structure")
-		}
-
-		if (!config.mcpServers || typeof config.mcpServers !== "object") {
-			config.mcpServers = {}
-		}
-
-		// Remove the server from the settings
-		if (config.mcpServers[serverName]) {
-			delete config.mcpServers[serverName]
-
-			// Write the entire config back
-			const updatedConfig = {
-				mcpServers: config.mcpServers,
+			// Validate the config structure
+			if (!config || typeof config !== "object") {
+				throw new Error("Invalid config structure")
 			}
 
-			await safeWriteJson(configPath, updatedConfig, { prettyPrint: true })
+			if (!config.mcpServers || typeof config.mcpServers !== "object") {
+				config.mcpServers = {}
+			}
 
+			if (!config.mcpServers[serverName]) return undefined
+
+			delete config.mcpServers[serverName]
+			await safeWriteJson(configPath, config, { prettyPrint: true })
+			return config.mcpServers
+		})
+
+		if (remainingServers) {
 			// Update server connections with the correct source
-			await hub.updateServerConnections(config.mcpServers, serverSource)
+			await hub.updateServerConnections(remainingServers, serverSource)
 
 			vscode.window.showInformationMessage(t("mcp:info.server_deleted", { serverName }))
 		} else {
