@@ -5,14 +5,16 @@ updates:
   - package-ecosystem: npm
     directory: "/"
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "09:00"
       timezone: UTC
     open-pull-requests-limit: 5
     versioning-strategy: increase-if-necessary
     # One package with an unmet peer dependency makes other updates in its group fail too.
     ignore:
+      # Major versions are upgraded by hand, a few at a time. Security updates are still proposed.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
       # Must match the minimum VS Code version in `engines.vscode`.
       - dependency-name: "@types/vscode"
       # 1.x changes the Anthropic API version, and both packages must move together by hand.
@@ -59,8 +61,7 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "09:30"
       timezone: UTC
     open-pull-requests-limit: 3
