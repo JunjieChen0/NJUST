@@ -117,17 +117,12 @@ function workspaceHasOpenCangjieFile(): boolean {
 	return false
 }
 
-async function openCangjieDocumentsSignature(): Promise<string> {
-	const docs = vscode.workspace.textDocuments ?? []
-	const keysPromises: Promise<string>[] = []
-	for (const doc of docs) {
-		if (doc.uri.scheme !== "file") continue
-		if (doc.languageId === "cangjie" || doc.fileName.endsWith(".cj")) {
-			keysPromises.push(editorDocumentCacheKey(doc.uri))
-		}
-	}
-	const keys = await Promise.all(keysPromises)
-	return keys.sort().join("|")
+function openCangjieDocumentsSignature(): string {
+	return (vscode.workspace.textDocuments ?? [])
+		.filter((doc) => doc.uri.scheme === "file" && (doc.languageId === "cangjie" || doc.fileName.endsWith(".cj")))
+		.map((doc) => `${doc.uri.fsPath}:${doc.version}`)
+		.sort()
+		.join("|")
 }
 
 const USER_MESSAGE_CANGJIE_HINT = /\b(cjpm|cjc|cjfmt|cjlint|cjdb|cjprof|cjcov)\b|\.cj\b|cangjie/i

@@ -2,6 +2,7 @@ import path from "path"
 import * as fs from "fs/promises"
 import { discoverProjectRoots } from "../verification/projectFingerprint"
 import { logger } from "../../shared/logger"
+import { extractCangjiePackageName } from "../../services/cangjie-lsp/cangjieImportPaths"
 import {
 	countCompilerErrors,
 	extractFirstCompilerError,
@@ -30,7 +31,7 @@ const TEST_MENTION_RE = /测试|\bcjpm\s+test\b|\btests?\b/i
 const TEST_PROHIBITION_RE =
 	/(?:不要|不允许|禁止|不得)\s*(?:运行|执行)?\s*(?:测试|`?cjpm\s+test`?)|\b(?:do not|don't|never)\s+(?:run\s+)?(?:tests?|`?cjpm\s+test`?)/gi
 const SOURCE_DELETE_REQUEST_RE = /\u5220\u9664|\u79fb\u9664|\bdelete\b|\bremove\b/i
-const ALLOWED_SEGMENT_PREFIXES = [
+const ALLOWED_COMMANDS: ReadonlySet<string> = new Set([
 	"cjpm",
 	"cjc",
 	"cjfmt",
@@ -38,9 +39,9 @@ const ALLOWED_SEGMENT_PREFIXES = [
 	"cjdb",
 	"cjprof",
 	"rg",
-	"Get-ChildItem",
-	"Get-Content",
-	"Select-String",
+	"get-childitem",
+	"get-content",
+	"select-string",
 	"dir",
 	"ls",
 	"cat",
@@ -48,15 +49,14 @@ const ALLOWED_SEGMENT_PREFIXES = [
 	"pwd",
 	"echo",
 	"cd",
-	"Set-Location",
+	"set-location",
 	"where",
 	"where.exe",
-	"Get-Command",
-] as const
+	"get-command",
+])
 const BUILD_COMMAND_RE = /\b(?:cjpm\s+(?:build|check)\b|cjc\b)/i
 const CANGJIE_DIRECT_TOOLCHAIN_RE = /^\s*(?:cjpm|cjc|cjlint|cjfmt|cjdb|cjprof)\b/i
 const INIT_COMMAND_RE = /\bcjpm\s+init\b/i
-const PACKAGE_DECL_RE = /^\s*package\s+([\w.]+)\s*$/m
 const CANGJIE_CORPUS_ROOT = "CangjieCorpus-1.0.0"
 const STDLIB_EXTRA_EVIDENCE_PATHS: Readonly<Record<string, string[]>> = {
 	"std.collection": [`${CANGJIE_CORPUS_ROOT}/extra/HashMap.md`, `${CANGJIE_CORPUS_ROOT}/extra/ArrayList.md`],
@@ -344,7 +344,7 @@ export function isAllowedCangjieCommand(command: string): boolean {
 	return segments.every((segment) => {
 		const stripped = stripLeadingDirectoryChange(segment)
 		if (!stripped) return true
-		return ALLOWED_SEGMENT_PREFIXES.some((prefix) => stripped.startsWith(prefix))
+		return ALLOWED_COMMANDS.has(stripped.split(/\s/, 1)[0]!.toLowerCase())
 	})
 }
 
@@ -581,13 +581,17 @@ export class CangjieRuntimePolicy {
 		const match = projectRoots.find(
 			(root) => normalized === root.prefix || normalized.startsWith(`${root.prefix}/`),
 		)
+		const isBuildScript = projectRoots.some(
+			(root) => normalized === path.posix.join(path.posix.dirname(root.prefix), "build.cj"),
+		)
+		if (isBuildScript) return null
 		if (!match) {
 			const allowed = projectRoots.map((root) => `${root.prefix}/`).join(", ")
 			return `Cangjie source files must be written under the configured source directory. Allowed source roots: ${allowed}. Target: ${relPath}.`
 		}
 
 		if (nextContent !== undefined) {
-			const declared = nextContent.match(PACKAGE_DECL_RE)?.[1]
+			const declared = extractCangjiePackageName(nextContent)
 			const expected = inferPackageForProjectPath(normalized, match.prefix, match.rootPackageName)
 			if (expected && declared && declared !== expected) {
 				return `Invalid Cangjie package declaration for ${relPath}: declared "package ${declared}", expected "package ${expected}" from the project source layout.`

@@ -9,6 +9,7 @@ import {
 	setTodoListForTask,
 	restoreTodoListForTask,
 	setPendingTodoList,
+	updateTodoListTool,
 } from "../UpdateTodoListTool"
 
 // Minimal mock for Task-like objects
@@ -65,6 +66,10 @@ describe("parseMarkdownChecklist", () => {
 		const r = parseMarkdownChecklist("- [x] dashed task")
 		expect(r).toHaveLength(1)
 		expect(r[0]!.content).toBe("dashed task")
+	})
+
+	it.each(["* [ ] task", "+ [ ] task", "1. [ ] task", "2) [ ] task"])("accepts the list marker in %s", (line) => {
+		expect(parseMarkdownChecklist(line)).toMatchObject([{ content: "task", status: "pending" }])
 	})
 
 	it("skips non-matching lines", () => {
@@ -228,5 +233,19 @@ describe("setPendingTodoList", () => {
 	it("sets the pending todo list", () => {
 		const todos = [{ id: "1", content: "t", status: "pending" as const }]
 		expect(() => setPendingTodoList(todos)).not.toThrow()
+	})
+})
+
+describe("execute", () => {
+	it("keeps the current list when the input holds no todo items", async () => {
+		const existing = [{ id: "1", content: "task", status: "pending" }]
+		const task = makeTask(existing)
+		const callbacks = { askApproval: vi.fn(), handleError: vi.fn(), pushToolResult: vi.fn() }
+
+		await updateTodoListTool.execute({ todos: "Run the tests" }, task, callbacks)
+
+		expect(task.todoList).toEqual(existing)
+		expect(callbacks.askApproval).not.toHaveBeenCalled()
+		expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("No todo items found"))
 	})
 })

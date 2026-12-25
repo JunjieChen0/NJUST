@@ -113,6 +113,11 @@ enum Color {
 		const defs = parseCangjieDefinitions(src)
 		const e = defs.find((d) => d.kind === "enum" && d.name === "Color")
 		expect(e).toBeDefined()
+		expect(defs.filter((d) => d.kind === "enum_case").map((d) => [d.name, d.startLine])).toEqual([
+			["Red", 2],
+			["Green", 3],
+			["Blue", 4],
+		])
 	})
 
 	it("parses operator func declarations", () => {
@@ -135,5 +140,82 @@ type MyInt = Int64
 		const defs = parseCangjieDefinitions(src)
 		const t = defs.find((d) => d.kind === "type_alias" && d.name === "MyInt")
 		expect(t).toBeDefined()
+	})
+
+	/** `kind name startLine-endLine` of every definition. */
+	const outline = (source: string) =>
+		parseCangjieDefinitions(source).map((d) => `${d.kind} ${d.name} ${d.startLine}-${d.endLine}`)
+
+	it("reads enum constructors on shared lines and stops at the first member", () => {
+		expect(outline("enum Shape { Dot | Circle(Int64) | Box(Int64, Int64) }")).toEqual([
+			"enum Shape 0-0",
+			"enum_case Dot 0-0",
+			"enum_case Circle 0-0",
+			"enum_case Box 0-0",
+		])
+		expect(
+			outline("enum E {\n    A |\n    B | ...\n    func f(): Int64 {\n        var x = 1\n        x\n    }\n}"),
+		).toEqual(["enum E 0-7", "enum_case A 1-1", "enum_case B 2-2", "func f 3-6", "var x 4-4"])
+	})
+
+	it("does not give a function without a body the body of the next one", () => {
+		const source = `interface Shape {
+    func area(): Float64
+    func scale(
+        by: Float64,
+        keep!: Bool = true
+    ): Shape
+    func name(): String {
+        "shape"
+    }
+}`
+		expect(outline(source)).toEqual(["interface Shape 0-9", "func area 1-1", "func scale 2-5", "func name 6-8"])
+	})
+
+	it("finds the body after a long header", () => {
+		const params = Array.from({ length: 8 }, (_, i) => `    p${i}: Int64,`).join("\n")
+		expect(outline(`func many(\n${params}\n): Unit\nwhere T <: Any\n{\n    run()\n}`)).toEqual(["func many 0-13"])
+	})
+
+	it("recognises modifiers, annotations and generic extensions", () => {
+		expect(
+			outline(
+				[
+					"macro package demo.macros",
+					"public import demo.utils.*",
+					"@Test class ATest {}",
+					"public redef static func s(): Int64 { 2 }",
+					"const func twice(a: Int64): Int64 { a * 2 }",
+					"public const LIMIT = 3",
+					"extend<T> Array<T> <: Named {}",
+					"func `type`(): Unit {}",
+					"public operator func ==(o: O): Bool { true }",
+					"public operator func <(o: O): Bool { true }",
+				].join("\n"),
+			),
+		).toEqual([
+			"package demo.macros 0-0",
+			"import demo.utils.* 1-1",
+			"class ATest 2-2",
+			"func s 3-3",
+			"func twice 4-4",
+			"let LIMIT 5-5",
+			"extend Array 6-6",
+			"func type 7-7",
+			"operator == 8-8",
+			"operator < 9-9",
+		])
+	})
+
+	it("ignores declarations and braces in nested comments, multi-line and raw strings", () => {
+		const source = `/* a /* b */ class Nope {} */
+let json = """
+class Fake {
+"""
+let raw = #"}{ "x" "#
+func real() {
+    println("\${"}" + name}") // }
+}`
+		expect(outline(source)).toEqual(["let json 1-1", "let raw 4-4", "func real 5-7"])
 	})
 })

@@ -1,134 +1,89 @@
 /**
- * Unified Cangjie source scanner for comment/string/literal state tracking.
+ * Blank out everything in Cangjie source that is not code, so line-based patterns, brace matching and
+ * identifier searches cannot be misled. Every character keeps its line and column.
  *
- * Pre-scans the entire source to build position→state lookups (indexed by
- * character offset), then exposes O(1) queries for "is this position in code?"
- * and "is this position in a string?".
- *
- * Replaces the six independent implementations previously scattered across
- * cangjieParser.ts, CangjieSymbolIndex.ts, and CangjieEnhancedRenameProvider.ts.
+ * Covers line comments, nested block comments, `"…"`, `'…'`, multi-line `"""…"""` and raw `#"…"#`
+ * literals. The expression in a `${…}` interpolation is code and stays visible.
  */
+export function maskCangjieSource(content: string): string {
+	const out = content.split("")
 
-export interface ScannerState {
-	inString: boolean
-	inChar: boolean
-	inLineComment: boolean
-	inBlock: number // > 0 means inside block comment
-}
-
-export class CangjieSourceScanner {
-	private states: ScannerState[]
-	private content: string
-
-	constructor(content: string) {
-		this.content = content
-		this.states = this.scan(content)
-	}
-
-	/** Build state array indexed by character offset. */
-	private scan(content: string): ScannerState[] {
-		const states: ScannerState[] = new Array(content.length)
-		let inString = false
-		let inChar = false
-		let inLineComment = false
-		let inBlock = 0
-
-		for (let i = 0; i < content.length; i++) {
-			const ch = content[i]
-			const next = i + 1 < content.length ? content[i + 1] : ""
-
-			// Line comments end at newline
-			if (inLineComment) {
-				if (ch === "\n") inLineComment = false
-				states[i] = { inString, inChar, inLineComment, inBlock }
-				continue
-			}
-
-			// Block comments end at */
-			if (inBlock > 0) {
-				if (ch === "*" && next === "/") {
-					inBlock--
-					states[i] = { inString, inChar, inLineComment, inBlock }
-					i++
-					continue
-				}
-				states[i] = { inString, inChar, inLineComment, inBlock }
-				continue
-			}
-
-			// String literals
-			if (inString) {
-				if (ch === "\\") {
-					states[i] = { inString, inChar, inLineComment, inBlock }
-					i++
-					continue
-				}
-				if (ch === '"') inString = false
-				states[i] = { inString, inChar, inLineComment, inBlock }
-				continue
-			}
-
-			// Char literals
-			if (inChar) {
-				if (ch === "\\") {
-					states[i] = { inString, inChar, inLineComment, inBlock }
-					i++
-					continue
-				}
-				if (ch === "'") inChar = false
-				states[i] = { inString, inChar, inLineComment, inBlock }
-				continue
-			}
-
-			// Comment starts
-			if (ch === "/" && next === "/") {
-				inLineComment = true
-				i++
-				continue
-			}
-			if (ch === "/" && next === "*") {
-				inBlock++
-				i++
-				continue
-			}
-			if (ch === '"') {
-				inString = true
-				states[i] = { inString, inChar, inLineComment, inBlock }
-				continue
-			}
-			if (ch === "'") {
-				inChar = true
-				states[i] = { inString, inChar, inLineComment, inBlock }
-				continue
-			}
-
-			states[i] = { inString, inChar, inLineComment, inBlock }
+	const blank = (from: number, to: number): number => {
+		const end = Math.min(to, content.length)
+		for (let i = from; i < end; i++) {
+			if (out[i] !== "\n" && out[i] !== "\r") out[i] = " "
 		}
-		return states
+		return end
 	}
 
-	/** Is this character offset inside executable code (not comment or string)? */
-	isInCode(offset: number): boolean {
-		if (offset < 0 || offset >= this.states.length) return false
-		const s = this.states[offset]!
-		return !s.inString && !s.inChar && !s.inLineComment && s.inBlock === 0
+	const maskBlockComment = (start: number): number => {
+		let depth = 0
+		let i = start
+		do {
+			if (content.startsWith("/*", i)) {
+				depth++
+				i += 2
+			} else if (content.startsWith("*/", i)) {
+				depth--
+				i += 2
+			} else {
+				i++
+			}
+		} while (depth > 0 && i < content.length)
+		return blank(start, i)
 	}
 
-	/** Is this character offset inside a string literal? */
-	isInString(offset: number): boolean {
-		if (offset < 0 || offset >= this.states.length) return false
-		return this.states[offset]!.inString
+	const maskRawString = (start: number, quoteIndex: number): number => {
+		const close = content.indexOf(content[quoteIndex]! + "#".repeat(quoteIndex - start), quoteIndex + 1)
+		return blank(start, close === -1 ? content.length : close + 1 + quoteIndex - start)
 	}
 
-	/** Is this character offset inside a comment (line or block)? */
-	isInComment(offset: number): boolean {
-		if (offset < 0 || offset >= this.states.length) return false
-		const s = this.states[offset]!
-		return s.inLineComment || s.inBlock > 0
+	const maskString = (start: number): number => {
+		const quote = content[start]!
+		const isMultiline = content.startsWith(quote.repeat(3), start)
+		const close = isMultiline ? quote.repeat(3) : quote
+		let i = blank(start, start + close.length)
+		while (i < content.length) {
+			if (content.startsWith(close, i)) return blank(i, i + close.length)
+			// An unterminated literal ends with its line.
+			if (!isMultiline && content[i] === "\n") return i
+			if (content[i] === "\\") i = blank(i, i + 2)
+			else if (content.startsWith("${", i)) {
+				const end = maskCode(blank(i, i + 2), true)
+				i = blank(end, end + 1)
+			} else i = blank(i, i + 1)
+		}
+		return i
 	}
 
-	getStateAt(offset: number): ScannerState | undefined {
-		if (offset < 0 || offset >= this.states.length) return undefined
-		return this.states[offset]
+	/** Returns the index of the `}` that ends an interpolation, or the end of the source. */
+	const maskCode = (start: number, isInterpolation: boolean): number => {
+		let depth = 0
+		let i = start
+		while (i < content.length) {
+			const ch = content[i]
+			if (ch === "/" && content[i + 1] === "/") {
+				const lineEnd = content.indexOf("\n", i)
+				i = blank(i, lineEnd === -1 ? content.length : lineEnd)
+			} else if (ch === "/" && content[i + 1] === "*") {
+				i = maskBlockComment(i)
+			} else if (ch === '"' || ch === "'") {
+				i = maskString(i)
+			} else if (ch === "#") {
+				let quoteIndex = i
+				while (content[quoteIndex] === "#") quoteIndex++
+				const isRaw = content[quoteIndex] === '"' || content[quoteIndex] === "'"
+				i = isRaw ? maskRawString(i, quoteIndex) : quoteIndex
+			} else {
+				if (isInterpolation && ch === "}" && depth === 0) return i
+				if (ch === "{") depth++
+				else if (ch === "}") depth--
+				i++
+			}
+		}
+		return i
 	}
+
+	maskCode(0, false)
+	return out.join("")
 }

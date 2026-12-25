@@ -56,6 +56,23 @@ describe("FileMemento", () => {
 		expect(memento.get("key")).toBeUndefined()
 	})
 
+	it("leaves no temporary file behind", async () => {
+		await new FileMemento(mementoPath).update("key", "value")
+
+		expect(fs.readdirSync(tempDir)).toEqual(["state.json"])
+	})
+
+	it("keeps a copy of a file it cannot parse", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		fs.writeFileSync(mementoPath, '{"key": "val')
+
+		await new FileMemento(mementoPath).update("other", 1)
+
+		const backup = fs.readdirSync(tempDir).find((name) => name.startsWith("state.json.corrupt-"))
+		expect(fs.readFileSync(path.join(tempDir, backup!), "utf-8")).toBe('{"key": "val')
+		expect(JSON.parse(fs.readFileSync(mementoPath, "utf-8"))).toEqual({ other: 1 })
+	})
+
 	it("should return all keys", async () => {
 		const memento = new FileMemento(mementoPath)
 

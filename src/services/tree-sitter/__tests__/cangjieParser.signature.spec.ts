@@ -29,6 +29,12 @@ func longName(
 		expect(sig).not.toContain("{")
 	})
 
+	it("ends the signature of a function without a body at its own header", () => {
+		const src = "interface A {\n    func one(): Int64\n    func two(): Int64\n}"
+		const one = parseCangjieDefinitions(src).find((d) => d.name === "one")!
+		expect(computeCangjieSignature(src.split("\n"), one)).toBe("func one(): Int64")
+	})
+
 	it("uses single line for var", () => {
 		const src = `package demo
 var x: Int64 = 0

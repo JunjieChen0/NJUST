@@ -198,9 +198,9 @@ const CORPUS_EXTRA_SNIPPETS: { rel: string; keys: string[] }[] = [
 	{ rel: "extra/Tuple.md", keys: ["tuple"] },
 	{ rel: "extra/Function.md", keys: ["closure", "lambda"] },
 	{ rel: "extra/Rune.md", keys: ["rune", "unicode"] },
-	{ rel: "extra/Operator.md", keys: ["operator", "operator func", "运算符重载"] },
-	{ rel: "extra/Generic.md", keys: ["generic", "constraint", "where", "泛型约束"] },
-	{ rel: "extra/Concurrency.md", keys: ["concurrent", "spawn", "mutex", "并发"] },
+	{ rel: "manual/source_zh_cn/function/operator_overloading.md", keys: ["operator", "operator func", "运算符重载"] },
+	{ rel: "manual/source_zh_cn/generic/generic_constraint.md", keys: ["generic", "constraint", "where", "泛型约束"] },
+	{ rel: "manual/source_zh_cn/concurrency/create_thread.md", keys: ["concurrent", "spawn", "mutex", "并发"] },
 ]
 
 const CORPUS_EXTRA_MAX_FILES = 2

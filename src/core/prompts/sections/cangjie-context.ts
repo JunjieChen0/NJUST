@@ -471,7 +471,9 @@ ${packed.join("\n\n")}
 		return result
 	})()
 	setContextSectionInFlight(contextSectionKey, p)
-	void p.finally(() => deleteContextSectionInFlight(contextSectionKey))
+	// The caller handles a failure of `p`; this side chain must not reject as well.
+	const release = () => deleteContextSectionInFlight(contextSectionKey)
+	void p.then(release, release)
 	return p
 }
 

@@ -1,3 +1,4 @@
+import * as crypto from "crypto"
 import * as fs from "fs"
 import * as path from "path"
 import { ensureDirectoryExists } from "../utils/paths.js"
@@ -49,18 +50,36 @@ export class FileMemento implements Memento {
 		} catch (error) {
 			console.warn(`Failed to load state from ${this.filePath}:`, error)
 			this.data = {}
+			this.preserveUnreadableFile()
+		}
+	}
+
+	/** Keep a copy of a file that cannot be parsed, because the next update replaces it. */
+	private preserveUnreadableFile(): void {
+		try {
+			fs.copyFileSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}`)
+		} catch (error) {
+			console.warn(`Could not back up ${this.filePath}:`, error)
 		}
 	}
 
 	/**
-	 * Save data to the JSON file
+	 * Save data to the JSON file. The file is replaced in one step, so that a crash or
+	 * another CLI process never sees it half written.
 	 */
 	private saveToFile(): void {
 		try {
 			// Ensure directory exists
 			const dir = path.dirname(this.filePath)
 			ensureDirectoryExists(dir)
-			fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2))
+			const temporary = `${this.filePath}.${crypto.randomUUID()}.tmp`
+			try {
+				fs.writeFileSync(temporary, JSON.stringify(this.data, null, 2))
+				fs.renameSync(temporary, this.filePath)
+			} catch (error) {
+				fs.rmSync(temporary, { force: true })
+				throw error
+			}
 		} catch (error) {
 			console.warn(`Failed to save state to ${this.filePath}:`, error)
 		}

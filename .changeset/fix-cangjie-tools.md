@@ -13,3 +13,8 @@
 - Fix the built-in Cangjie templates that did not compile (HTTP server, CLI tool, data processing, concurrency)
 - Fix Cangjie call and type hierarchy, which listed calls of the whole file and unrelated types, and type hints that repeated a written type
 - Give the AI the symbols of packages imported by single name, with a modifier or in braces
+- Fix Cangjie definitions being missed or misread when comments, strings, generics or macros appear in the code, which also affected rename and the symbol index
+- Correct the Cangjie guidance and compile error advice given to the AI, checked against the cjc 1.0 compiler
+- Stop refusing valid Cangjie files: macro packages, commented package lines and `build.cj`
+- Fix Cangjie code snippets that did not compile, and let inline completion find examples in the bundled documentation
+- Keep your learned fixes file when it contains a syntax error, instead of replacing it with an empty one

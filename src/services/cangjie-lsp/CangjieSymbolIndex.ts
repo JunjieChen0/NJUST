@@ -10,6 +10,7 @@ import {
 	type CangjieDefKind,
 	type CangjieSymbolVisibility,
 } from "../tree-sitter/cangjieParser"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import { Package } from "../../shared/package"
 import { getErrorMessage } from "../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
@@ -23,47 +24,8 @@ interface PrefixTrieNode {
 	symbols: SymbolEntry[]
 }
 
-const INDEX_VERSION = 5
+const INDEX_VERSION = 6
 const REFERENCE_RE = /\b([A-Z]\w+|[a-z_]\w*)\b/g
-
-/**
- * Per-line lexer-lite: exclude `//` comments and single-quoted / double-quoted strings.
- * Not full AST; matches how we scan {@link REFERENCE_RE} hits.
- */
-function isCodeTokenPosition(line: string, index: number): boolean {
-	let inString = false
-	let quote = ""
-	let escaped = false
-	for (let i = 0; i < line.length; i++) {
-		const ch = line[i]
-		const next = i + 1 < line.length ? line[i + 1] : ""
-		if (!inString && ch === "/" && next === "/") {
-			return index < i
-		}
-		if (inString) {
-			if (escaped) {
-				escaped = false
-				continue
-			}
-			if (ch === "\\") {
-				escaped = true
-				continue
-			}
-			if (ch === quote) {
-				inString = false
-				quote = ""
-			}
-			if (i === index) return false
-		} else if (ch === '"' || ch === "'") {
-			if (i <= index) {
-				inString = true
-				quote = ch
-			}
-		}
-		if (i === index) return !inString
-	}
-	return true
-}
 
 export interface SymbolEntry {
 	name: string
@@ -512,11 +474,8 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			const lines = content.split("\n")
 			// A plain object would answer `toString` or `constructor` with its inherited methods.
 			const refsByName = new Map<string, Array<{ line: number; column: number }>>()
-			for (let i = 0; i < lines.length; i++) {
-				let match: RegExpExecArray | null
-				REFERENCE_RE.lastIndex = 0
-				while ((match = REFERENCE_RE.exec(lines[i]!)) !== null) {
-					if (!isCodeTokenPosition(lines[i]!, match.index)) continue
+			for (const [i, codeLine] of maskCangjieSource(content).split("\n").entries()) {
+				for (const match of codeLine.matchAll(REFERENCE_RE)) {
 					const name = match[1]!
 					const arr = refsByName.get(name) ?? []
 					arr.push({ line: i, column: match.index })

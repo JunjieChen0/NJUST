@@ -40,7 +40,9 @@ export class GenerateImageTool extends BaseTool<"generate_image"> {
 	}
 
 	async execute(params: GenerateImageParams, task: Task, callbacks: ToolCallbacks): Promise<void> {
-		const { prompt, path: relPath, image: inputImagePath } = params
+		const { prompt, path: requestedPath, image: inputImagePath } = params
+		// Settle the name first, so that every check below and the approval apply to the file that is written.
+		const relPath = /\.(png|jpe?g)$/i.test(requestedPath) ? requestedPath : `${requestedPath}.png`
 		const { handleError, pushToolResult, askApproval } = callbacks
 
 		const provider = task.providerRef.deref()
@@ -243,7 +245,7 @@ export class GenerateImageTool extends BaseTool<"generate_image"> {
 				return
 			}
 
-			const base64Match = result.imageData.match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/)
+			const base64Match = result.imageData.match(/^data:image\/(?:png|jpeg|jpg);base64,(.+)$/)
 			if (!base64Match) {
 				const errorMessage = "Invalid image format received"
 				await task.say("error", errorMessage)
@@ -252,51 +254,22 @@ export class GenerateImageTool extends BaseTool<"generate_image"> {
 				return
 			}
 
-			const imageFormat = base64Match[1]!
-			const base64Data = base64Match[2]!
+			await fs.mkdir(path.dirname(fullPath), { recursive: true })
+			await fs.writeFile(fullPath, Buffer.from(base64Match[1]!, "base64"))
 
-			let finalPath = relPath
-			if (!finalPath.match(/\.(png|jpg|jpeg)$/i)) {
-				finalPath = `${finalPath}.${imageFormat === "jpeg" ? "jpg" : imageFormat}`
-			}
-
-			// Re-validate after extension appending — the final path may differ
-			// from the initially validated relPath and could escape the workspace
-			// via symlinks or extension-induced path changes.
-			const absolutePath = path.resolve(task.cwd, finalPath)
-			if (isPathOutsideWorkspace(absolutePath)) {
-				task.consecutiveMistakeCount++
-				task.recordToolError("generate_image")
-				pushToolResult(
-					formatResponse.toolError(
-						`Safety: cannot write to path outside workspace: ${getReadablePath(task.cwd, finalPath)}`,
-					),
-				)
-				return
-			}
-
-			const imageBuffer = Buffer.from(base64Data!, "base64")
-
-			const directory = path.dirname(absolutePath)
-			await fs.mkdir(directory, { recursive: true })
-
-			await fs.writeFile(absolutePath, imageBuffer)
-
-			if (finalPath) {
-				await task.fileContextTracker.trackFileContext(finalPath, "njust_ai_edited")
-			}
+			await task.fileContextTracker.trackFileContext(relPath, "njust_ai_edited")
 
 			task.didEditFile = true
 
 			task.recordToolUsage("generate_image")
 
-			let imageUri = provider?.convertToWebviewUri?.(absolutePath) ?? vscode.Uri.file(absolutePath).toString()
+			let imageUri = provider?.convertToWebviewUri?.(fullPath) ?? vscode.Uri.file(fullPath).toString()
 
 			const cacheBuster = Date.now()
 			imageUri = imageUri.includes("?") ? `${imageUri}&t=${cacheBuster}` : `${imageUri}?t=${cacheBuster}`
 
-			await task.say("image", JSON.stringify({ imageUri, imagePath: absolutePath }))
-			pushToolResult(formatResponse.toolResult(getReadablePath(task.cwd, finalPath)))
+			await task.say("image", JSON.stringify({ imageUri, imagePath: fullPath }))
+			pushToolResult(formatResponse.toolResult(getReadablePath(task.cwd, relPath)))
 		} catch (error) {
 			await handleError("generating image", wrapAsError(error))
 		}

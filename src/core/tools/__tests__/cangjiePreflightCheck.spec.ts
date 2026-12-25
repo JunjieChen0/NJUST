@@ -116,6 +116,50 @@ describe("cangjiePreflightCheck", () => {
 		expect(result.errors).toEqual([])
 	})
 
+	it("allows a struct to mention itself in methods, static members and collections", () => {
+		const content = [
+			"struct Node {",
+			"    public static let ZERO: Node = Node()",
+			"    let children: Array<Node> = []",
+			"    public func copy(): Node {",
+			"        let result: Node = Node()",
+			"        return result",
+			"    }",
+			"}",
+		].join("\n")
+
+		expect(cangjiePreflightCheck(content, "src/node.cj", "/repo", "root").errors).toEqual([])
+	})
+
+	it("finds a self-reference after a method", () => {
+		const content = "struct Node {\n  func f() { 1 }\n  let next: Node\n}"
+
+		expect(cangjiePreflightCheck(content, "src/node.cj", "/repo", "root").pass).toBe(false)
+	})
+
+	it("ignores comments, strings and calls that look like declarations", () => {
+		const content = [
+			"/*",
+			"package other",
+			"main(a: Int64): String",
+			"struct Node { let next: Node }",
+			"*/",
+			"macro package root // the macros",
+			'let help = "main(x): String"',
+			"let value = runner.main(1)",
+		].join("\n")
+
+		expect(cangjiePreflightCheck(content, "src/main.cj", "/repo", "root")).toEqual({
+			pass: true,
+			warnings: [],
+			errors: [],
+		})
+	})
+
+	it("warns about modules that only exist in stdx", () => {
+		expect(cangjiePreflightCheck("import std.log.*", "src/main.cj", "/repo", "root").warnings).toHaveLength(1)
+	})
+
 	it("warns for unknown std top-level module", () => {
 		const result = cangjiePreflightCheck("import std.unknown.Foo", "src/main.cj", "/repo", "root")
 

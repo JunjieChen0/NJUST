@@ -19,6 +19,7 @@ import * as path from "path"
 import * as fs from "fs"
 import { QueryCapture } from "web-tree-sitter"
 import { Package } from "../../shared/package"
+import { maskCangjieSource } from "./cangjieSourceScanner"
 
 const execFileAsync = promisify(execFile)
 
@@ -76,7 +77,7 @@ export interface CangjieDeclarationMeta {
 }
 
 const LEADING_DECL_MODIFIER_RE =
-	/^(public|protected|private|internal|open|abstract|sealed|override|static|mut|unsafe|foreign|operator)\s+/
+	/^(public|protected|private|internal|open|abstract|sealed|override|redef|static|mut|const|unsafe|foreign|operator)\s+/
 
 function findNameIndexInDeclarationLine(line: string, name: string): number {
 	if (!name) return -1
@@ -303,276 +304,128 @@ export function extractCangjieDeclarationMeta(
 
 // ─── Regex-based heuristic parser ───
 
-const MODIFIER_PREFIX = `(?:(?:public|protected|private|internal|open|abstract|sealed|override|static|mut|unsafe|foreign|operator)\\s+)*`
+const MODIFIERS = `(?:(?:public|protected|private|internal|open|abstract|sealed|override|redef|static|mut|const|unsafe|foreign|operator)\\s+)*`
+const NAME = "`?(\\w+)`?"
+/** Annotations written before a declaration on the same line, such as `@Test` or `@When[os == "Linux"]`. */
+const LEADING_ANNOTATIONS_RE = /^(\s*)(?:@!?\w+(?:\[[^\]]*\])?\s*)+/
+
+const declaration = (rest: string) => new RegExp(`^\\s*${MODIFIERS}${rest}`)
 
 const DEF_PATTERNS: { kind: CangjieDefKind; re: RegExp }[] = [
-	{ kind: "class", re: new RegExp(`^\\s*${MODIFIER_PREFIX}class\\s+(\\w+)`) },
-	{ kind: "struct", re: new RegExp(`^\\s*${MODIFIER_PREFIX}struct\\s+(\\w+)`) },
-	{ kind: "interface", re: new RegExp(`^\\s*${MODIFIER_PREFIX}interface\\s+(\\w+)`) },
-	{ kind: "enum", re: new RegExp(`^\\s*${MODIFIER_PREFIX}enum\\s+(\\w+)`) },
-	{ kind: "operator", re: new RegExp(`^\\s*${MODIFIER_PREFIX}operator\\s+func\\s+(\\S+)`) },
-	{ kind: "func", re: new RegExp(`^\\s*${MODIFIER_PREFIX}func\\s+(\\w+)`) },
-	{ kind: "macro", re: new RegExp(`^\\s*${MODIFIER_PREFIX}macro\\s+(\\w+)`) },
-	{ kind: "init", re: new RegExp(`^\\s*${MODIFIER_PREFIX}init\\s*\\(`) },
-	{ kind: "prop", re: new RegExp(`^\\s*${MODIFIER_PREFIX}prop\\s+(\\w+)`) },
-	{ kind: "extend", re: new RegExp(`^\\s*${MODIFIER_PREFIX}extend\\s+(\\w[\\w<>, ]*?)(?:<:|extends|where|\\{)`) },
-	{ kind: "type_alias", re: new RegExp(`^\\s*${MODIFIER_PREFIX}type\\s+(\\w+)\\s*=`) },
-	{ kind: "var", re: new RegExp(`^\\s*${MODIFIER_PREFIX}var\\s+(\\w+)`) },
-	{ kind: "let", re: new RegExp(`^\\s*${MODIFIER_PREFIX}let\\s+(\\w+)`) },
+	{ kind: "package", re: declaration("(?:macro\\s+)?package\\s+(\\S+)") },
+	{ kind: "import", re: declaration("import\\s+(\\S+)") },
+	{ kind: "class", re: declaration(`class\\s+${NAME}`) },
+	{ kind: "struct", re: declaration(`struct\\s+${NAME}`) },
+	{ kind: "interface", re: declaration(`interface\\s+${NAME}`) },
+	{ kind: "enum", re: declaration(`enum\\s+${NAME}`) },
+	{ kind: "operator", re: declaration("operator\\s+func\\s+([^\\s(<]+|<[<=]?)") },
+	{ kind: "func", re: declaration(`func\\s+${NAME}`) },
+	{ kind: "macro", re: declaration(`macro\\s+${NAME}`) },
+	{ kind: "init", re: declaration("~?init\\s*\\(") },
+	{ kind: "prop", re: declaration(`prop\\s+${NAME}`) },
+	{ kind: "extend", re: declaration("extend(?:\\s*<[^>]*>)?\\s+([\\w.]+)") },
+	{ kind: "type_alias", re: declaration(`type\\s+${NAME}\\s*(?:<[^=]*>)?\\s*=`) },
+	{ kind: "var", re: declaration(`var\\s+${NAME}`) },
+	{ kind: "let", re: declaration(`let\\s+${NAME}`) },
+	{ kind: "let", re: declaration(`const\\s+${NAME}\\s*[:=]`) },
 	{ kind: "main", re: /^\s*main\s*\(/ },
-	{ kind: "package", re: /^\s*(?:macro\s+)?package\s+(\S+)/ },
-	{ kind: "import", re: /^\s*(?:internal\s+)?import\s+(\S+)/ },
 ]
 
-/**
- * Find the closing brace that matches the opening brace at `openLine`.
- * Returns the 0-based line index of the `}`, or `openLine` if none found.
- *
- * Skips braces inside string literals (`"…"`), character literals (`'…'`),
- * line comments (`//`), and block comments (`/* … * /`).
- */
-export function findClosingBrace(lines: string[], openLine: number): number {
+const BLOCK_KINDS: ReadonlySet<CangjieDefKind> = new Set([
+	"class",
+	"struct",
+	"interface",
+	"enum",
+	"func",
+	"extend",
+	"main",
+	"macro",
+	"init",
+	"prop",
+	"operator",
+])
+
+function matchDefinition(maskedLine: string): { kind: CangjieDefKind; name: string } | undefined {
+	const line = maskedLine.replace(LEADING_ANNOTATIONS_RE, "$1")
+	for (const { kind, re } of DEF_PATTERNS) {
+		const match = line.match(re)
+		if (match) return { kind, name: match[1] ?? kind }
+	}
+	return undefined
+}
+
+/** Line of the `}` that matches the first `{` on or after `openLine`; `maskedLines` has no strings or comments. */
+function findClosingBrace(maskedLines: string[], openLine: number): number {
 	let depth = 0
-	let inBlockComment = false
-	for (let i = openLine; i < lines.length; i++) {
-		const line = lines[i]!
-		let inString = false
-		let inChar = false
-		let j = 0
-		while (j < line.length) {
-			const ch = line[j]
-			const next = j + 1 < line.length ? line[j + 1] : ""
-
-			if (inBlockComment) {
-				if (ch === "*" && next === "/") {
-					inBlockComment = false
-					j += 2
-					continue
-				}
-				j++
-				continue
-			}
-			if (inString) {
-				if (ch === "\\") {
-					j += 2
-					continue
-				}
-				if (ch === '"') inString = false
-				j++
-				continue
-			}
-			if (inChar) {
-				if (ch === "\\") {
-					j += 2
-					continue
-				}
-				if (ch === "'") inChar = false
-				j++
-				continue
-			}
-			if (ch === "/" && next === "/") break
-			if (ch === "/" && next === "*") {
-				inBlockComment = true
-				j += 2
-				continue
-			}
-			if (ch === '"') {
-				inString = true
-				j++
-				continue
-			}
-			if (ch === "'") {
-				inChar = true
-				j++
-				continue
-			}
-
+	for (let i = openLine; i < maskedLines.length; i++) {
+		for (const ch of maskedLines[i]!) {
 			if (ch === "{") depth++
-			if (ch === "}") {
-				depth--
-				if (depth === 0) return i
-			}
-			j++
+			else if (ch === "}" && --depth === 0) return i
 		}
 	}
-	// No matching brace found -- return last line as best-effort boundary.
-	// This prevents the entire file tail from collapsing into one span.
-	logger.warn("CangjieParser", `findClosingBrace: unmatched { at line ${openLine}, treating file end as boundary`)
-	return Math.max(openLine, lines.length - 1)
+	// Unfinished code: treat the file end as the boundary.
+	logger.debug("CangjieParser", `Unmatched { at line ${openLine}`)
+	return Math.max(openLine, maskedLines.length - 1)
 }
 
-/**
- * Determine whether a definition kind is a "block" definition (has `{ ... }`).
- */
-function isBlockDef(kind: CangjieDefKind): boolean {
-	return [
-		"class",
-		"struct",
-		"interface",
-		"enum",
-		"func",
-		"extend",
-		"main",
-		"macro",
-		"init",
-		"prop",
-		"operator",
-	].includes(kind)
-}
-
-function _isEnumContainer(kind: CangjieDefKind): boolean {
-	return kind === "enum"
-}
-
-/**
- * Strip trailing `//` comment from a line, respecting string and character
- * literal boundaries. Returns the code-only prefix.
- */
-function _stripInlineComment(line: string): string {
-	let inString = false
-	let inChar = false
-	for (let i = 0; i < line.length - 1; i++) {
-		const ch = line[i]
-		if (inString) {
-			if (ch === "\\") {
-				i++
-				continue
-			}
-			if (ch === '"') {
-				inString = false
-				continue
-			}
-			continue
+/** Last line of a declaration: its closing brace, or the end of its header when it has no body. */
+function findDeclarationEnd(maskedLines: string[], startLine: number): number {
+	let parenDepth = 0
+	let lastHeaderLine = startLine
+	for (let i = startLine; i < maskedLines.length; i++) {
+		const text = maskedLines[i]!.trim()
+		if (i > startLine && parenDepth <= 0) {
+			// Members of an interface and abstract or foreign functions have no body.
+			if (text === "" || text.startsWith("}") || text.startsWith("@") || matchDefinition(text)) break
 		}
-		if (inChar) {
-			if (ch === "\\") {
-				i++
-				continue
-			}
-			if (ch === "'") {
-				inChar = false
-				continue
-			}
-			continue
+		for (const ch of text) {
+			if (ch === "(" || ch === "[") parenDepth++
+			else if (ch === ")" || ch === "]") parenDepth--
+			else if (ch === "{" && parenDepth <= 0) return findClosingBrace(maskedLines, i)
 		}
-		if (ch === '"') {
-			inString = true
-			continue
-		}
-		if (ch === "'") {
-			inChar = true
-			continue
-		}
-		if (ch === "/" && line[i + 1] === "/") return line.slice(0, i)
+		if (text !== "") lastHeaderLine = i
 	}
-	return line
+	return lastHeaderLine
 }
 
-/**
- * Fast regex-based parser. Returns definitions found in the source.
- * Tracks multi-line block comment state so declarations inside `/* … *‍/`
- * are not falsely reported.
- */
+/** Constructors of an enum, as in `| Red | Green(Int64)`; they come before its other members. */
+function findEnumCases(maskedLines: string[], startLine: number, endLine: number): CangjieDef[] {
+	const cases: CangjieDef[] = []
+	let braceDepth = 0
+	let parenDepth = 0
+	for (let i = startLine; i <= endLine; i++) {
+		if (braceDepth === 1 && parenDepth === 0 && matchDefinition(maskedLines[i]!)) break
+		let constructors = ""
+		for (const ch of maskedLines[i]!) {
+			if (ch === "}") braceDepth--
+			else if (ch === ")") parenDepth--
+			else if (ch === "(") parenDepth++
+			else if (braceDepth === 1 && parenDepth === 0) constructors += ch
+			if (ch === "{") braceDepth++
+		}
+		for (const part of constructors.split("|")) {
+			const name = part.trim().match(/^`?([A-Za-z_]\w*)`?$/)?.[1]
+			if (name) cases.push({ kind: "enum_case", name, startLine: i, endLine: i })
+		}
+	}
+	return cases
+}
+
+/** Fast pattern-based parser. Returns the definitions found in the source, in line order. */
 export function parseCangjieDefinitions(content: string): CangjieDef[] {
-	const lines = content.split("\n")
-	const defs: CangjieDef[] = []
-	const processedLines = new Set<number>()
-	let inBlockComment = false
+	const lines = maskCangjieSource(content).split("\n")
+	return lines.flatMap((line, startLine) => {
+		const match = matchDefinition(line)
+		if (!match) return []
+		const { kind, name } = match
+		let endLine = startLine
+		if (BLOCK_KINDS.has(kind)) endLine = findDeclarationEnd(lines, startLine)
+		// A lambda or block as the initial value
+		else if ((kind === "var" || kind === "let") && line.includes("{")) endLine = findClosingBrace(lines, startLine)
 
-	for (let i = 0; i < lines.length; i++) {
-		if (processedLines.has(i)) continue
-		let line = lines[i]!
-
-		// Track multi-line block comments
-		if (inBlockComment) {
-			const endIdx = line.indexOf("*/")
-			if (endIdx === -1) continue // still inside block comment, skip entire line
-			line = line.slice(endIdx + 2) // resume after */
-			inBlockComment = false
-		}
-
-		// Handle block comments on this line
-		const blockStart = line.indexOf("/*")
-		if (blockStart !== -1) {
-			const blockEnd = line.indexOf("*/", blockStart + 2)
-			if (blockEnd !== -1) {
-				// Block comment starts and ends on same line: remove it
-				line = line.slice(0, blockStart) + " " + line.slice(blockEnd + 2)
-			} else {
-				// Block comment starts here and continues to later lines
-				line = line.slice(0, blockStart)
-				inBlockComment = true
-			}
-		}
-
-		// Strip trailing // comment from the remaining code portion
-
-		// Backtrack up to 5 lines for annotations (@Attr) on multi-line declarations.
-		let annotationLine = ""
-		for (let back = i - 1; back >= Math.max(0, i - 5); back--) {
-			const prev = lines[back]!.trim()
-			if (prev.startsWith("@")) {
-				annotationLine = prev + " " + annotationLine
-			} else if (prev) {
-				break
-			}
-		}
-		const effectiveLine = annotationLine ? annotationLine + " " + line : line
-
-		const trimmed = line.trim()
-		if (!trimmed) continue
-
-		for (const { kind, re } of DEF_PATTERNS) {
-			let match = line.match(re)
-			// If no match on current line, try with backtracked annotation prefix
-			if (!match && annotationLine) {
-				match = effectiveLine.match(re)
-			}
-			if (!match) continue
-
-			const name = match[1] ?? kind
-			let endLine = i
-
-			if (isBlockDef(kind)) {
-				if (line.includes("{")) {
-					endLine = findClosingBrace(lines, i)
-				} else {
-					// Opening brace may be on the next line
-					for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
-						if (lines[j]!.includes("{")) {
-							endLine = findClosingBrace(lines, j)
-							break
-						}
-					}
-				}
-			}
-
-			// Top-level var/let: single-line unless it contains a lambda
-			if ((kind === "var" || kind === "let") && line.includes("{")) {
-				endLine = findClosingBrace(lines, i)
-			}
-
-			defs.push({ kind, name, startLine: i, endLine })
-
-			// Extract enum variants from the body
-			if (kind === "enum" && endLine > i) {
-				for (let el = i + 1; el <= endLine && el < lines.length; el++) {
-					const elTrim = lines[el]!.trim()
-					// Match enum variant: identifier (possibly with = value)
-					const variantMatch = elTrim.match(/^(\w+)\s*(?:=|,|$)/)
-					if (variantMatch && !["case", "public", "private", "protected"].includes(variantMatch[1]!)) {
-						defs.push({ kind: "enum_case", name: variantMatch[1]!, startLine: el, endLine: el })
-					}
-				}
-			}
-
-			// Only mark the declaration line itself to allow nested types to be discovered
-			processedLines.add(i)
-			break // First matching pattern wins
-		}
-	}
-
-	return defs
+		const def: CangjieDef = { kind, name, startLine, endLine }
+		return kind === "enum" ? [def, ...findEnumCases(lines, startLine, endLine)] : [def]
+	})
 }
 
 /** Max lines to scan for a multi-line signature ending at `{` (func / macro / main). */
@@ -648,7 +501,7 @@ export function computeCangjieSignature(
 		return first
 	}
 
-	const lastLine = Math.min(def.startLine + maxScan - 1, lines.length - 1)
+	const lastLine = Math.min(def.startLine + maxScan - 1, def.endLine, lines.length - 1)
 	const parts: string[] = []
 
 	for (let i = def.startLine; i <= lastLine; i++) {
@@ -671,11 +524,10 @@ export function computeCangjieSignature(
 
 /** Lines inside class/struct/interface bodies that look like members (heuristic). */
 const TYPE_MEMBER_LINE_RE =
-	/^\s*(?:public|protected|private|internal|open|abstract|static|mut|override|redef|unsafe|sealed|\s)*(?:var|let|func|prop|init|operator\s+func)\s+/
+	/^\s*(?:public|protected|private|internal|open|abstract|static|mut|override|redef|const|unsafe|sealed|\s)*(?:(?:var|let|func|prop|operator\s+func)\s+|~?init\s*\()/
 
-/** Enum variants: `| Name` / `| Name(Type)` and case-style branches */
-const ENUM_VARIANT_LINE_RE = /^\s*\|\s*.+/
-const CASE_LINE_RE = /^\s*case\s+[\w(]/
+/** Enum variants: `| Name` / `| Name(Type)` / `Name | Name` */
+const ENUM_VARIANT_LINE_RE = /^\s*(?:\|\s*.+|\w+(?:\([^)]*\))?\s*\|(?!\|).*)/
 
 type TypeMemberBucket = "methods" | "properties" | "operators" | "inits" | "enumCases"
 
@@ -691,7 +543,7 @@ export interface TypeMemberSummaryResult {
 }
 
 function classifyTypeMemberLine(trimmed: string): TypeMemberBucket | null {
-	if (ENUM_VARIANT_LINE_RE.test(trimmed) || CASE_LINE_RE.test(trimmed)) return "enumCases"
+	if (ENUM_VARIANT_LINE_RE.test(trimmed)) return "enumCases"
 	if (/operator\s+func\b/.test(trimmed)) return "operators"
 	if (/\binit\s*\(/.test(trimmed)) return "inits"
 	if (
@@ -726,17 +578,10 @@ export function extractTypeMemberSummaries(
 		totalMatchingLines: 0,
 	}
 
-	let openLine = -1
-	const maxSearch = Math.min(declStartLine + 25, lines.length - 1)
-	for (let i = declStartLine; i <= maxSearch; i++) {
-		if (lines[i] !== undefined && findFirstBraceOutsideString(lines[i]!) !== -1) {
-			openLine = i
-			break
-		}
-	}
-	if (openLine < 0) {
-		return empty
-	}
+	const maskedLines = maskCangjieSource(lines.join("\n")).split("\n")
+	const headerOffset = maskedLines.slice(declStartLine, declStartLine + 26).findIndex((line) => line.includes("{"))
+	if (headerOffset === -1) return empty
+	const openLine = declStartLine + headerOffset
 
 	const members: string[] = []
 	const methods: string[] = []
@@ -750,12 +595,17 @@ export function extractTypeMemberSummaries(
 		if (bucket.length < cap) bucket.push(line)
 	}
 
-	for (let i = openLine + 1; i <= declEndLine; i++) {
-		const trimmed = lines[i]?.trim() ?? ""
-		if (!trimmed || trimmed.startsWith("//")) continue
-		const isMember =
-			TYPE_MEMBER_LINE_RE.test(trimmed) || ENUM_VARIANT_LINE_RE.test(trimmed) || CASE_LINE_RE.test(trimmed)
-		if (!isMember) continue
+	let depth = 0
+	for (let i = openLine; i <= declEndLine && i < lines.length; i++) {
+		// Deeper lines belong to the body of a member.
+		const isMemberLevel = i > openLine && depth === 1
+		for (const ch of maskedLines[i]!) {
+			if (ch === "{") depth++
+			else if (ch === "}") depth--
+		}
+		const code = maskedLines[i]!.trim()
+		const trimmed = lines[i]!.trim()
+		if (!isMemberLevel || !(TYPE_MEMBER_LINE_RE.test(code) || ENUM_VARIANT_LINE_RE.test(code))) continue
 
 		totalMatchingLines++
 		const normalized = trimmed.replace(/\s+/g, " ")

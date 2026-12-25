@@ -214,6 +214,25 @@ describe("generateImageTool", () => {
 		})
 	})
 
+	it("asks for approval of the file it writes when the path has no extension", async () => {
+		vi.mocked(OpenRouterHandler).mockImplementation(function () {
+			return {
+				generateImage: vi
+					.fn()
+					.mockResolvedValue({ success: true, imageData: "data:image/jpeg;base64,fakebase64data" }),
+			} as any
+		})
+
+		await generateImageTool.execute({ prompt: "logo", path: "images/logo" }, mockCline as Task, {
+			askApproval: mockAskApproval,
+			handleError: mockHandleError,
+			pushToolResult: mockPushToolResult,
+		})
+
+		expect(JSON.parse(mockAskApproval.mock.calls[0]![1]).path).toContain("logo.png")
+		expect(fs.writeFile).toHaveBeenCalledWith(expect.stringMatching(/logo\.png$/), expect.anything())
+	})
+
 	describe("experiment validation", () => {
 		it("should error when image generation experiment is disabled", async () => {
 			// Disable the experiment

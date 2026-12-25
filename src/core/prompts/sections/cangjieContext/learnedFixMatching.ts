@@ -340,29 +340,29 @@ function learnedPatternTimeWeight(p: LearnedFixPattern): number {
 
 /**
  * Built-in seed fixes to address cold-start when no project-specific learned-fixes.json exists.
- * These cover the most frequently encountered Cangjie compilation errors.
+ * These cover the most frequently encountered Cangjie compilation errors; their errorPattern is a regex.
  */
 const BUILTIN_SEED_FIXES: LearnedFixPattern[] = [
 	{
 		errorPattern: "undeclared identifier|未找到符号",
-		fix: "检查是否缺少 import 语句。常见遗漏: import std.collection.* (ArrayList/HashMap), import std.console.* (println), import std.io.* (文件IO)。检查拼写和包可见性(public)。",
+		fix: "检查是否缺少 import 语句。常见遗漏: import std.collection.* (ArrayList/HashMap), import std.convert.* (Int64.parse/tryParse), import std.fs.* (File)。检查拼写和包可见性(public)。",
 		successCount: 5,
 		failCount: 0,
 	},
 	{
-		errorPattern: "type mismatch|类型不匹配",
-		fix: "检查赋值/传参的类型是否一致。常见: String vs Int64 需显式转换 Int64.parse(str); ?T 需用 ?? 解包; Array<T> 与 ArrayList<T> 不直接兼容需构造。",
+		errorPattern: "mismatched types|type mismatch|cannot convert|类型不匹配",
+		fix: "检查赋值/传参的类型是否一致。常见: String 转 Int64 用 Int64.tryParse(str)（返回 ?Int64，需 import std.convert.*）; ?T 需用 ?? 解包; Array<T> 与 ArrayList<T> 不直接兼容需构造。",
 		successCount: 4,
 		failCount: 0,
 	},
 	{
-		errorPattern: "cannot call mut func on.*let|let.*调用.*mut",
+		errorPattern: "mutable function on immutable|cannot call mut func on.*let|let.*调用.*mut",
 		fix: "将 let 绑定改为 var 绑定。mut 方法只能在 var 绑定的 struct 实例上调用。示例: var counter = Counter() 然后 counter.inc()。不要把这条通用修复提示套用到 HashMap.add；只有 HashMap API 签名或编译器诊断明确显示 mut func add 时，才能断言 HashMap.add 需要 var。",
 		successCount: 5,
 		failCount: 0,
 	},
 	{
-		errorPattern: "recursive struct|struct.*自引用|infinite.*size",
+		errorPattern: "value type recursive|recursive struct|struct.*自引用|infinite.*size",
 		fix: "struct 是值类型不能自引用。改用 class（引用类型）或将自引用字段声明为 ?StructName（Option 包装）。",
 		successCount: 3,
 		failCount: 0,
@@ -374,44 +374,44 @@ const BUILTIN_SEED_FIXES: LearnedFixPattern[] = [
 		failCount: 0,
 	},
 	{
-		errorPattern: "main.*返回.*void|main.*return type",
-		fix: "main 函数返回类型必须为 Int64，不能省略或使用其他类型。正确签名: main(): Int64 { ... return 0 }",
+		errorPattern: "return type of 'main'|main.*返回.*void|main.*return type",
+		fix: "main 的返回类型只能是整数类型或 Unit，且不带 func。推荐签名: main(): Int64 { ... return 0 }",
 		successCount: 3,
 		failCount: 0,
 	},
 	{
-		errorPattern: "package.*不一致|package.*mismatch|package.*directory",
-		fix: "package 声明必须与 src/ 下的目录结构严格对应。例如 src/foo/bar/baz.cj 中应为 package foo.bar。",
+		errorPattern: "package name supposed to be|package.*不一致|package.*mismatch|package.*directory",
+		fix: "package 声明必须与 src/ 下的目录结构严格对应。例如 src/foo/bar/baz.cj 中应为 package <项目名>.foo.bar（项目名取自 cjpm.toml 的 name）。",
 		successCount: 3,
 		failCount: 0,
 	},
 	{
-		errorPattern: "cannot find.*import|import.*not found",
-		fix: "检查 import 路径是否正确。std 标准库用 import std.模块名.* 格式。项目内部包用 import 包名.* 且需在 cjpm.toml 中配置依赖。",
+		errorPattern: "can not find package|cannot find.*import|import.*not found",
+		fix: "检查 import 路径是否正确。std 标准库用 import std.模块名.* 格式。本项目的包用 import <项目名>.子包.*；其他模块还需在 cjpm.toml 的 [dependencies] 中声明。",
 		successCount: 3,
 		failCount: 0,
 	},
 	{
-		errorPattern: "override.*not open|redef.*override",
-		fix: "override 只能用于 open 修饰的父类方法；非 open 方法需用 redef 而非 override。检查父类方法声明是否有 open 修饰符。",
+		errorPattern: "cannot override function|'redef' cannot be used|override.*not open|redef.*override",
+		fix: "override 只能用于 open 修饰的父类实例方法；非 open 的实例方法不能重写，需给父类方法加 open 或改名。redef 只用于重定义静态成员。",
 		successCount: 2,
 		failCount: 0,
 	},
 	{
-		errorPattern: "interface.*not implement|未实现.*接口",
+		errorPattern: "missing abstract modifier|interface.*not implement|未实现.*接口",
 		fix: "实现 interface 需要覆盖所有方法。用 class MyClass <: InterfaceName { public func methodName(...): ReturnType { ... } } 语法。",
 		successCount: 2,
 		failCount: 0,
 	},
 	{
-		errorPattern: "HashMap.*Hashable|HashSet.*Hashable",
+		errorPattern: "do not match the constraint of .*Hash|HashMap.*Hashable|HashSet.*Hashable",
 		fix: "HashMap 的 Key 类型须实现 Hashable & Equatable<K>。自定义类型用作 Key 需要 extend 实现这两个接口或使用已内置实现的类型(String, Int64 等)。",
 		successCount: 3,
 		failCount: 0,
 	},
 	{
-		errorPattern: "spawn.*capture.*var|并发.*捕获.*可变",
-		fix: "spawn 块内不能直接捕获外部 var 变量。使用 Mutex<T> 包装共享状态，或将值在 spawn 前拷贝到 let 绑定。",
+		errorPattern: "lambda capturing mutable variables|spawn.*capture.*var|并发.*捕获.*可变",
+		fix: "spawn 块内不能直接捕获外部 var 变量。共享状态用 AtomicInt64 等原子类型，或放进 class 并用 Mutex 保护；只读的值在 spawn 前拷贝到 let 绑定。",
 		successCount: 2,
 		failCount: 0,
 	},
@@ -424,13 +424,7 @@ const BUILTIN_SEED_FIXES: LearnedFixPattern[] = [
  */
 export function loadLearnedFixesSection(cwd: string, diagnostics: vscode.Diagnostic[]): string | null {
 	const rawData = loadLearnedFixes(cwd)
-	const parsed: LearnedFixPattern[] = []
-	for (const entry of rawData.patterns) {
-		if (!entry || typeof entry !== "object") continue
-		const p = entry as LearnedFixPattern
-		if (typeof p.errorPattern !== "string" || typeof p.fix !== "string") continue
-		parsed.push(p)
-	}
+	const parsed = rawData.patterns
 
 	const useSeedFixes = parsed.length === 0
 	const effective = useSeedFixes ? BUILTIN_SEED_FIXES : parsed
@@ -447,7 +441,14 @@ export function loadLearnedFixesSection(cwd: string, diagnostics: vscode.Diagnos
 		if (displayable.length === 0) return null
 
 		const matched =
-			diagnostics.length > 0 ? displayable.filter((p) => learnedPatternMatchesDiagnostics(p, diagnostics)) : []
+			diagnostics.length === 0
+				? []
+				: useSeedFixes
+					? displayable.filter((p) => {
+							const pattern = new RegExp(p.errorPattern, "i")
+							return diagnostics.some((d) => pattern.test(d.message))
+						})
+					: displayable.filter((p) => learnedPatternMatchesDiagnostics(p, diagnostics))
 		const matchedSet = new Set(matched)
 		const unmatched = displayable.filter((p) => !matchedSet.has(p))
 		const rateSort = (a: LearnedFixPattern, b: LearnedFixPattern) =>
@@ -589,14 +590,6 @@ export function recordLearnedFailure(cwd: string, errorSnippet: string): void {
 		// ignore
 	}
 }
-
-// ---------------------------------------------------------------------------
-// cjpm tree integration (Phase 2.3) — precise dependency tree
-// ---------------------------------------------------------------------------
-
-/**
- * Run `cjpm tree` via CangjieCompileGuard and return formatted context section.
- * Uses lazy require to avoid circular dependency.
 
 /** Exported for unit tests (learned-fix similarity normalization). */
 export function testNormalizeLearnedFixText(text: string): string {

@@ -15,6 +15,7 @@ import {
 	loadLearnedFixes,
 	saveLearnedFixes,
 } from "../../core/prompts/sections/learnedFixesStorage"
+import { extractCangjiePackageName } from "./cangjieImportPaths"
 import { inferCangjiePackageFromSrcLayout } from "./cangjieSourceLayout"
 import {
 	registerGeneratedCangjieTestFile,
@@ -195,8 +196,7 @@ function mirroredTestPathUnderTestDir(
 }
 
 function parseCangjiePackageDecl(content: string): string | undefined {
-	const m = content.match(/^\s*package\s+([\w.]+)\s*$/m)
-	return m?.[1]
+	return extractCangjiePackageName(content)
 }
 
 const MAX_EXTRACT_SYMBOLS = 5

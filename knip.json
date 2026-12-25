@@ -53,7 +53,6 @@
 				"services/mcp/McpHubConfigPersistence.ts",
 				"services/mcp/McpHubConnection.ts",
 				"services/mcp/transport/TransportFactory.ts",
-				"services/tree-sitter/cangjieSourceScanner.ts",
 				"services/telemetry/PerformanceAggregator.ts"
 			]
 		},

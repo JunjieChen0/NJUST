@@ -663,7 +663,7 @@ describe("CangjieSymbolIndex", () => {
 			const mockOC = createMockOutputChannel()
 			const index = new CangjieSymbolIndex(mockOC as any)
 			const indexData = {
-				version: 5,
+				version: 6,
 				files: {
 					"/ws/a.cj": {
 						mtime: 1000,
@@ -1482,7 +1482,7 @@ describe("CangjieSymbolIndex", () => {
 			const mockOC = createMockOutputChannel()
 			const index = new CangjieSymbolIndex(mockOC as any)
 			const indexData = {
-				version: 5,
+				version: 6,
 				files: {
 					"/ws/a.cj": {
 						mtime: 1000,
