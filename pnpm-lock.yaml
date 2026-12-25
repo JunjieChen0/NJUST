@@ -917,8 +917,8 @@ importers:
         specifier: ^0.52.0
         version: 0.52.0
       '@anthropic-ai/vertex-sdk':
-        specifier: ^0.19.0
-        version: 0.19.0
+        specifier: ^1.2.2
+        version: 1.2.2
       '@aws-sdk/client-bedrock-runtime':
         specifier: ^3.1047.0
         version: 3.1197.0
@@ -1637,8 +1637,8 @@ packages:
     resolution: {integrity: sha512-d4c+fg+xy9e46c8+YnrrgIQR45CZlAi7PwdzIfDXDM6ACxEZli1/fxhURsq30ZpMZy6LvSkr41jGq5aF5TD7rQ==}
     hasBin: true
 
-  '@anthropic-ai/vertex-sdk@0.19.0':
-    resolution: {integrity: sha512-Ja5NkDAmdCcvCJCvkY/6uJ+9krOiXFN56dzb+8n5apElHrYpUMlOCHCVRuLLsJCVWTsN8w60sgN9RSXZ+LPqNA==}
+  '@anthropic-ai/vertex-sdk@1.2.2':
+    resolution: {integrity: sha512-6jdiFTIwObwK9vpSSwI4tEOcKZplTYQLzZMA/9y8DUHVAPSbHJ6ECVpW8836btv86XV10JXH9GvoCsIwy7PqCw==}
 
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
@@ -11232,9 +11232,10 @@ snapshots:
 
   '@anthropic-ai/sdk@0.52.0': {}
 
-  '@anthropic-ai/vertex-sdk@0.19.0':
+  '@anthropic-ai/vertex-sdk@1.2.2':
     dependencies:
       '@anthropic-ai/sdk': 0.52.0
+      '@opentelemetry/api': 1.10.0
       google-auth-library: 10.9.0
     transitivePeerDependencies:
       - supports-color

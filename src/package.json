@@ -27,7 +27,7 @@
 		"@ai-sdk/mistral": "^3.0.78",
 		"@ai-sdk/xai": "^3.0.147",
 		"@anthropic-ai/sdk": "^0.52.0",
-		"@anthropic-ai/vertex-sdk": "^0.19.0",
+		"@anthropic-ai/vertex-sdk": "^1.2.2",
 		"@aws-sdk/client-bedrock-runtime": "^3.1047.0",
 		"@aws-sdk/credential-providers": "^3.1047.0",
 		"@google/genai": "^1.29.1",
