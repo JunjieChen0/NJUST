@@ -15,6 +15,11 @@ updates:
     ignore:
       # Must match the minimum VS Code version in `engines.vscode`.
       - dependency-name: "@types/vscode"
+      # 1.x changes the Anthropic API version, and both packages must move together by hand.
+      - dependency-name: "@anthropic-ai/sdk"
+        versions: [">=1"]
+      - dependency-name: "@anthropic-ai/vertex-sdk"
+        versions: [">=1"]
       # Needs the same version of @trpc/server, which is only installed as a peer. Update both by hand;
       # security updates are still proposed.
       - dependency-name: "@trpc/client"

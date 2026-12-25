@@ -50,7 +50,9 @@ function isJsonSchemaObject(value: unknown): value is JsonSchemaObject {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-function collectTextForEstimation(content: Anthropic.Messages.ContentBlockParam[]): string {
+type ToolResultPart = Exclude<Anthropic.Messages.ToolResultBlockParam["content"], string | undefined>[number]
+
+function collectTextForEstimation(content: (Anthropic.Messages.ContentBlockParam | ToolResultPart)[]): string {
 	const parts: string[] = []
 	for (const block of content) {
 		switch (block.type) {

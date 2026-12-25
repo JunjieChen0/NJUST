@@ -1,4 +1,4 @@
-import { BetaThinkingConfigParam } from "@anthropic-ai/sdk/resources/beta"
+import type { ThinkingConfigParam } from "@anthropic-ai/sdk/resources/messages"
 import OpenAI from "openai"
 import type { GenerateContentConfig } from "@google/genai"
 
@@ -17,7 +17,7 @@ export type RooReasoningParams = {
 	effort?: ReasoningEffortExtended
 }
 
-export type AnthropicReasoningParams = BetaThinkingConfigParam
+export type AnthropicReasoningParams = ThinkingConfigParam
 
 export type OpenAiReasoningParams = { reasoning_effort: OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"] }
 
@@ -140,9 +140,7 @@ export const getGeminiReasoning = ({
 	// efforts in the UI (e.g. "High" for gemini-3-pro-preview) always translate
 	// into a thinkingConfig, regardless of legacy boolean flags.
 	const selectedEffort = (settings.reasoningEffort ?? model.reasoningEffort) as
-		| ReasoningEffortExtended
-		| "disable"
-		| undefined
+		ReasoningEffortExtended | "disable" | undefined
 
 	// Respect "off" / unset semantics from the effort selector itself.
 	if (!selectedEffort || selectedEffort === "disable") {
