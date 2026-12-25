@@ -1,5 +1,11 @@
 # NJUST_AI Changelog
 
+## 2026.12.1
+
+### Patch Changes
+
+- Math formulas in chat are laid out correctly again. Superscripts and limits were too large, vector arrows appeared below the letter, and root indices were not raised.
+
 ## 2026.12.0
 
 ### Minor Changes
