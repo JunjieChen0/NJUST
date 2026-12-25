@@ -52,8 +52,8 @@ export const VSCodeLM = ({ apiConfiguration, setApiConfigurationField }: VSCodeL
 
 	// Transform string model ID to { vendor, family } object for storage
 	const valueTransform = useCallback((modelId: string) => {
-		const [vendor, family] = modelId.split("/")
-		return { vendor, family }
+		const [vendor, ...family] = modelId.split("/")
+		return { vendor, family: family.join("/") }
 	}, [])
 
 	// Transform stored { vendor, family } object back to display string

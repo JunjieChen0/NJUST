@@ -65,6 +65,10 @@ vi.mock("../../../../ignore/RooIgnoreController", () => ({
 	RooIgnoreController: vi.fn(),
 }))
 
+vi.mock("../../../../utils/storage", () => ({
+	getStorageBasePath: (defaultPath: string) => Promise.resolve(defaultPath),
+}))
+
 vi.mock("../../../../utils/pathUtils", () => ({
 	isPathOutsideWorkspace: vi.fn(),
 }))
@@ -97,6 +101,7 @@ vi.mock("./shared-utils", () => ({
 import { MessageRouter } from "../MessageRouter"
 import { registerChatHandlers } from "../chatMessageHandler"
 import * as fs from "fs/promises"
+import * as path from "path"
 import { saveImage } from "../../../../integrations/misc/image-handler"
 import { isPathOutsideWorkspace } from "../../../../utils/pathUtils"
 
@@ -108,6 +113,7 @@ function createMockContext() {
 			postMessageToWebview: vi.fn(),
 			say: vi.fn(),
 			contextProxy: {} as any,
+			context: { globalStorageUri: { fsPath: path.resolve("/storage") } },
 		} as any,
 		getGlobalState: vi.fn(),
 		updateGlobalState: vi.fn(),
@@ -140,6 +146,28 @@ describe("handleOpenFile security", () => {
 		const message = { type: "openFile" as const, text: "/etc/passwd" }
 
 		await router.route(context, message)
+
+		expect(mockOpenFile).not.toHaveBeenCalled()
+	})
+
+	it.each(["verification-logs/run.log", "delivery-diffs/claim.patch"])("opens %s of a task", async (file) => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+		const text = path.resolve("/storage/tasks/task-1", file)
+
+		await router.route(createMockContext(), { type: "openFile", text })
+
+		expect(mockOpenFile).toHaveBeenCalledWith(text, undefined)
+	})
+
+	it.each([
+		"/storage/tasks/task-1/api_conversation_history.json",
+		"/storage/tasks/task-1/verification-logs/../../../settings/secret.json",
+		"/storage/tasks/task-1/verification-logs/..%2F..%2F..%2Fsettings%2Fsecret.json",
+		"/storage/settings/verification-logs/run.log",
+	])("still rejects %s", async (file) => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+
+		await router.route(createMockContext(), { type: "openFile", text: file })
 
 		expect(mockOpenFile).not.toHaveBeenCalled()
 	})

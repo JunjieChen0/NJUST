@@ -34,7 +34,7 @@ const mockHighlighter = {
 						properties: { class: `hljs language-${options.lang}` },
 						children: text.split("\n").map((line) => ({
 							tagName: "span",
-							properties: { className: ["line"] },
+							properties: { class: "line" },
 							children: [{ type: "text", value: `highlighted(${line})` }],
 						})),
 					},

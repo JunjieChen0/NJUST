@@ -281,6 +281,26 @@ describe("webviewMessageHandler - requestOllamaModels", () => {
 	})
 })
 
+describe("webviewMessageHandler - local model lists for an unsaved address", () => {
+	it.each([
+		["ollama", "requestOllamaModels", "ollamaBaseUrl"],
+		["lmstudio", "requestLmStudioModels", "lmStudioBaseUrl"],
+	] as const)("queries the %s address from the settings form", async (provider, type, field) => {
+		vi.clearAllMocks()
+		mockClineProvider.getState = vi.fn().mockResolvedValue({
+			apiConfiguration: { [field]: "http://saved:1234" },
+		})
+		mockGetModels.mockResolvedValue({})
+
+		await webviewMessageHandler(mockClineProvider, {
+			type,
+			apiConfiguration: { [field]: "http://edited:1234" },
+		})
+
+		expect(mockGetModels).toHaveBeenCalledWith({ provider, baseUrl: "http://edited:1234" })
+	})
+})
+
 describe("webviewMessageHandler - requestRouterModels", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
@@ -565,7 +585,7 @@ describe("webviewMessageHandler - requestRouterModels", () => {
 		})
 	})
 
-	it("prefers config values over message values for LiteLLM", async () => {
+	it("prefers the LiteLLM connection from the settings form over the saved one", async () => {
 		const mockModels: ModelRecord = {}
 		mockGetModels.mockResolvedValue(mockModels)
 
@@ -577,11 +597,11 @@ describe("webviewMessageHandler - requestRouterModels", () => {
 			},
 		})
 
-		// Verify config values are used over message values
+		// The form may hold edits that are not saved yet
 		expect(mockGetModels).toHaveBeenCalledWith({
 			provider: "litellm",
-			apiKey: "litellm-key", // From config
-			baseUrl: "http://localhost:4000", // From config
+			apiKey: "message-key",
+			baseUrl: "http://message-url",
 		})
 	})
 })

@@ -328,6 +328,30 @@ describe("CommandPatternSelector", () => {
 		expect(mockOnAllowPatternChange).toHaveBeenCalledWith("npm install react")
 	})
 
+	it.each(["Enter", "blur"])("keeps an edited pattern after %s, so the narrower pattern is allowed", (how) => {
+		const onAllowPatternChange = vi.fn()
+		render(
+			<TestWrapper>
+				<CommandPatternSelector
+					{...defaultProps}
+					patterns={[{ pattern: "git" }]}
+					onAllowPatternChange={onAllowPatternChange}
+				/>
+			</TestWrapper>,
+		)
+		fireEvent.click(screen.getByRole("button", { name: /manageCommands|Manage/i }))
+		fireEvent.click(screen.getByText("git"))
+		const input = screen.getByDisplayValue("git")
+		fireEvent.change(input, { target: { value: "git status" } })
+
+		if (how === "Enter") fireEvent.keyDown(input, { key: "Enter" })
+		else fireEvent.blur(input)
+
+		const row = screen.getByText("git status").closest(".flex.items-center.gap-2")
+		fireEvent.click(row!.querySelector("button")!)
+		expect(onAllowPatternChange).toHaveBeenCalledWith("git status")
+	})
+
 	it("should cancel edit on Escape key", () => {
 		render(
 			<TestWrapper>

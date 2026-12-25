@@ -1,5 +1,6 @@
 import { render, screen, act } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
+import { highlightHunks } from "@src/utils/highlightDiff"
 import DiffView from "../DiffView"
 
 // Mock the async highlightHunks function
@@ -47,6 +48,22 @@ describe("DiffView", () => {
 		// We expect "highlighted: " prefix from our mock implementation
 		expect(screen.getByText("highlighted: old line 1")).toBeInTheDocument()
 		expect(screen.getByText("highlighted: new line 1")).toBeInTheDocument()
+	})
+
+	it("keeps the current diff when highlighting of an earlier one finishes later", async () => {
+		let finishFirst = () => {}
+		vi.mocked(highlightHunks).mockImplementationOnce(
+			() => new Promise((resolve) => (finishFirst = () => resolve({ oldLines: ["stale"], newLines: ["stale"] }))),
+		)
+		const { rerender } = render(<DiffView source={mockDiff} filePath="foo.ts" />)
+
+		await act(async () => {
+			rerender(<DiffView source={mockDiff.replace("new line 1", "final line")} filePath="foo.ts" />)
+		})
+		await act(async () => finishFirst())
+
+		expect(screen.getByText("highlighted: final line")).toBeInTheDocument()
+		expect(screen.queryByText("stale")).not.toBeInTheDocument()
 	})
 
 	it("disables highlight for large diffs", async () => {

@@ -323,8 +323,9 @@ describe("SlashCommandsSettings", () => {
 		fireEvent.click(editButtons[0]!)
 
 		expect(vscode.postMessage).toHaveBeenCalledWith({
-			type: "openFile",
+			type: "openCommandFile",
 			text: expect.any(String),
+			values: { source: expect.any(String) },
 		})
 	})
 

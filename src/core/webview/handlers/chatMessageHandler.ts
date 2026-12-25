@@ -17,6 +17,7 @@ import { writePrivateTempFile } from "../../../utils/privateTempFile"
 import { openMention } from "../../mentions"
 import { RooIgnoreController } from "../../ignore/RooIgnoreController"
 import { isPathOutsideWorkspace } from "../../../utils/pathUtils"
+import { getStorageBasePath } from "../../../utils/storage"
 import { generateSystemPrompt } from "../generateSystemPrompt"
 import {
 	getWhisperCredentialsFromProviderSettings,
@@ -154,14 +155,25 @@ function safeDecode(value: string): string {
 	}
 }
 
-function handleOpenFile(context: MessageHandlerContext, message: WebviewMessage): void {
+/** Verification logs and delivery diffs are linked from the chat but stored with the task. */
+async function isVerificationArtifact(context: MessageHandlerContext, filePath: string): Promise<boolean> {
+	const basePath = await getStorageBasePath(context.provider.context.globalStorageUri.fsPath)
+	const [, folder, ...rest] = path.relative(path.join(basePath, "tasks"), path.resolve(filePath)).split(path.sep)
+	return (folder === "verification-logs" || folder === "delivery-diffs") && rest.length === 1
+}
+
+async function canOpenFile(context: MessageHandlerContext, filePath: string): Promise<boolean> {
+	return !isPathOutsideWorkspace(filePath) || (await isVerificationArtifact(context, filePath))
+}
+
+async function handleOpenFile(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	if (!message.text) return
 	let filePath: string = message.text
 	if (!path.isAbsolute(filePath)) {
 		filePath = path.join(context.getCurrentCwd(), filePath)
 	}
 	// openFile() decodes the path, so an encoded ".." must not get past this check
-	if (isPathOutsideWorkspace(filePath) || isPathOutsideWorkspace(safeDecode(filePath))) {
+	if (!(await canOpenFile(context, filePath)) || !(await canOpenFile(context, safeDecode(filePath)))) {
 		const errorMessage = `Access denied: Path is outside the workspace: ${filePath}`
 		vscode.window.showErrorMessage(errorMessage)
 		return

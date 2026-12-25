@@ -58,7 +58,8 @@ export const CommandPatternSelector: React.FC<CommandPatternSelectorProps> = ({
 	const setEditState = (pattern: string, isEditing: boolean, value?: string) => {
 		setEditingStates((prev) => ({
 			...prev,
-			[pattern]: { isEditing, value: value ?? pattern },
+			// Leaving the field keeps what was typed; an empty pattern falls back to the original
+			[pattern]: { isEditing, value: value ?? (prev[pattern]?.value.trim() || pattern) },
 		}))
 	}
 

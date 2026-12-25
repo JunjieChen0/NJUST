@@ -67,19 +67,12 @@ export const SlashCommandsSettings: React.FC = () => {
 	}, [])
 
 	const handleEditClick = useCallback((command: Command) => {
-		if (command.filePath) {
-			vscode.postMessage({
-				type: "openFile",
-				text: command.filePath,
-			})
-		} else {
-			// Fallback: request to open command file by name and source
-			vscode.postMessage({
-				type: "openCommandFile",
-				text: command.name,
-				values: { source: command.source },
-			})
-		}
+		// Not "openFile": it refuses global commands, which are stored outside the workspace
+		vscode.postMessage({
+			type: "openCommandFile",
+			text: command.name,
+			values: { source: command.source },
+		})
 	}, [])
 
 	// No-op callback - the backend sends updated commands list via ExtensionStateContext

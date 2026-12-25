@@ -8,9 +8,9 @@
 		{ "include": "#characters" },
 		{ "include": "#numbers" },
 		{ "include": "#annotations" },
+		{ "include": "#declarations" },
 		{ "include": "#keywords" },
 		{ "include": "#types" },
-		{ "include": "#declarations" },
 		{ "include": "#operators" },
 		{ "include": "#punctuation" },
 		{ "include": "#raw-identifiers" }
@@ -26,9 +26,7 @@
 					"name": "comment.block.cangjie",
 					"begin": "/\\*",
 					"end": "\\*/",
-					"patterns": [
-						{ "include": "#comments" }
-					]
+					"patterns": [{ "include": "#comments" }]
 				}
 			]
 		},
@@ -37,9 +35,7 @@
 			"patterns": [
 				{ "include": "#string-triple-double-quoted" },
 				{ "include": "#string-triple-single-quoted" },
-				{ "include": "#string-raw-triple-hash" },
-				{ "include": "#string-raw-double-hash" },
-				{ "include": "#string-raw-single-hash" },
+				{ "include": "#string-raw" },
 				{ "include": "#string-double-quoted" },
 				{ "include": "#string-single-quoted" },
 				{ "include": "#byte-literal" }
@@ -50,58 +46,34 @@
 			"name": "string.quoted.triple.double.cangjie",
 			"begin": "\"\"\"",
 			"end": "\"\"\"",
-			"patterns": [
-				{ "include": "#string-interpolation" },
-				{ "include": "#escape-sequences" }
-			]
+			"patterns": [{ "include": "#string-interpolation" }, { "include": "#escape-sequences" }]
 		},
 
 		"string-triple-single-quoted": {
 			"name": "string.quoted.triple.single.cangjie",
 			"begin": "'''",
 			"end": "'''",
-			"patterns": [
-				{ "include": "#string-interpolation" },
-				{ "include": "#escape-sequences" }
-			]
+			"patterns": [{ "include": "#string-interpolation" }, { "include": "#escape-sequences" }]
 		},
 
-		"string-raw-triple-hash": {
-			"name": "string.quoted.raw.triple-hash.cangjie",
-			"begin": "###\"",
-			"end": "\"###"
-		},
-
-		"string-raw-double-hash": {
-			"name": "string.quoted.raw.double-hash.cangjie",
-			"begin": "##\"",
-			"end": "\"##"
-		},
-
-		"string-raw-single-hash": {
-			"name": "string.quoted.raw.single-hash.cangjie",
-			"begin": "#\"",
-			"end": "\"#"
+		"string-raw": {
+			"name": "string.quoted.raw.cangjie",
+			"begin": "(#+)([\"'])",
+			"end": "\\2\\1"
 		},
 
 		"string-double-quoted": {
 			"name": "string.quoted.double.cangjie",
 			"begin": "\"",
 			"end": "\"",
-			"patterns": [
-				{ "include": "#string-interpolation" },
-				{ "include": "#escape-sequences" }
-			]
+			"patterns": [{ "include": "#string-interpolation" }, { "include": "#escape-sequences" }]
 		},
 
 		"string-single-quoted": {
 			"name": "string.quoted.single.cangjie",
 			"begin": "'",
 			"end": "'",
-			"patterns": [
-				{ "include": "#string-interpolation" },
-				{ "include": "#escape-sequences" }
-			]
+			"patterns": [{ "include": "#string-interpolation" }, { "include": "#escape-sequences" }]
 		},
 
 		"string-interpolation": {
@@ -114,9 +86,7 @@
 			"endCaptures": {
 				"0": { "name": "punctuation.section.interpolation.end.cangjie" }
 			},
-			"patterns": [
-				{ "include": "source.cangjie" }
-			]
+			"patterns": [{ "include": "source.cangjie" }]
 		},
 
 		"escape-sequences": {

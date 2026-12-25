@@ -53,7 +53,9 @@ export const LMStudio = ({ apiConfiguration, setApiConfigurationField }: LMStudi
 	// Refresh models on mount
 	useEffect(() => {
 		// Request fresh models - the handler now flushes cache automatically
-		vscode.postMessage({ type: "requestLmStudioModels" })
+		vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration })
+		// Later edits are requested by ApiOptions, which debounces them.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
 
 	// Check if the selected model exists in the fetched models

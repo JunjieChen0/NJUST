@@ -467,10 +467,7 @@ async function handleFlushRouterModels(_context: MessageHandlerContext, message:
 
 async function handleRequestRouterModels(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider } = context
-	const { apiConfiguration: savedConfiguration } = await provider.getState()
-	const apiConfiguration = message.apiConfiguration
-		? providerSettingsSchema.parse(message.apiConfiguration)
-		: savedConfiguration
+	const apiConfiguration = await getRequestedApiConfiguration(context, message)
 	const requestedProvider = typeof message?.values?.provider === "string" ? message.values.provider : undefined
 	const providerFilter = requestedProvider ? toRouterName(requestedProvider) : undefined
 	const shouldRefresh = message?.values?.refresh === true
@@ -675,12 +672,13 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 		},
 	]
 
+	// The values in the message come from the settings form and may not be saved yet, so they win.
 	const litellmApiKey =
-		apiConfiguration.litellmApiKey ||
-		(typeof message?.values?.litellmApiKey === "string" ? message.values.litellmApiKey : undefined)
+		(typeof message?.values?.litellmApiKey === "string" && message.values.litellmApiKey) ||
+		apiConfiguration.litellmApiKey
 	const litellmBaseUrl =
-		apiConfiguration.litellmBaseUrl ||
-		(typeof message?.values?.litellmBaseUrl === "string" ? message.values.litellmBaseUrl : undefined)
+		(typeof message?.values?.litellmBaseUrl === "string" && message.values.litellmBaseUrl) ||
+		apiConfiguration.litellmBaseUrl
 	if (litellmApiKey && litellmBaseUrl) {
 		if (message?.values?.litellmApiKey || message?.values?.litellmBaseUrl) {
 			await flushModels({ provider: "litellm", apiKey: litellmApiKey, baseUrl: litellmBaseUrl }, true)
@@ -728,10 +726,17 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 	})
 }
 
-async function handleRequestOllamaModels(context: MessageHandlerContext, _message: WebviewMessage): Promise<void> {
+/** The connection being edited in the settings form when the message carries it, else the saved one. */
+async function getRequestedApiConfiguration({ provider }: MessageHandlerContext, message: WebviewMessage) {
+	return message.apiConfiguration
+		? providerSettingsSchema.parse(message.apiConfiguration)
+		: (await provider.getState()).apiConfiguration
+}
+
+async function handleRequestOllamaModels(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider } = context
-	const { apiConfiguration: ollamaApiConfig } = await provider.getState()
 	try {
+		const ollamaApiConfig = await getRequestedApiConfiguration(context, message)
 		const ollamaOptions = {
 			provider: "ollama" as const,
 			baseUrl: ollamaApiConfig.ollamaBaseUrl,
@@ -747,10 +752,10 @@ async function handleRequestOllamaModels(context: MessageHandlerContext, _messag
 	}
 }
 
-async function handleRequestLmStudioModels(context: MessageHandlerContext, _message: WebviewMessage): Promise<void> {
+async function handleRequestLmStudioModels(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider } = context
-	const { apiConfiguration: lmStudioApiConfig } = await provider.getState()
 	try {
+		const lmStudioApiConfig = await getRequestedApiConfiguration(context, message)
 		const lmStudioOptions = { provider: "lmstudio" as const, baseUrl: lmStudioApiConfig.lmStudioBaseUrl }
 		await flushModels(lmStudioOptions, true)
 		const lmStudioModels = await getModels(lmStudioOptions)

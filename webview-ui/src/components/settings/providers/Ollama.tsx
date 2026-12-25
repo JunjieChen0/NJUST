@@ -51,7 +51,9 @@ export const Ollama = ({ apiConfiguration, setApiConfigurationField }: OllamaPro
 	// Refresh models on mount
 	useEffect(() => {
 		// Request fresh models - the handler now flushes cache automatically
-		vscode.postMessage({ type: "requestOllamaModels" })
+		vscode.postMessage({ type: "requestOllamaModels", apiConfiguration })
+		// Later edits are requested by ApiOptions, which debounces them.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
 
 	// Check if the selected model exists in the fetched models

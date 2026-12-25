@@ -61,6 +61,7 @@ export function createMockContext(overrides?: Partial<MessageHandlerContext>): M
 			globalStorageUri: { fsPath: "/mock/storage" },
 		},
 		context: {
+			globalStorageUri: { fsPath: "/mock/storage" },
 			secrets: {
 				get: vi.fn().mockResolvedValue(undefined),
 			},

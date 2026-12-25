@@ -24,13 +24,6 @@ vi.mock("@/i18n/TranslationContext", () => ({
 	}),
 }))
 
-vi.mock("react-use", () => ({
-	useKeyPress: vi.fn(),
-}))
-
-import { useKeyPress } from "react-use"
-
-const mockUseKeyPress = useKeyPress as any
 const hasRefWarning = (calls: unknown[][]) =>
 	calls.some((call) =>
 		call.some((arg) => typeof arg === "string" && arg.includes("Function components cannot be given refs")),
@@ -42,7 +35,6 @@ describe("DeleteTaskDialog", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks()
-		mockUseKeyPress.mockReturnValue([false, null])
 	})
 
 	it("renders dialog with correct content", () => {
@@ -104,27 +96,32 @@ describe("DeleteTaskDialog", () => {
 		expect(mockOnOpenChange).toHaveBeenCalledWith(false)
 	})
 
-	it("handles Enter key press to delete task", () => {
-		// Mock Enter key being pressed
-		mockUseKeyPress.mockReturnValue([true, null])
-
-		render(<DeleteTaskDialog taskId={mockTaskId} open={true} onOpenChange={mockOnOpenChange} />)
-
-		expect(vscode.postMessage).toHaveBeenCalledWith({
-			type: "deleteTaskWithId",
-			text: mockTaskId,
+	it("focuses the delete button, so Enter confirms", () => {
+		// vitest.setup.ts replaces focus() with a no-op, so record who is asked to take it
+		const focused: HTMLElement[] = []
+		const focusSpy = vi.spyOn(HTMLElement.prototype as any, "focus", "get").mockReturnValue(function (
+			this: HTMLElement,
+		) {
+			focused.push(this)
 		})
-		expect(mockOnOpenChange).toHaveBeenCalledWith(false)
+
+		try {
+			render(<DeleteTaskDialog taskId={mockTaskId} open={true} onOpenChange={mockOnOpenChange} />)
+
+			expect(focused).toEqual([screen.getByText("Delete")])
+		} finally {
+			focusSpy.mockRestore()
+		}
 	})
 
-	it("does not delete on Enter key press when taskId is empty", () => {
-		// Mock Enter key being pressed
-		mockUseKeyPress.mockReturnValue([true, null])
+	it("does not delete when Enter is pressed on the cancel button", () => {
+		render(<DeleteTaskDialog taskId={mockTaskId} open={true} onOpenChange={mockOnOpenChange} />)
 
-		render(<DeleteTaskDialog taskId="" open={true} onOpenChange={mockOnOpenChange} />)
+		const cancelButton = screen.getByText("Cancel")
+		cancelButton.focus()
+		fireEvent.keyDown(cancelButton, { key: "Enter" })
 
 		expect(vscode.postMessage).not.toHaveBeenCalled()
-		expect(mockOnOpenChange).not.toHaveBeenCalled()
 	})
 
 	it("calls onOpenChange on escape key", () => {
@@ -146,25 +143,6 @@ describe("DeleteTaskDialog", () => {
 		// These should have the correct styling classes based on the component
 		expect(cancelButton).toBeInTheDocument()
 		expect(deleteButton).toBeInTheDocument()
-	})
-
-	it("handles multiple Enter key presses correctly", () => {
-		// First render with Enter not pressed
-		const { rerender } = render(
-			<DeleteTaskDialog taskId={mockTaskId} open={true} onOpenChange={mockOnOpenChange} />,
-		)
-
-		expect(vscode.postMessage).not.toHaveBeenCalled()
-
-		// Then simulate Enter key press
-		mockUseKeyPress.mockReturnValue([true, null])
-		rerender(<DeleteTaskDialog taskId={mockTaskId} open={true} onOpenChange={mockOnOpenChange} />)
-
-		expect(vscode.postMessage).toHaveBeenCalledTimes(1)
-		expect(vscode.postMessage).toHaveBeenCalledWith({
-			type: "deleteTaskWithId",
-			text: mockTaskId,
-		})
 	})
 
 	describe("cascade delete warning", () => {
