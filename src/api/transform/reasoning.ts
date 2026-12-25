@@ -30,7 +30,8 @@ export function isGeminiThinkingLevel(value: unknown): value is GeminiThinkingLe
 	return typeof value === "string" && GEMINI_THINKING_LEVELS.includes(value as GeminiThinkingLevel)
 }
 
-export type GeminiReasoningParams = GenerateContentConfig["thinkingConfig"] & {
+// The SDK types the level as an upper-case enum, but the API also accepts these lower-case values.
+export type GeminiReasoningParams = Omit<NonNullable<GenerateContentConfig["thinkingConfig"]>, "thinkingLevel"> & {
 	thinkingLevel?: GeminiThinkingLevel
 }
 

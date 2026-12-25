@@ -34,6 +34,12 @@ updates:
       # Only its stylesheet is used, which must match the version rehype-katex renders with.
       - dependency-name: "katex"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Workspaces use both 3.x and 4.x, and Dependabot moves the 4.x ones down to 3.x. Update by hand.
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # Newer versions add login and hardware lookup code to the extension, which only reads an optional .env file.
+      - dependency-name: "@dotenvx/dotenvx"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       # 6.x never times out while its condition is pending. 7.x fixes that but needs Node.js 22,
       # and VS Code 1.95 and the CLI run on Node.js 20.
       - dependency-name: "p-wait-for"
