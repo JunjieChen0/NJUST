@@ -7,8 +7,11 @@ import { ClineMessagesSync } from "./ClineMessagesSync"
 
 /** Warn threshold for serialized webview message payload (1 MB) */
 const PAYLOAD_WARN_BYTES = 1 * 1024 * 1024
-/** Truncate threshold for serialized webview message payload (5 MB) */
-const PAYLOAD_TRUNCATE_BYTES = 5 * 1024 * 1024
+/**
+ * Truncate threshold for serialized webview message payload (64 MB). Messages carry their images
+ * inline, so a lower limit would leave the chat of a task with a few screenshots empty.
+ */
+const PAYLOAD_TRUNCATE_BYTES = 64 * 1024 * 1024
 
 export interface IWebviewRouterHost {
 	isDisposed(): boolean

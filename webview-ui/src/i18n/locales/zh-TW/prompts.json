@@ -45,7 +45,7 @@
 		},
 		"serverUrl": {
 			"title": "伺服器地址",
-			"description": "輸入 Cloud Agent 伺服器的 REST 地址",
+			"description": "來自目前選取的設定，如需修改請新增或編輯設定。",
 			"placeholder": "https://your-server:port"
 		}
 	},

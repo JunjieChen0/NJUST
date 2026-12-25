@@ -117,6 +117,10 @@ export class ProfileStorageService {
 			const secretKey = SECRET_KEY_PREFIX + profile.id
 			await this.secrets.store(secretKey, JSON.stringify(profile.auth))
 			this.authCache.set(profile.id, profile.auth)
+		} else if (this.secrets) {
+			// The user cleared the credential: a stored one would come back on the next read
+			await this.secrets.delete(SECRET_KEY_PREFIX + profile.id)
+			this.authCache.delete(profile.id)
 		}
 
 		// Strip auth before saving to globalState (when SecretStorage is available)

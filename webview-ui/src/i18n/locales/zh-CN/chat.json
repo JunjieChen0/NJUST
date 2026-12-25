@@ -328,6 +328,8 @@
 		"noAssistantMessagesDetails": "语言模型返回了一个没有任何文本或工具调用的空响应。这可能是由于 API 问题、速率限制或模型特定问题所导致。系统已自动提示模型重试。"
 	},
 	"errorDetails": {
+		"show": "显示技术详情",
+		"hide": "收起技术详情",
 		"link": "详情",
 		"title": "错误详情",
 		"copyToClipboard": "复制到剪贴板",

@@ -8,6 +8,7 @@ vi.mock("vscode", () => ({
 	window: {
 		showErrorMessage: vi.fn(),
 	},
+	Uri: { file: (fsPath: string) => ({ fsPath }) },
 }))
 
 vi.mock("os", async (importOriginal) => ({
@@ -95,6 +96,8 @@ vi.mock("./shared-utils", () => ({
 
 import { MessageRouter } from "../MessageRouter"
 import { registerChatHandlers } from "../chatMessageHandler"
+import * as fs from "fs/promises"
+import { saveImage } from "../../../../integrations/misc/image-handler"
 import { isPathOutsideWorkspace } from "../../../../utils/pathUtils"
 
 const mockedIsPathOutsideWorkspace = vi.mocked(isPathOutsideWorkspace)
@@ -120,6 +123,14 @@ describe("handleOpenFile security", () => {
 		vi.clearAllMocks()
 		router = new MessageRouter()
 		registerChatHandlers(router)
+	})
+
+	it("rejects an encoded path that leaves the workspace once decoded", async () => {
+		mockedIsPathOutsideWorkspace.mockImplementation((filePath) => filePath.includes(".."))
+
+		await router.route(createMockContext(), { type: "openFile", text: "./..%2F..%2Fsecret.txt" })
+
+		expect(mockOpenFile).not.toHaveBeenCalled()
 	})
 
 	it("rejects paths outside workspace", async () => {
@@ -153,5 +164,33 @@ describe("handleOpenFile security", () => {
 		await router.route(context, message)
 
 		expect(mockOpenFile).not.toHaveBeenCalled()
+	})
+})
+
+describe("saveImage", () => {
+	const webviewUri = "https://file+.vscode-resource.vscode-cdn.net/workspace/a.png?t=1"
+	let router: MessageRouter
+
+	beforeEach(() => {
+		vi.clearAllMocks()
+		router = new MessageRouter()
+		registerChatHandlers(router)
+		vi.mocked(fs.readFile).mockResolvedValue(Buffer.from("png"))
+	})
+
+	it("reads a generated image from its file", async () => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(false)
+
+		await router.route(createMockContext(), { type: "saveImage", dataUri: webviewUri, text: "/workspace/a.png" })
+
+		expect(vi.mocked(saveImage).mock.calls[0]?.[0]).toBe("data:image/png;base64,cG5n")
+	})
+
+	it("does not read a file outside the workspace", async () => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+
+		await router.route(createMockContext(), { type: "saveImage", dataUri: webviewUri, text: "/etc/a.png" })
+
+		expect(fs.readFile).not.toHaveBeenCalled()
 	})
 })

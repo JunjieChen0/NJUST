@@ -323,9 +323,6 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				} else {
 					setSaveStatus("error")
 					setSaveError(event.data.error || t("settings:codeIndex.saveError"))
-					// Clear error message after 5 seconds
-					setSaveStatus("idle")
-					setSaveError(null)
 				}
 			}
 		}

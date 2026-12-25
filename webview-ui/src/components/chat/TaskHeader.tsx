@@ -56,7 +56,12 @@ const TaskHeader = ({
 	todos,
 }: TaskHeaderProps) => {
 	const { t } = useTranslation()
-	const { apiConfiguration, currentTaskItem, clineMessages: _clineMessages, autoCondenseContextPercent } = useExtensionState()
+	const {
+		apiConfiguration,
+		currentTaskItem,
+		clineMessages: _clineMessages,
+		autoCondenseContextPercent,
+	} = useExtensionState()
 	const { id: modelId, info: model } = useSelectedModel(apiConfiguration)
 	const [isTaskExpanded, setIsTaskExpanded] = useState(false)
 
@@ -239,37 +244,33 @@ const TaskHeader = ({
 							</StandardTooltip>
 							{!!totalCost && (
 								<StandardTooltip
-										content={
-											hasSubtasks ? (
+									content={
+										hasSubtasks ? (
+											<div>
 												<div>
-													<div>
-														{t("chat:costs.totalWithSubtasks", {
-															cost: (aggregatedCost ?? totalCost).toFixed(2),
-														})}
-													</div>
-													{costBreakdown && (
-														<div className="text-xs mt-1">{costBreakdown}</div>
-													)}
+													{t("chat:costs.totalWithSubtasks", {
+														cost: (aggregatedCost ?? totalCost).toFixed(2),
+													})}
 												</div>
-											) : (
-												<div>{t("chat:costs.total", { cost: totalCost.toFixed(2) })}</div>
-											)
-										}
-										side="top"
-										sideOffset={8}>
-										<>
-											<span className="shrink-0 tabular-nums">
-												${(aggregatedCost ?? totalCost).toFixed(2)}
-												{hasSubtasks && (
-													<span
-														className="text-xs ml-1"
-														title={t("chat:costs.includesSubtasks")}>
-														*
-													</span>
-												)}
-											</span>
-										</>
-									</StandardTooltip>
+												{costBreakdown && <div className="text-xs mt-1">{costBreakdown}</div>}
+											</div>
+										) : (
+											<div>{t("chat:costs.total", { cost: totalCost.toFixed(2) })}</div>
+										)
+									}
+									side="top"
+									sideOffset={8}>
+									<>
+										<span className="shrink-0 tabular-nums">
+											${(aggregatedCost ?? totalCost).toFixed(2)}
+											{hasSubtasks && (
+												<span className="text-xs ml-1" title={t("chat:costs.includesSubtasks")}>
+													*
+												</span>
+											)}
+										</span>
+									</>
+								</StandardTooltip>
 							)}
 						</div>
 					</div>
@@ -294,7 +295,7 @@ const TaskHeader = ({
 						{task.images && task.images.length > 0 && <Thumbnails images={task.images} />}
 
 						<div onClick={(e) => e.stopPropagation()}>
-							<TaskActions item={currentTaskItem} buttonsDisabled={buttonsDisabled} />
+							<TaskActions item={currentTaskItem ?? undefined} buttonsDisabled={buttonsDisabled} />
 						</div>
 
 						<div className="pt-3 mt-2 -mx-2.5 px-2.5 border-t border-vscode-sideBar-background">

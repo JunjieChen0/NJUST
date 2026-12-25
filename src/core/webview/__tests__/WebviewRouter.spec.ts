@@ -46,6 +46,15 @@ describe("WebviewRouter", () => {
 		})
 	})
 
+	it("delivers the messages of a task with several screenshots", async () => {
+		const screenshot = "x".repeat(4 * 1024 * 1024)
+		vi.mocked(host.buildState).mockResolvedValue({ clineMessages: Array(3).fill(screenshot) } as any)
+
+		await router.postState()
+
+		expect(postMessage.mock.calls[0]?.[0].state.clineMessages).toHaveLength(3)
+	})
+
 	it("omits task history for lightweight state updates", async () => {
 		await router.postStateWithoutTaskHistory()
 

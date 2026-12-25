@@ -251,6 +251,17 @@ describe("ChatView - Keyboard Shortcut Fix for Dvorak", () => {
 		expect(modeSwitch).toBe(true)
 	})
 
+	it.each([".", ">"])("goes to the previous mode when Shift reports %s", async (key) => {
+		renderChatView()
+		mockPostMessage({ mode: "code", customModes: [] })
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		vi.clearAllMocks()
+
+		fireEvent.keyDown(window, { key, code: "Period", ctrlKey: true, shiftKey: true })
+
+		expect(vscode.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "mode" }))
+	})
+
 	it("handles Shift modifier for previous mode", async () => {
 		renderChatView()
 

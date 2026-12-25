@@ -1,5 +1,5 @@
 import React, { memo, useMemo } from "react"
-import ReactMarkdown from "react-markdown"
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown"
 import styled from "styled-components"
 import { visit } from "unist-util-visit"
 import rehypeKatex from "rehype-katex"
@@ -191,6 +191,15 @@ const StyledMarkdown = styled.div`
 	}
 `
 
+// react-markdown drops links it takes for an unknown protocol: file://, D:/a.ts and a.ts:12
+const LOCAL_FILE_LINK = /^(?:file:\/\/|[a-z]:[\\/]|[^/\\:?#]+\.\w+:\d+(?:-\d+)?$)/i
+
+const urlTransform = (url: string): string => {
+	// Windows paths arrive with their backslashes encoded
+	const decodedUrl = url.replace(/%5C/gi, "\\")
+	return LOCAL_FILE_LINK.test(decodedUrl) ? decodedUrl : defaultUrlTransform(url)
+}
+
 const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 	// Safety net: strip known system-level XML tags that models may
 	// accidentally emit in text content instead of using native function
@@ -227,8 +236,12 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 						e.preventDefault()
 						return
 					}
+					// Links to a heading or an address are not files
+					if (!href || /^(?:#|mailto:)/i.test(href)) {
+						return
+					}
 					// Only process file:// protocol or local file paths
-					const isLocalPath = href?.startsWith("file://") || href?.startsWith("/") || !href?.includes("://")
+					const isLocalPath = href.startsWith("file://") || href.startsWith("/") || !href.includes("://")
 
 					if (!isLocalPath) {
 						return
@@ -237,7 +250,7 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 					e.preventDefault()
 
 					// Handle absolute vs project-relative paths
-					let filePath = href.replace("file://", "")
+					let filePath = href.replace("file://", "").replace(/^\/(?=[a-z]:)/i, "")
 
 					// Extract line number if present
 					const match = filePath.match(/(.*):(\d+)(-\d+)?$/)
@@ -248,7 +261,7 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 					}
 
 					// Add ./ prefix if needed
-					if (!filePath.startsWith("/") && !filePath.startsWith("./")) {
+					if (!/^(?:\.?\/|[a-z]:[\\/])/i.test(filePath)) {
 						filePath = "./" + filePath
 					}
 
@@ -293,7 +306,7 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 				}
 
 				// Extract language from className
-				const match = /language-(\w+)/.exec(className)
+				const match = /language-(\S+)/.exec(className)
 				const language = match ? match[1]! : "text"
 
 				// Wrap CodeBlock in a div to ensure proper separation
@@ -334,6 +347,7 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 					},
 				]}
 				rehypePlugins={[rehypeKatex as any]}
+				urlTransform={urlTransform}
 				components={components}>
 				{safeMarkdown || ""}
 			</ReactMarkdown>

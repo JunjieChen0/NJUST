@@ -45,7 +45,7 @@
 		},
 		"serverUrl": {
 			"title": "Server Address",
-			"description": "Enter the Cloud Agent server REST URL",
+			"description": "Comes from the selected configuration. Create or edit a configuration to change it.",
 			"placeholder": "https://your-server:port"
 		}
 	},

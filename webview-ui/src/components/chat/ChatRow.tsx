@@ -24,10 +24,7 @@ import { convertToMentionPath } from "@src/utils/path-mentions"
 
 import { MAX_IMAGES_PER_MESSAGE } from "./ChatView"
 import { useSelectedModel } from "../ui/hooks/useSelectedModel"
-import {
-	MessageCircleQuestionMark,
-	TerminalSquare,
-} from "lucide-react"
+import { MessageCircleQuestionMark, TerminalSquare } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { isCloudAgentAssistantTextMessage } from "./cloud-agent/CloudAgentChatBlocks"
 import { ProgressIndicator } from "./ProgressIndicator"
@@ -64,67 +61,59 @@ interface ChatRowProps {
 
 type ChatRowContentProps = Omit<ChatRowProps, "onHeightChange">
 
-const ChatRow = memo(
-	(props: ChatRowProps) => {
-		const { isLast, onHeightChange, message } = props
-		const { mode, clineMessages } = useExtensionState()
-		const isCloudAgentThread = mode === "cloud-agent"
-		const msgIdx = clineMessages.findIndex((m) => m.ts === message.ts)
-		const prevMsgForShell = msgIdx > 0 ? clineMessages[msgIdx - 1] : undefined
-		const nextMsgForShell =
-			msgIdx >= 0 && msgIdx < clineMessages.length - 1 ? clineMessages[msgIdx + 1] : undefined
-		const isTightCloudTop =
-			isCloudAgentThread &&
-			((message.type === "say" &&
-				message.say === "text" &&
-				isCloudAgentAssistantTextMessage(message) &&
-				isCloudAgentAssistantTextMessage(prevMsgForShell)) ||
-				(message.type === "say" &&
-					message.say === "completion_result" &&
-					isCloudAgentAssistantTextMessage(prevMsgForShell)))
-		const isTightCloudBottom =
-			isCloudAgentThread &&
-			message.type === "say" &&
+const ChatRow = memo((props: ChatRowProps) => {
+	const { isLast, onHeightChange, message } = props
+	const { mode, clineMessages } = useExtensionState()
+	const isCloudAgentThread = mode === "cloud-agent"
+	const msgIdx = clineMessages.findIndex((m) => m.ts === message.ts)
+	const prevMsgForShell = msgIdx > 0 ? clineMessages[msgIdx - 1] : undefined
+	const nextMsgForShell = msgIdx >= 0 && msgIdx < clineMessages.length - 1 ? clineMessages[msgIdx + 1] : undefined
+	const isTightCloudTop =
+		isCloudAgentThread &&
+		((message.type === "say" &&
 			message.say === "text" &&
 			isCloudAgentAssistantTextMessage(message) &&
-			nextMsgForShell &&
-			((nextMsgForShell.type === "say" &&
-				nextMsgForShell.say === "text" &&
-				isCloudAgentAssistantTextMessage(nextMsgForShell)) ||
-				(nextMsgForShell.type === "say" && nextMsgForShell.say === "completion_result"))
-		const prevHeightRef = useRef(0)
+			isCloudAgentAssistantTextMessage(prevMsgForShell)) ||
+			(message.type === "say" &&
+				message.say === "completion_result" &&
+				isCloudAgentAssistantTextMessage(prevMsgForShell)))
+	const isTightCloudBottom =
+		isCloudAgentThread &&
+		message.type === "say" &&
+		message.say === "text" &&
+		isCloudAgentAssistantTextMessage(message) &&
+		nextMsgForShell &&
+		((nextMsgForShell.type === "say" &&
+			nextMsgForShell.say === "text" &&
+			isCloudAgentAssistantTextMessage(nextMsgForShell)) ||
+			(nextMsgForShell.type === "say" && nextMsgForShell.say === "completion_result"))
+	const prevHeightRef = useRef(0)
 
-		const [chatrow, { height }] = useSize(
-			<div
-				className={cn(
-					isCloudAgentThread
-						? cn(
-								"px-4",
-								isTightCloudTop ? "pt-0" : "pt-2",
-								isTightCloudBottom ? "pb-0" : "pb-2",
-							)
-						: "px-[15px] py-[10px] pr-[6px]",
-					!isCloudAgentThread && "chat-row-shell",
-				)}>
-				<ChatRowContent {...props} />
-			</div>,
-		)
+	const [chatrow, { height }] = useSize(
+		<div
+			className={cn(
+				isCloudAgentThread
+					? cn("px-4", isTightCloudTop ? "pt-0" : "pt-2", isTightCloudBottom ? "pb-0" : "pb-2")
+					: "px-[15px] py-[10px] pr-[6px]",
+				!isCloudAgentThread && "chat-row-shell",
+			)}>
+			<ChatRowContent {...props} />
+		</div>,
+	)
 
-		useEffect(() => {
-			const isHeightValid = height !== 0 && height !== Infinity
-			const isInitialRender = prevHeightRef.current === 0
-			if (isLast && isHeightValid && height !== prevHeightRef.current) {
-				if (!isInitialRender) {
-					onHeightChange(height > prevHeightRef.current)
-				}
-				prevHeightRef.current = height
+	useEffect(() => {
+		const isHeightValid = height !== 0 && height !== Infinity
+		const isInitialRender = prevHeightRef.current === 0
+		if (isLast && isHeightValid && height !== prevHeightRef.current) {
+			if (!isInitialRender) {
+				onHeightChange(height > prevHeightRef.current)
 			}
-		}, [height, isLast, onHeightChange, message])
+			prevHeightRef.current = height
+		}
+	}, [height, isLast, onHeightChange, message])
 
-		return chatrow
-	},
-	deepEqual,
-)
+	return chatrow
+}, deepEqual)
 
 export default ChatRow
 
@@ -237,9 +226,7 @@ export const ChatRowContent = ({
 	}, [message.text, message.say])
 
 	const apiRequestFailedMessage =
-		isLast && lastModifiedMessage?.ask === "api_req_failed"
-			? lastModifiedMessage?.text
-			: undefined
+		isLast && lastModifiedMessage?.ask === "api_req_failed" ? lastModifiedMessage?.text : undefined
 
 	const isCommandExecuting =
 		isLast && lastModifiedMessage?.ask === "command" && lastModifiedMessage?.text?.includes(COMMAND_OUTPUT_STRING)
@@ -402,7 +389,7 @@ export const ChatRowContent = ({
 				isExpanded={isExpanded}
 				onToggleExpand={handleToggleExpand}
 				clineMessages={clineMessages}
-				currentTaskItem={currentTaskItem}
+				currentTaskItem={currentTaskItem ?? undefined}
 				onBatchFileResponse={onBatchFileResponse}
 			/>
 		)
@@ -446,7 +433,7 @@ export const ChatRowContent = ({
 							isExpanded={isExpanded}
 							onToggleExpand={handleToggleExpand}
 							clineMessages={clineMessages}
-							currentTaskItem={currentTaskItem}
+							currentTaskItem={currentTaskItem ?? undefined}
 						/>
 					)
 
@@ -530,7 +517,7 @@ export const ChatRowContent = ({
 							isExpanded={isExpanded}
 							onToggleExpand={handleToggleExpand}
 							clineMessages={clineMessages}
-							currentTaskItem={currentTaskItem}
+							currentTaskItem={currentTaskItem ?? undefined}
 						/>
 					)
 

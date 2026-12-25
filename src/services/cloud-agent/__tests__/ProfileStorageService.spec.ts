@@ -191,6 +191,15 @@ describe("ProfileStorageService", () => {
 		})
 	})
 
+	it("forgets the stored key once the user clears it", async () => {
+		await service.saveProfile(createUserProfile())
+
+		await service.saveProfile(createUserProfile({ auth: { type: "device-token" } }))
+
+		expect(service.getProfile("user-test")?.auth).toEqual({ type: "device-token" })
+		expect(secrets.delete).toHaveBeenCalledTimes(1)
+	})
+
 	describe("deleteProfile()", () => {
 		it("removes a user profile and cleans up secrets", async () => {
 			const user = createUserProfile()

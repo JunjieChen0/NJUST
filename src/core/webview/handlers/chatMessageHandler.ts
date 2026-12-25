@@ -29,6 +29,7 @@ import { t } from "../../../i18n"
 import { MessageRouter, type MessageHandlerContext } from "./MessageRouter"
 import { resolveIncomingImages } from "./shared-utils"
 import { getErrorMessage } from "../../../shared/error-utils"
+import { logger } from "../../../shared/logger"
 
 export function registerChatHandlers(router: MessageRouter): void {
 	router.register("customInstructions", handleCustomInstructions)
@@ -101,11 +102,26 @@ function handleOpenImage(context: MessageHandlerContext, message: WebviewMessage
 	void openImage(message.text!, { values: message.values })
 }
 
+/** A generated image is shown through a webview URI, so its content has to be read from the file. */
+async function resolveImageDataUri({ dataUri, text: imagePath }: WebviewMessage): Promise<string | undefined> {
+	if (!imagePath || dataUri?.startsWith("data:") || isPathOutsideWorkspace(imagePath)) {
+		return dataUri
+	}
+	try {
+		const content = await fs.readFile(imagePath)
+		return `data:image/${path.extname(imagePath).slice(1)};base64,${content.toString("base64")}`
+	} catch (error) {
+		logger.warn("ChatMessageHandler", `Could not read the image to save: ${imagePath}`, error)
+		return dataUri
+	}
+}
+
 async function handleSaveImage(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	if (message.dataUri) {
-		const matches = message.dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
+	const dataUri = await resolveImageDataUri(message)
+	if (dataUri) {
+		const matches = dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
 		if (!matches) {
-			void saveImage(message.dataUri, vscode.Uri.file(""))
+			void saveImage(dataUri, vscode.Uri.file(""))
 			return
 		}
 		const format = matches[1]
@@ -121,11 +137,20 @@ async function handleSaveImage(context: MessageHandlerContext, message: WebviewM
 			},
 		)
 
-		const savedUri = await saveImage(message.dataUri, defaultUri)
+		const savedUri = await saveImage(dataUri, defaultUri)
 
 		if (savedUri) {
 			await saveLastExportPath(context.provider.contextProxy, "lastImageSavePath", savedUri)
 		}
+	}
+}
+
+function safeDecode(value: string): string {
+	try {
+		return decodeURIComponent(value)
+	} catch (error) {
+		logger.debug("ChatMessageHandler", "Path is not URI-encoded", error)
+		return value
 	}
 }
 
@@ -135,7 +160,8 @@ function handleOpenFile(context: MessageHandlerContext, message: WebviewMessage)
 	if (!path.isAbsolute(filePath)) {
 		filePath = path.join(context.getCurrentCwd(), filePath)
 	}
-	if (isPathOutsideWorkspace(filePath)) {
+	// openFile() decodes the path, so an encoded ".." must not get past this check
+	if (isPathOutsideWorkspace(filePath) || isPathOutsideWorkspace(safeDecode(filePath))) {
 		const errorMessage = `Access denied: Path is outside the workspace: ${filePath}`
 		vscode.window.showErrorMessage(errorMessage)
 		return

@@ -24,14 +24,19 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 	const [finalContentByPath, setFinalContentByPath] = useState<Record<string, string | null>>({})
 	const pendingPathsRef = useRef<Set<string>>(new Set())
 
-	// Reset expanded file rows and final content cache when switching to a different task
+	const fileChanges = useMemo(() => fileChangesFromMessages(clineMessages), [clineMessages])
+	const taskTs = clineMessages?.[0]?.ts
+
+	// Collapse the file rows when switching to a different task
 	useEffect(() => {
 		setExpandedPaths(new Set())
+	}, [taskTs])
+
+	// Read the files again after a task switch or a new edit
+	useEffect(() => {
 		setFinalContentByPath({})
 		pendingPathsRef.current = new Set()
-	}, [clineMessages])
-
-	const fileChanges = useMemo(() => fileChangesFromMessages(clineMessages), [clineMessages])
+	}, [taskTs, fileChanges.length])
 
 	// Group by path so we show one row per file (multiple edits to same file combined for display)
 	const byPath = useMemo(() => {

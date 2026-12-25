@@ -388,6 +388,8 @@
 		"noAssistantMessagesDetails": "語言模型回傳了一個沒有任何文字或工具呼叫的空回應。這可能是由於 API 問題、速率限制或模型特定問題所導致。系統已自動提示模型重試。"
 	},
 	"errorDetails": {
+		"show": "顯示技術詳情",
+		"hide": "收起技術詳情",
 		"link": "詳細內容",
 		"title": "錯誤詳細資訊",
 		"copyToClipboard": "複製基本錯誤資訊",

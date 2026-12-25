@@ -385,6 +385,8 @@
 		"noAssistantMessagesDetails": "The language model returned an empty response without any text or tool calls. This can happen due to API issues, rate limiting, or model-specific problems. The model has been automatically prompted to retry."
 	},
 	"errorDetails": {
+		"show": "Show technical details",
+		"hide": "Hide technical details",
 		"link": "Details",
 		"title": "Error Details",
 		"copyToClipboard": "Copy basic error info",

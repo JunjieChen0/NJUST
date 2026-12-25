@@ -1097,6 +1097,24 @@ describe("ChatView - Tool Approval Interaction", () => {
 		vi.clearAllMocks()
 	})
 
+	it("does not merge a request that carries a warning into a batch", async () => {
+		const { getAllByTestId } = renderChatView()
+		const read = (ts: number, extra: object): ClineMessage => ({
+			ts,
+			type: "ask",
+			ask: "tool",
+			text: JSON.stringify({ tool: "readFile", path: `file-${ts}.ts`, ...extra }),
+		})
+		const batchedRows = () => getAllByTestId("chat-row").filter((row) => row.textContent?.includes("batchFiles"))
+		const task: ClineMessage = { ts: 1, type: "say", say: "text", text: "task" }
+
+		mockPostMessage({ clineMessages: [task, read(2, {}), read(3, {})] })
+		await waitFor(() => expect(batchedRows()).toHaveLength(1))
+
+		mockPostMessage({ clineMessages: [task, read(2, {}), read(3, { isOutsideWorkspace: true })] })
+		await waitFor(() => expect(batchedRows()).toHaveLength(0))
+	})
+
 	it("shows approve and reject buttons for tool ask messages", async () => {
 		const { getByText } = renderChatView()
 
