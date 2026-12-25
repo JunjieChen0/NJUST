@@ -57,7 +57,7 @@
 		"global-agent": "^4.1.11",
 		"google-auth-library": "^10.9.0",
 		"gray-matter": "^4.0.3",
-		"i18next": "^25.0.0",
+		"i18next": "^26.3.4",
 		"ignore": "^7.0.3",
 		"isbinaryfile": "^5.0.2",
 		"lodash.debounce": "^4.0.8",

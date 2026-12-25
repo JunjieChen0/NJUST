@@ -35,10 +35,10 @@ overrides:
   uuid: ^11.1.1
   ws: ^8.23.0
   form-data: ^4.0.6
-  hono: ^4.13.11
+  hono: ^4.13.26
   qs: ^6.16.1
-  '@hono/node-server': ^2.1.3
-  postcss-selector-parser: ^6.1.5
+  '@hono/node-server': ~2.1.6
+  postcss-selector-parser: ^6.1.6
   fflate: ^0.8.3
   '@opentelemetry/core': ^2.8.0
   '@humanfs/node': ^0.16.8
@@ -63,19 +63,21 @@ overrides:
   parse5: ^8.1.1
   '@eslint/config-array>minimatch': '>=3.1.4'
   '@eslint/eslintrc>minimatch': '>=3.1.4'
-  eslint>minimatch: '>=3.1.4'
-  eslint-plugin-react>minimatch: '>=3.1.4'
+  eslint>minimatch: ^11.0.8
+  eslint-plugin-react>minimatch: ^11.0.8
   copyfiles>minimatch: '>=3.1.4'
-  vscode-languageclient>minimatch: '>=5.1.8'
+  vscode-languageclient>minimatch: ^11.0.8
   '@typescript-eslint/typescript-estree>minimatch': '>=9.0.7'
   test-exclude>minimatch: '>=3.1.4'
   readdir-glob>minimatch: '>=5.1.8'
   '@vscode/test-cli>minimatch': '>=9.0.7'
   '@vscode/vsce>minimatch': ^11.0.8
-  mocha>minimatch: '>=5.1.8'
-  syncpack>minimatch: '>=9.0.7'
-  glob>minimatch: '>=10.2.5'
+  mocha>minimatch: ^11.0.8
+  syncpack>minimatch: ^11.0.8
+  glob>minimatch: ^11.0.8
   npm-run-all2>minimatch: '>=10.2.5'
+  typedoc>minimatch: ^11.0.8
+  '@ai-sdk/provider-utils@3.0.5': ~3.0.28
   anymatch@3.1.3>picomatch: '>=2.3.2'
   readdirp>picomatch: '>=2.3.2'
   jest-util>picomatch: '>=2.3.2'
@@ -87,7 +89,6 @@ overrides:
   minimatch@3.1.2>brace-expansion: ^1.1.16
   minimatch@3.1.4>brace-expansion: ^1.1.16
   minimatch@9.0.5>brace-expansion: ^2.1.0
-  minimatch@10.2.5>brace-expansion: ^5.0.11
   bluebird: ^3.7.2
   glob: ^14.0.2
   protobufjs: ^7.6.5
@@ -1007,8 +1008,8 @@ importers:
         specifier: ^4.0.3
         version: 4.0.3
       i18next:
-        specifier: ^25.0.0
-        version: 25.10.10(typescript@5.9.3)
+        specifier: ^26.3.4
+        version: 26.7.2(typescript@5.9.3)
       ignore:
         specifier: ^7.0.3
         version: 7.0.18
@@ -1341,8 +1342,8 @@ importers:
         specifier: ^2.3.6
         version: 2.3.7
       i18next:
-        specifier: ^25.0.0
-        version: 25.10.10(typescript@5.9.3)
+        specifier: ^26.3.4
+        version: 26.7.2(typescript@5.9.3)
       katex:
         specifier: ^0.16.47
         version: 0.16.47
@@ -1375,7 +1376,7 @@ importers:
         version: 18.3.1(react@18.3.1)
       react-i18next:
         specifier: ^15.4.1
-        version: 15.7.4(i18next@25.10.10(typescript@5.9.3))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)
+        version: 15.7.4(i18next@26.7.2(typescript@5.9.3))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)
       react-icons:
         specifier: ^5.5.0
         version: 5.7.0(react@18.3.1)
@@ -1596,11 +1597,11 @@ packages:
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/provider-utils@3.0.5':
-    resolution: {integrity: sha512-HliwB/yzufw3iwczbFVE2Fiwf1XqROB/I6ng8EKUsPM5+2wnIa8f4VbljZcDx+grhFrPV+PnRZH7zBqi8WZM7Q==}
+  '@ai-sdk/provider-utils@3.0.48':
+    resolution: {integrity: sha512-pibs201e7/4fTHRUF/rUa5NKcbxbefRQl0Ujvd/EqLo6eA+IMzeBCrI2vVpusTcatSILKiZIjXX5gVXMPOoYUg==}
     engines: {node: '>=18'}
     peerDependencies:
-      zod: ^3.25.76 || ^4
+      zod: ^3.25.76 || ^4.1.8
 
   '@ai-sdk/provider-utils@4.0.63':
     resolution: {integrity: sha512-QSrfUn7pnb+2EZLLtpkcY6208ZZVi15QEJFyp/1jAYEH2UecthgAsyYWOJbpMSLtraviCByd6ii2meISIhkTZA==}
@@ -1616,6 +1617,10 @@ packages:
 
   '@ai-sdk/provider@2.0.0':
     resolution: {integrity: sha512-6o7Y2SeO9vFKB8lArHXehNuusnpddKPk7xqL7T2/b+OvXMRIXUO1rR4wcv1hAFUAT9avGZshty3Wlua/XA7TvA==}
+    engines: {node: '>=18'}
+
+  '@ai-sdk/provider@2.0.5':
+    resolution: {integrity: sha512-cmG40u10QFEUrYXWYom6Lo6DLR+pND3wWABTTT9Nf7zg9F7BD46KNj+STekndp9Kg5ZAIPA0WxmTI0IwRvKvvQ==}
     engines: {node: '>=18'}
 
   '@ai-sdk/provider@3.0.19':
@@ -2308,11 +2313,11 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
-  '@hono/node-server@2.1.5':
-    resolution: {integrity: sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q==}
+  '@hono/node-server@2.1.13':
+    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: ^4.13.11
+      hono: ^4.13.26
 
   '@hookform/resolvers@5.9.2':
     resolution: {integrity: sha512-RtjTnZqsC38s4NKp2XO3fD8IA5uyN4tB7McQ5C6uiMPcV+WWO8F+wVa3e+BXUpH2ScgxghAlwFRMVqjT9WChAQ==}
@@ -5854,11 +5859,6 @@ packages:
   css.escape@1.5.1:
     resolution: {integrity: sha512-YUifsXXuknHlUsmlgyY0PKzgPOr7/FjCePfHNt0jxm83wHZi44VDMQ7/fGNkjY3/jV1MC+1CmZbaHzugyeRtpg==}
 
-  cssesc@3.0.0:
-    resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
-    engines: {node: '>=4'}
-    hasBin: true
-
   cssstyle@4.4.0:
     resolution: {integrity: sha512-W0Y2HOXlPkb2yaKrCVRjinYKciu/qSLEmK0K9mcfDei3zwlnHFEHAs/Du3cIRwPqY+J4JsiBzUjoHyc8RsJ03A==}
     engines: {node: '>=18'}
@@ -7223,8 +7223,8 @@ packages:
     resolution: {integrity: sha512-Xwwo44whKBVCYoliBQwaPvtd/2tYFkRQtXDWj1nackaV2JPXx3L0+Jvd8/qCJ2p+ML0/XVkJ2q+Mr+UVdpJK5w==}
     engines: {node: '>=12.0.0'}
 
-  hono@4.13.14:
-    resolution: {integrity: sha512-yhRLQ21U6qa9Hsu2N7Qcbh8tE+WKEcoErjIo56LeSGiGXGp9sA7UpE86Ui9uexb61KakiGwuHMn2QdV7w6i6kQ==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@4.1.0:
@@ -7301,10 +7301,10 @@ packages:
   hyphenate-style-name@1.1.0:
     resolution: {integrity: sha512-WDC/ui2VVRrz3jOVi+XtjqkDjiVjTtFaAGiW37k6b+ohyQ5wYDOGkvCZa8+H0nx3gyvv0+BST9xuOgIyGQ00gw==}
 
-  i18next@25.10.10:
-    resolution: {integrity: sha512-cqUW2Z3EkRx7NqSyywjkgCLK7KLCL6IFVFcONG7nVYIJ3ekZ1/N5jUsihHV6Bq37NfhgtczxJcxduELtjTwkuQ==}
+  i18next@26.7.2:
+    resolution: {integrity: sha512-RsOY3BeaCDdkk52NeJSFAXELQ2rQXBO/tOub6L8ue2ICPfR/FRDWDOfEDg4xMPd1SqO5goVYQ6i72qWEUB/PPw==}
     peerDependencies:
-      typescript: ^5 || ^6
+      typescript: ^5 || ^6 || ^7
     peerDependenciesMeta:
       typescript:
         optional: true
@@ -8435,14 +8435,6 @@ packages:
     resolution: {integrity: sha512-I9jwMn07Sy/IwOj3zVkVik2JTvgpaykDZEigL6Rx6N9LbMywwUSMtxET+7lVoDLLd3O3IXwJwvuuns8UB/HeAg==}
     engines: {node: '>=4'}
 
-  minimatch@10.2.5:
-    resolution: {integrity: sha512-MULkVLfKGYDFYejP07QOurDLLQpcjk7Fw+7jXS2R2czRQzR56yHRveU5NDJEOviH+hETZKSkIk5c+T23GjFUMg==}
-    engines: {node: 18 || 20 || >=22}
-
-  minimatch@10.2.6:
-    resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
-    engines: {node: 18 || 20 || >=22}
-
   minimatch@11.0.21:
     resolution: {integrity: sha512-MhIDAXkYLC3dd86HJ0tXjjwa1f0KqNG9God8K4clEF1RoSPN2ewMH9qbglXX2r/ik/S1ihBgFUWYVre2jwTpVg==}
     engines: {node: 20 || >=22}
@@ -9091,10 +9083,6 @@ packages:
     engines: {node: '>=12.0'}
     peerDependencies:
       postcss: ^8.5.18
-
-  postcss-selector-parser@6.1.5:
-    resolution: {integrity: sha512-TEHFzb5KRDKaOgJ4TYE+0jyJtFbjLvkdVOu0fZ2b6MTWzoqZd4Le+61aEppWkvTlYePgOX4ATL1wsAIPMLTw6Q==}
-    engines: {node: '>=4'}
 
   postcss-selector-parser@6.1.6:
     resolution: {integrity: sha512-BK87/Qgti3DIcgS2PaCVoteFIkjIFvCJBizZDIVSjdlFNg4Jv+SRqbN2JONb/qQUH4ZFqfXYF+izg15W2HVRvA==}
@@ -9749,8 +9737,8 @@ packages:
     resolution: {integrity: sha512-cBznnQ9KjJqU67B52RMC65CMarK2600WFnbkcaiwWq3xy/5haFJlshgnpjovMVJ+Hff49d8GEn0b87C5pDQ10g==}
     hasBin: true
 
-  semver@6.3.1:
-    resolution: {integrity: sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA==}
+  semver@6.3.2:
+    resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
     hasBin: true
 
   semver@7.7.4:
@@ -11244,7 +11232,7 @@ snapshots:
   '@ai-sdk/openai-compatible@1.0.11(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 2.0.0
-      '@ai-sdk/provider-utils': 3.0.5(zod@4.6.7)
+      '@ai-sdk/provider-utils': 3.0.48(zod@4.6.7)
       zod: 4.6.7
 
   '@ai-sdk/openai-compatible@2.0.96(zod@4.6.7)':
@@ -11259,13 +11247,13 @@ snapshots:
       '@ai-sdk/provider-utils': 4.0.69(zod@4.6.7)
       zod: 4.6.7
 
-  '@ai-sdk/provider-utils@3.0.5(zod@4.6.7)':
+  '@ai-sdk/provider-utils@3.0.48(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider': 2.0.0
+      '@ai-sdk/provider': 2.0.5
       '@standard-schema/spec': 1.1.0
       eventsource-parser: 3.1.1
+      undici: 7.30.5
       zod: 4.6.7
-      zod-to-json-schema: 3.25.2(zod@4.6.7)
 
   '@ai-sdk/provider-utils@4.0.63(zod@4.6.7)':
     dependencies:
@@ -11284,6 +11272,10 @@ snapshots:
       zod: 4.6.7
 
   '@ai-sdk/provider@2.0.0':
+    dependencies:
+      json-schema: 0.4.0
+
+  '@ai-sdk/provider@2.0.5':
     dependencies:
       json-schema: 0.4.0
 
@@ -11662,7 +11654,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       gensync: 1.0.0-beta.2
       json5: 2.2.3
-      semver: 6.3.1
+      semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
@@ -11680,7 +11672,7 @@ snapshots:
       '@babel/helper-validator-option': 7.29.7
       browserslist: 4.30.0
       lru-cache: 5.1.1
-      semver: 6.3.1
+      semver: 6.3.2
 
   '@babel/helper-globals@7.29.7': {}
 
@@ -12114,7 +12106,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 2.1.6
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.22
+      minimatch: 11.0.23
     transitivePeerDependencies:
       - supports-color
 
@@ -12137,7 +12129,7 @@ snapshots:
       ignore: 5.3.2
       import-fresh: 3.3.1
       js-yaml: 4.3.2
-      minimatch: 11.0.22
+      minimatch: 11.0.23
       strip-json-comments: 3.1.1
     transitivePeerDependencies:
       - supports-color
@@ -12210,9 +12202,9 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@hono/node-server@2.1.5(hono@4.13.14)':
+  '@hono/node-server@2.1.13(hono@4.13.28)':
     dependencies:
-      hono: 4.13.14
+      hono: 4.13.28
 
   '@hookform/resolvers@5.9.2(@sinclair/typebox@0.27.8)(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(react-hook-form@7.94.0(@types/react@18.3.23)(react@18.3.1))(zod@4.6.7)':
     dependencies:
@@ -12575,7 +12567,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.3(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.5(hono@4.13.14)
+      '@hono/node-server': 2.1.13(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -12585,7 +12577,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 4.22.3
       express-rate-limit: 8.5.2(express@4.22.3)
-      hono: 4.13.14
+      hono: 4.13.28
       jose: 6.2.3
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.0
@@ -15581,7 +15573,7 @@ snapshots:
   copyfiles@2.4.1:
     dependencies:
       glob: 14.0.9
-      minimatch: 11.0.22
+      minimatch: 11.0.23
       mkdirp: 1.0.4
       noms: 0.0.0
       through2: 2.0.5
@@ -15662,8 +15654,6 @@ snapshots:
   css-what@6.1.0: {}
 
   css.escape@1.5.1: {}
-
-  cssesc@3.0.0: {}
 
   cssstyle@4.4.0:
     dependencies:
@@ -16426,13 +16416,13 @@ snapshots:
       estraverse: 5.3.0
       hasown: 2.0.2
       jsx-ast-utils: 3.3.5
-      minimatch: 10.2.5
+      minimatch: 11.0.23
       object.entries: 1.1.9
       object.fromentries: 2.0.8
       object.values: 1.2.1
       prop-types: 15.8.1
       resolve: 2.0.0-next.5
-      semver: 6.3.1
+      semver: 6.3.2
       string.prototype.matchall: 4.0.12
       string.prototype.repeat: 1.0.0
 
@@ -16488,7 +16478,7 @@ snapshots:
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
       lodash.merge: 4.6.2
-      minimatch: 10.2.5
+      minimatch: 11.0.23
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -17016,7 +17006,7 @@ snapshots:
 
   glob@14.0.9:
     dependencies:
-      minimatch: 10.2.5
+      minimatch: 11.0.23
       minipass: 7.1.3
       path-scurry: 3.0.0
 
@@ -17252,7 +17242,7 @@ snapshots:
 
   highlight.js@11.11.1: {}
 
-  hono@4.13.14: {}
+  hono@4.13.28: {}
 
   hosted-git-info@4.1.0:
     dependencies:
@@ -17330,9 +17320,7 @@ snapshots:
 
   hyphenate-style-name@1.1.0: {}
 
-  i18next@25.10.10(typescript@5.9.3):
-    dependencies:
-      '@babel/runtime': 7.29.20
+  i18next@26.7.2(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
 
@@ -18684,14 +18672,6 @@ snapshots:
 
   min-indent@1.0.1: {}
 
-  minimatch@10.2.5:
-    dependencies:
-      brace-expansion: 5.0.12
-
-  minimatch@10.2.6:
-    dependencies:
-      brace-expansion: 5.1.6
-
   minimatch@11.0.21:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.9
@@ -18742,7 +18722,7 @@ snapshots:
       is-path-inside: 3.0.3
       js-yaml: 4.3.2
       log-symbols: 4.1.0
-      minimatch: 10.2.5
+      minimatch: 11.0.23
       ms: 2.1.3
       picocolors: 1.1.1
       serialize-javascript: 7.1.4
@@ -19441,12 +19421,7 @@ snapshots:
   postcss-nested@6.2.0(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 6.1.5
-
-  postcss-selector-parser@6.1.5:
-    dependencies:
-      cssesc: 3.0.0
-      util-deprecate: 1.0.2
+      postcss-selector-parser: 6.1.6
 
   postcss-selector-parser@6.1.6:
     dependencies:
@@ -19699,11 +19674,11 @@ snapshots:
     optionalDependencies:
       '@types/react': 18.3.23
 
-  react-i18next@15.7.4(i18next@25.10.10(typescript@5.9.3))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3):
+  react-i18next@15.7.4(i18next@26.7.2(typescript@5.9.3))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3):
     dependencies:
       '@babel/runtime': 7.28.4
       html-parse-stringify: 3.0.1
-      i18next: 25.10.10(typescript@5.9.3)
+      i18next: 26.7.2(typescript@5.9.3)
       react: 18.3.1
     optionalDependencies:
       react-dom: 18.3.1(react@18.3.1)
@@ -20244,7 +20219,7 @@ snapshots:
     dependencies:
       '@ai-sdk/openai-compatible': 1.0.11(zod@4.6.7)
       '@ai-sdk/provider': 2.0.0
-      '@ai-sdk/provider-utils': 3.0.5(zod@4.6.7)
+      '@ai-sdk/provider-utils': 3.0.48(zod@4.6.7)
       dotenv: 16.4.5
     transitivePeerDependencies:
       - zod
@@ -20303,7 +20278,7 @@ snapshots:
 
   semver@5.7.2: {}
 
-  semver@6.3.1: {}
+  semver@6.3.2: {}
 
   semver@7.7.4: {}
 
@@ -20896,7 +20871,7 @@ snapshots:
       fast-check: 3.23.2
       globby: 14.1.0
       jsonc-parser: 3.3.1
-      minimatch: 10.2.5
+      minimatch: 11.0.23
       npm-package-arg: 12.0.2
       ora: 8.2.0
       prompts: 2.4.2
@@ -20950,7 +20925,7 @@ snapshots:
       postcss-js: 4.0.1(postcss@8.5.35)
       postcss-load-config: 4.0.2(postcss@8.5.35)
       postcss-nested: 6.2.0(postcss@8.5.35)
-      postcss-selector-parser: 6.1.5
+      postcss-selector-parser: 6.1.6
       resolve: 1.22.12
       sucrase: 3.35.0
     transitivePeerDependencies:
@@ -21001,7 +20976,7 @@ snapshots:
     dependencies:
       '@istanbuljs/schema': 0.1.6
       glob: 14.0.9
-      minimatch: 11.0.22
+      minimatch: 11.0.23
 
   text-decoder@1.2.3:
     dependencies:
@@ -21243,7 +21218,7 @@ snapshots:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.4.0
-      minimatch: 10.2.6
+      minimatch: 11.0.23
       typescript: 5.9.3
       yaml: 2.9.1
 
@@ -21610,7 +21585,7 @@ snapshots:
 
   vscode-languageclient@9.0.1:
     dependencies:
-      minimatch: 10.2.5
+      minimatch: 11.0.23
       semver: 7.7.4
       vscode-languageserver-protocol: 3.17.5
 

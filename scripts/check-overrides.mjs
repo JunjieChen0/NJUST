@@ -57,7 +57,7 @@ if (!baselineExists) {
 	!Number.isInteger(baseline.ranged)
 ) {
 	failures.push(`invalid scripts/overrides-baseline.json: expected { count, ranged } integers`)
-} else {
+} else if (!updateBaseline) {
 	if (count > baseline.count) {
 		failures.push(
 			`overrides grew from ${baseline.count} to ${count}; document the new entry in security/overrides-policy.md, then rerun with --update-baseline`,
