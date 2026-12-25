@@ -1,5 +1,9 @@
 // npx vitest run src/services/ripgrep/__tests__/index.spec.ts
 
+import * as fs from "fs/promises"
+import * as os from "os"
+import * as path from "path"
+
 import { describe, it, expect, vi } from "vitest"
 
 import { truncateLine } from "../index"
@@ -119,6 +123,40 @@ describe("getBinPath resolution", () => {
 			vi.doUnmock("child_process")
 			vi.doUnmock("../../../utils/fs")
 			vi.resetModules()
+		}
+	})
+
+	it("finds ripgrep in the platform package beside a linked @vscode/ripgrep (1.18+)", async () => {
+		vi.resetModules()
+		vi.doMock("child_process", () => ({
+			execSync: () => {
+				throw new Error("rg not in PATH")
+			},
+			spawn: vi.fn(),
+		}))
+		const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ripgrep-layout-")))
+		const store = path.join(root, "store", "@vscode")
+		const binName = process.platform === "win32" ? "rg.exe" : "rg"
+		const binary = path.join(store, `ripgrep-${process.platform}-${process.arch}`, "bin", binName)
+		const appRoot = path.join(root, "app")
+
+		try {
+			await fs.mkdir(path.join(store, "ripgrep"), { recursive: true })
+			await fs.mkdir(path.dirname(binary), { recursive: true })
+			await fs.writeFile(binary, "")
+			await fs.mkdir(path.join(appRoot, "node_modules", "@vscode"), { recursive: true })
+			await fs.symlink(
+				path.join(store, "ripgrep"),
+				path.join(appRoot, "node_modules", "@vscode", "ripgrep"),
+				"junction",
+			)
+
+			const { getBinPath } = await import("../index")
+			await expect(getBinPath(appRoot)).resolves.toBe(binary)
+		} finally {
+			vi.doUnmock("child_process")
+			vi.resetModules()
+			await fs.rm(root, { recursive: true, force: true })
 		}
 	})
 })
