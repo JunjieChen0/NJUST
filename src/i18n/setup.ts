@@ -66,7 +66,6 @@ async function loadTranslations(): Promise<void> {
 							} catch (error) {
 								logger.error("i18n", `Error loading translation file ${filePath}:`, error)
 								// Notify user that translations may be incomplete
-								// eslint-disable-next-line @typescript-eslint/prefer-optional-chain
 								if (typeof vscode !== "undefined" && vscode.window) {
 									vscode.window.showWarningMessage(
 										// eslint-disable-next-line no-restricted-syntax -- translations are what failed to load
