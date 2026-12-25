@@ -23,6 +23,8 @@ export const useFuzzyModelSearch = <T extends ModelWithId>(data: T[] | undefined
 					score,
 				} of fuzzysort.go(search, data || [], {
 					key: "name",
+					limit: 0,
+					threshold: 0,
 				})) {
 					searchResultsRef.current.set(id, score)
 				}

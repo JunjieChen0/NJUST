@@ -125,7 +125,7 @@ export function createHistoryTrigger(config: HistoryTriggerConfig): Autocomplete
 			const results = fuzzysort.go(query, allHistory, {
 				key: "task",
 				limit: maxResults,
-				threshold: -10000, // Be lenient with matching
+				threshold: 0, // Be lenient with matching
 			})
 
 			return results.map((result) => result.obj)

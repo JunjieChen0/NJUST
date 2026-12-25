@@ -209,6 +209,16 @@ describe("FileTrigger", () => {
 			expect(result.length).toBeLessThan(mockResults.length)
 		})
 
+		it("should return every match", () => {
+			const files: FileResult[] = Array.from({ length: 25 }, (_, i) => {
+				const path = `src/test-${i}.ts`
+				return { key: path, path, type: "file" }
+			})
+			const trigger = createFileTrigger({ onSearch: vi.fn(), getResults: () => files })
+
+			expect(trigger.refreshResults!("test")).toHaveLength(25)
+		})
+
 		it("should return results sorted with partial matches", () => {
 			const onSearch = vi.fn()
 			const mockResults: FileResult[] = [
