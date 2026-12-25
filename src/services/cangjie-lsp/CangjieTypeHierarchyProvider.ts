@@ -3,13 +3,13 @@ import type { CangjieSymbolIndex, SymbolEntry } from "./CangjieSymbolIndex"
 
 const TYPE_KINDS = new Set(["class", "struct", "interface", "enum", "extend", "type_alias"])
 
-/** Remove `<...>` type arguments, but keep the `<:` that starts the list of supertypes. */
+/** Remove `<...>` type arguments, which can contain `->`, but keep the `<:` that starts the list of supertypes. */
 function withoutTypeArguments(text: string): string {
 	let depth = 0
 	let result = ""
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] === "<" && text[i + 1] !== ":") depth++
-		else if (text[i] === ">" && depth > 0) depth--
+		else if (text[i] === ">" && text[i - 1] !== "-" && depth > 0) depth--
 		else if (depth === 0) result += text[i]
 	}
 	return result

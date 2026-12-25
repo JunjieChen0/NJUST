@@ -3,9 +3,11 @@
  * Transforms file contents using parsed hunks.
  */
 
+import path from "path"
+
 import type { Hunk, UpdateFileChunk } from "./parser"
 import { seekSequence } from "./seek-sequence"
-import { NamedError } from "@njust-ai/core/shared"
+import { NamedError, findLastIndex } from "@njust-ai/core/shared"
 
 /**
  * Error during patch application.
@@ -185,6 +187,11 @@ export async function processHunk(
 	}
 }
 
+function isSamePath(a: string, b: string): boolean {
+	const [normalizedA, normalizedB] = [a, b].map((p) => path.posix.normalize(p.replace(/\\/g, "/")))
+	return normalizedA === normalizedB
+}
+
 /**
  * Process all hunks in a patch.
  *
@@ -199,14 +206,17 @@ export async function processAllHunks(
 	const changes: ApplyPatchFileChange[] = []
 
 	for (const hunk of hunks) {
-		// A later update of the same file builds on the earlier one, which is not on disk yet.
-		const earlierIndex =
-			hunk.type === "UpdateFile" ? changes.findIndex((c) => c.type === "update" && c.path === hunk.path) : -1
+		// A later update of the same file builds on the earlier change, which is not on disk yet.
+		const earlierIndex = findLastIndex(changes, (change) =>
+			[change.path, change.movePath].some((p) => p !== undefined && isSamePath(p, hunk.path)),
+		)
 		const earlier = changes[earlierIndex]
-		if (hunk.type === "UpdateFile" && earlier) {
+		if (hunk.type === "UpdateFile" && earlier && earlier.type !== "delete") {
 			changes[earlierIndex] = {
 				...earlier,
-				movePath: hunk.movePath ?? earlier.movePath,
+				...(earlier.type === "add"
+					? { path: hunk.movePath ?? earlier.path }
+					: { movePath: hunk.movePath ?? earlier.movePath }),
 				newContent:
 					hunk.chunks.length > 0
 						? applyChunksToContent(earlier.newContent ?? "", hunk.path, hunk.chunks)

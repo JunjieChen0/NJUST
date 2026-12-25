@@ -235,8 +235,6 @@ const ApiOptions = ({
 				vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration })
 			} else if (selectedProvider === "vscode-lm") {
 				vscode.postMessage({ type: "requestVsCodeLmModels" })
-			} else if (selectedProvider === "litellm") {
-				vscode.postMessage({ type: "requestRouterModels" })
 			}
 		},
 		250,
@@ -248,8 +246,6 @@ const ApiOptions = ({
 			apiConfiguration?.ollamaBaseUrl,
 			apiConfiguration?.ollamaApiKey,
 			apiConfiguration?.lmStudioBaseUrl,
-			apiConfiguration?.litellmBaseUrl,
-			apiConfiguration?.litellmApiKey,
 			customHeaders,
 		],
 	)

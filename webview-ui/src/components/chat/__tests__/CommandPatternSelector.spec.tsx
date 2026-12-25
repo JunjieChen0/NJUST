@@ -139,6 +139,18 @@ describe("CommandPatternSelector", () => {
 		expect(input.value).toBe("npm install react")
 	})
 
+	it("should allow editing a command named like an object method", () => {
+		render(
+			<TestWrapper>
+				<CommandPatternSelector {...defaultProps} patterns={[{ pattern: "constructor", description: "" }]} />
+			</TestWrapper>,
+		)
+		fireEvent.click(screen.getByText("chat:commandExecution.manageCommands").closest("button")!)
+		fireEvent.click(screen.getByText("constructor"))
+
+		expect(screen.getByDisplayValue("constructor")).toBeInTheDocument()
+	})
+
 	it("should show allowed status for patterns in allowed list", () => {
 		render(
 			<TestWrapper>

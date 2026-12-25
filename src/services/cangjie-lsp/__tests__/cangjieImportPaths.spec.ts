@@ -67,6 +67,12 @@ describe("extractCangjieImportPackagePrefixes", () => {
 		expect(edits).toEqual(expected ? [{ start: 0, end: source.length, text: expected }] : [])
 	})
 
+	it("keeps a comment before a rewritten group", () => {
+		const source = "/* keep */ import demo.foo.{A}"
+		const [edit] = rewriteImportGroups(source, () => ["demo.new.A"])
+		expect(source.slice(0, edit!.start) + edit!.text).toBe("/* keep */ import demo.new.A")
+	})
+
 	it("handles empty input", () => {
 		expect(extractCangjieImportPackagePrefixes("")).toEqual([])
 	})

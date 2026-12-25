@@ -100,6 +100,8 @@ import { ParseError } from "../apply-patch"
 
 let lastError: Error | null = null
 
+const UPDATE_HUNK = { type: "UpdateFile", path: "patched.ts", movePath: null, chunks: [] }
+
 function createTask(overrides: Record<string, any> = {}) {
 	return {
 		cwd: "D:\\repo",
@@ -241,7 +243,7 @@ describe("ApplyPatchTool", () => {
 	})
 
 	it("fails if processAllHunks throws an error", async () => {
-		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 		processAllHunksMock.mockRejectedValueOnce(new Error("Hunk processing failed"))
 		const task = createTask()
 		const callbacks = createCallbacks()
@@ -255,7 +257,7 @@ describe("ApplyPatchTool", () => {
 	})
 
 	it("reports the outcome of every file in one result", async () => {
-		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 		processAllHunksMock.mockResolvedValueOnce([
 			{ type: "delete", path: "missing.ts" },
 			{ type: "delete", path: "exists.ts" },
@@ -274,7 +276,7 @@ describe("ApplyPatchTool", () => {
 	})
 
 	it("still reports the other files when one is rejected", async () => {
-		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 		processAllHunksMock.mockResolvedValueOnce([
 			{ type: "delete", path: "a.ts" },
 			{ type: "delete", path: "b.ts" },
@@ -291,7 +293,7 @@ describe("ApplyPatchTool", () => {
 	})
 
 	it("does not touch the files after a rejected one", async () => {
-		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 		processAllHunksMock.mockResolvedValueOnce([
 			{ type: "delete", path: "a.ts" },
 			{ type: "delete", path: "b.ts" },
@@ -308,23 +310,25 @@ describe("ApplyPatchTool", () => {
 	})
 
 	it("stops and reports error if rooignore blocks access", async () => {
-		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
-		processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "secret.txt", newContent: "secret" }])
-		allowRooIgnorePathAccessMock.mockReturnValueOnce(false)
+		parsePatchMock.mockReturnValueOnce({ hunks: [{ ...UPDATE_HUNK, path: "secret.txt" }, UPDATE_HUNK] })
+		processAllHunksMock.mockResolvedValueOnce([])
+		allowRooIgnorePathAccessMock.mockImplementation((_controller, path) => path !== "secret.txt")
 		const task = createTask()
 		const callbacks = createCallbacks()
 
 		await tool.execute({ patch: "patch" }, task, callbacks)
 
+		// Not even read: an error would tell whether the expected lines are in it
+		expect(processAllHunksMock.mock.calls[0]![0]).toEqual([UPDATE_HUNK])
 		expect(task.say).toHaveBeenCalledWith("rooignore_error", "secret.txt")
 		expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("access_denied"))
 	})
 
 	describe("handleAddFile", () => {
 		it("fails if add path is outside workspace", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "../outside.ts", newContent: "abc" }])
-			isPathOutsideWorkspaceMock.mockReturnValueOnce(true)
+			isPathOutsideWorkspaceMock.mockReturnValue(true)
 			const task = createTask()
 			const callbacks = createCallbacks()
 
@@ -337,7 +341,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails if add path already exists", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "exists.ts", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(true)
 			const task = createTask()
@@ -351,7 +355,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails in cangjie mode if project structure validation fails", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask({ taskMode: "cangjie" })
@@ -367,7 +371,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails in cangjie mode if project initialization check fails", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask({ taskMode: "cangjie" })
@@ -382,7 +386,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails in cangjie mode if preflight check fails", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			cangjiePreflightCheckMock.mockReturnValueOnce({ pass: false, errors: ["Missing main"], warnings: [] })
@@ -398,7 +402,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails in cangjie mode if missing bundle corpus evidence is found", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask({ taskMode: "cangjie" })
@@ -414,7 +418,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails in cjpm projects outside cangjie mode if missing bundle corpus evidence is found", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "add", path: "src/main.cj", newContent: "package demo\nimport std.fs.*\n" },
 			])
@@ -437,7 +441,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails in cjpm projects when stagnant repair requires fresh evidence before more patch writes", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "add", path: "src/main.cj", newContent: "package demo\nmain(): Int64 { return 0 }\n" },
 			])
@@ -457,7 +461,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("successfully adds file after approval (without preventFocusDisruption)", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask()
@@ -474,7 +478,7 @@ describe("ApplyPatchTool", () => {
 
 		it("successfully adds file after approval (with preventFocusDisruption)", async () => {
 			experimentsIsEnabledMock.mockReturnValueOnce(true)
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask()
@@ -488,7 +492,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("records a saved Cangjie write before context tracking fails", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask()
@@ -504,7 +508,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("reverts changes if user rejects approval", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "src/main.cj", newContent: "abc" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask()
@@ -521,9 +525,9 @@ describe("ApplyPatchTool", () => {
 
 	describe("handleDeleteFile", () => {
 		it("fails if delete path is outside workspace", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "delete", path: "../outside.ts" }])
-			isPathOutsideWorkspaceMock.mockReturnValueOnce(true)
+			isPathOutsideWorkspaceMock.mockReturnValue(true)
 			const task = createTask()
 			const callbacks = createCallbacks()
 
@@ -536,7 +540,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails if file to delete does not exist", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "delete", path: "missing.ts" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(false)
 			const task = createTask()
@@ -549,7 +553,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("blocks Cangjie source deletion without an explicit user request", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "delete", path: "src/foo/bar.cj" }])
 			const task = createTask({ taskMode: "cangjie" })
 			task.cangjieRuntimePolicy.getSourceDeletionBlockReason.mockReturnValueOnce(
@@ -568,7 +572,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("successfully deletes file on approval", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "delete", path: "exists.ts" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(true)
 			const task = createTask()
@@ -582,7 +586,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails if fs.unlink throws an error", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "delete", path: "exists.ts" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(true)
 			vi.mocked(fs.unlink).mockRejectedValueOnce(new Error("Permission denied"))
@@ -595,7 +599,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("does not delete file if user rejects approval", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([{ type: "delete", path: "exists.ts" }])
 			fileExistsAtPathMock.mockResolvedValueOnce(true)
 			const task = createTask()
@@ -611,11 +615,11 @@ describe("ApplyPatchTool", () => {
 
 	describe("handleUpdateFile", () => {
 		it("fails if update path is outside workspace", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "update", path: "../outside.ts", originalContent: "a", newContent: "b" },
 			])
-			isPathOutsideWorkspaceMock.mockReturnValueOnce(true)
+			isPathOutsideWorkspaceMock.mockReturnValue(true)
 			const task = createTask()
 			const callbacks = createCallbacks()
 
@@ -628,7 +632,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("fails if file to update does not exist", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "update", path: "missing.ts", originalContent: "a", newContent: "b" },
 			])
@@ -643,7 +647,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("returns early if formatResponse.createPrettyPatch returns empty", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "update", path: "exists.ts", originalContent: "abc", newContent: "abc" },
 			])
@@ -658,7 +662,7 @@ describe("ApplyPatchTool", () => {
 		})
 
 		it("updates file properly after approval (without preventFocusDisruption)", async () => {
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "update", path: "exists.ts", originalContent: "old", newContent: "new" },
 			])
@@ -675,7 +679,7 @@ describe("ApplyPatchTool", () => {
 
 		it("updates file properly after approval (with preventFocusDisruption)", async () => {
 			experimentsIsEnabledMock.mockReturnValueOnce(true)
-			parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+			parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 			processAllHunksMock.mockResolvedValueOnce([
 				{ type: "update", path: "exists.ts", originalContent: "old", newContent: "new" },
 			])
@@ -691,7 +695,7 @@ describe("ApplyPatchTool", () => {
 
 		describe("with movePath", () => {
 			it("fails if move destination is blocked by rooignore", async () => {
-				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 				processAllHunksMock.mockResolvedValueOnce([
 					{
 						type: "update",
@@ -712,7 +716,7 @@ describe("ApplyPatchTool", () => {
 			})
 
 			it("fails if move destination is write protected", async () => {
-				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 				processAllHunksMock.mockResolvedValueOnce([
 					{
 						type: "update",
@@ -739,7 +743,7 @@ describe("ApplyPatchTool", () => {
 			})
 
 			it("fails if move destination is outside workspace", async () => {
-				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 				processAllHunksMock.mockResolvedValueOnce([
 					{
 						type: "update",
@@ -764,7 +768,7 @@ describe("ApplyPatchTool", () => {
 			})
 
 			it("moves file after approval (without preventFocusDisruption)", async () => {
-				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 				processAllHunksMock.mockResolvedValueOnce([
 					{
 						type: "update",
@@ -791,7 +795,7 @@ describe("ApplyPatchTool", () => {
 
 			it("moves file after approval (with preventFocusDisruption)", async () => {
 				experimentsIsEnabledMock.mockReturnValueOnce(true)
-				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 				processAllHunksMock.mockResolvedValueOnce([
 					{
 						type: "update",
@@ -815,7 +819,7 @@ describe("ApplyPatchTool", () => {
 			})
 
 			it("does not overwrite an existing file at the destination", async () => {
-				parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+				parsePatchMock.mockReturnValueOnce({ hunks: [UPDATE_HUNK] })
 				processAllHunksMock.mockResolvedValueOnce([
 					{ type: "update", path: "a.ts", movePath: "b.ts", originalContent: "old", newContent: "new" },
 				])

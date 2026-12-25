@@ -16,10 +16,12 @@ vi.mock("../../skillsMessageHandler", () => ({}))
 describe("openCommandFile", () => {
 	const open = async (message: Partial<WebviewMessage>) => {
 		const context = createMockContext()
-		const findSkillByNameAndSource = vi.fn((name: string, source: string) =>
-			name === "pdf" && source === "project" ? { path: "/w/.njust_ai/skills/pdf/SKILL.md" } : undefined,
-		)
-		Object.assign(context.provider, { getSkillsManager: () => ({ findSkillByNameAndSource }) })
+		vi.mocked(context.getCurrentMode).mockResolvedValue("code")
+		const getSkillsForMode = (mode: string) => [
+			{ name: "pdf", source: "global", path: "/home/.njust_ai/skills/pdf/SKILL.md" },
+			{ name: "pdf", source: "project", path: `/w/.njust_ai/skills-${mode}/pdf/SKILL.md` },
+		]
+		Object.assign(context.provider, { getSkillsManager: () => ({ getSkillsForMode }) })
 		const router = new MessageRouter()
 		registerModeHandlers(router)
 		await router.route(context, { type: "openCommandFile", ...message })
@@ -37,9 +39,9 @@ describe("openCommandFile", () => {
 		expect(openFile).toHaveBeenCalledWith("/home/.njust_ai/commands/empty.md")
 	})
 
-	it("opens a skill that is listed as a command", async () => {
+	it("opens the skill that is listed for the current mode", async () => {
 		await open({ text: "pdf", values: { source: "project" } })
-		expect(openFile).toHaveBeenCalledWith("/w/.njust_ai/skills/pdf/SKILL.md")
+		expect(openFile).toHaveBeenCalledWith("/w/.njust_ai/skills-code/pdf/SKILL.md")
 	})
 
 	it("reports an unknown command", async () => {

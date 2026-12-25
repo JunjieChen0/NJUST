@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { type ModelRecord, type ExtensionMessage } from "@njust-ai/types"
+import type { ModelRecord, ExtensionMessage, ProviderSettings } from "@njust-ai/types"
 
 import { vscode } from "@src/utils/vscode"
 
-const getOllamaModels = async () =>
+const getOllamaModels = async (apiConfiguration?: ProviderSettings) =>
 	new Promise<ModelRecord>((resolve, reject) => {
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
@@ -31,8 +31,9 @@ const getOllamaModels = async () =>
 		}
 
 		window.addEventListener("message", handler)
-		vscode.postMessage({ type: "requestOllamaModels" })
+		vscode.postMessage({ type: "requestOllamaModels", apiConfiguration })
 	})
 
-export const useOllamaModels = (modelId?: string) =>
-	useQuery({ queryKey: ["ollamaModels"], queryFn: () => (modelId ? getOllamaModels() : {}) })
+/** Asks the server in `apiConfiguration`, which can be one that is still being edited in the settings. */
+export const useOllamaModels = (modelId?: string, apiConfiguration?: ProviderSettings) =>
+	useQuery({ queryKey: ["ollamaModels"], queryFn: () => (modelId ? getOllamaModels(apiConfiguration) : {}) })

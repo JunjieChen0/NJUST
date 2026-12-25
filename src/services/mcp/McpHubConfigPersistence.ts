@@ -34,8 +34,8 @@ export async function toggleServerDisabledWithHub(
 			try {
 				connection.server.disabled = disabled
 
-				// If disabling a connected server, disconnect it
-				if (disabled && connection.server.status === "connected") {
+				// Disconnect the server, or stop the file watchers that would restart one that failed
+				if (disabled) {
 					// Clean up file watchers when disabling
 					hub.removeFileWatchersForServer(serverName, serverSource)
 					await hub.deleteConnection(serverName, serverSource)
@@ -43,7 +43,7 @@ export async function toggleServerDisabledWithHub(
 					// Re-read config from file to get updated disabled state
 					const updatedConfig = await readServerConfigFromFileWithHub(hub, serverName, serverSource)
 					await hub.connectToServer(serverName, updatedConfig, serverSource)
-				} else if (!disabled && connection.server.status === "disconnected") {
+				} else if (connection.server.status === "disconnected") {
 					// If enabling a disabled server, connect it
 					// Re-read config from file to get updated disabled state
 					const updatedConfig = await readServerConfigFromFileWithHub(hub, serverName, serverSource)

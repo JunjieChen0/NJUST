@@ -4,15 +4,19 @@ import { findNameColumn } from "./nameColumn"
 
 /** Types the compiler gives a declaration whose whole initializer is one literal. */
 const LITERAL_TYPES: ReadonlyArray<[RegExp, string]> = [
-	[/^-?\d[\d_]*$/, "Int64"],
-	[/^-?\d[\d_]*\.\d[\d_]*$/, "Float64"],
-	[/^"[^"\\]*"$/, "String"],
-	[/^(?:true|false)$/, "Bool"],
+	[/^-?\d[\d_]*/, "Int64"],
+	[/^-?\d[\d_]*\.\d[\d_]*/, "Float64"],
+	[/^"[^"\\]*"/, "String"],
+	[/^(?:true|false)/, "Bool"],
 ]
 
 function inferLiteralType(afterName: string): string | undefined {
-	const initializer = afterName.match(/^\s*=\s*(.+?)\s*(?:\/\/.*)?$/)?.[1]
-	return initializer && LITERAL_TYPES.find(([literal]) => literal.test(initializer))?.[1]
+	const initializer = afterName.match(/^\s*=\s*(.+)$/)?.[1]
+	return LITERAL_TYPES.find(([literal]) => {
+		const value = initializer?.match(literal)?.[0]
+		// Only a comment may follow
+		return value && /^\s*(?:\/\/.*)?$/.test(initializer!.slice(value.length))
+	})?.[1]
 }
 
 /** Shows the type of `let`/`var` declarations that leave it out, when a literal makes it certain. */
@@ -31,7 +35,8 @@ export class CangjieInlayHintsProvider implements vscode.InlayHintsProvider {
 			const lineText = document.lineAt(def.startLine).text
 			const column = findNameColumn(lineText, def.name)
 			if (column === -1) continue
-			const nameEnd = column + def.name.length
+			const isQuoted = lineText[column - 1] === "`"
+			const nameEnd = column + def.name.length + (isQuoted ? 1 : 0)
 			const type = inferLiteralType(lineText.slice(nameEnd))
 			if (!type) continue
 			hints.push({

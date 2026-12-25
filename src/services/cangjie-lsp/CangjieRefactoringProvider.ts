@@ -286,7 +286,7 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 		const files = await vscode.workspace.findFiles("**/*.cj", "**/target/**", MAX_FILES_TO_UPDATE)
 		const edit = new vscode.WorkspaceEdit()
 		const importPattern = new RegExp(
-			`^(\\s*(?:\\w+\\s+)?import\\s+)${escapeRegexLiteral(move.oldPackage)}\\.(\\*|\\w+)(\\s+as\\s+\\w+)?\\s*(?=//|$)`,
+			`^(\\s*)((?:\\w+\\s+)?import\\s+)${escapeRegexLiteral(move.oldPackage)}\\.(\\*|\\w+)(\\s+as\\s+\\w+)?\\s*$`,
 		)
 
 		const movePath = (importPath: string): string[] => {
@@ -312,16 +312,17 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 				}
 				if (!text.includes(move.oldPackage)) continue
 
-				const lines = text.split(/\r?\n/)
+				// Without comments and strings, which can contain imports as well
+				const lines = maskCangjieSource(text).split(/\r?\n/)
 				lines.forEach((line, i) => {
 					const match = line.match(importPattern)
 					if (!match) return
-					const [whole, prefix, imported, alias = ""] = match
-					const updated = `${prefix}${move.newPackage}.${imported}${alias}`
+					const [whole, indent = "", keyword, imported, alias = ""] = match
+					const updated = `${keyword}${move.newPackage}.${imported}${alias}`
 					if (!move.oldPackageHasFiles || move.movedSymbols.has(imported!)) {
-						edit.replace(uri, new vscode.Range(i, 0, i, whole.trimEnd().length), updated)
+						edit.replace(uri, new vscode.Range(i, indent.length, i, whole.trimEnd().length), updated)
 					} else if (imported === "*") {
-						edit.insert(uri, new vscode.Position(i, 0), `${updated}\n`)
+						edit.insert(uri, new vscode.Position(i, indent.length), `${updated}\n${indent}`)
 					}
 				})
 			} catch (error) {

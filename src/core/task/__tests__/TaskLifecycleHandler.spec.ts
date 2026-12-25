@@ -127,8 +127,6 @@ function createHost(overrides: Record<string, unknown> = {}) {
 		consecutiveNoToolUseCount: 3,
 		consecutiveNoAssistantMessagesCount: 4,
 		persistentRetryHandler: { cancel: vi.fn() },
-		providerProfileChangeListener: vi.fn(),
-		modeHandler: { dispose: vi.fn(), providerProfileChangeListener: vi.fn() },
 		messageQueueStateChangedHandler: vi.fn(),
 		rooIgnoreController: { dispose: vi.fn() },
 		clineMessages: [],
@@ -418,7 +416,6 @@ describe("TaskLifecycleHandler", () => {
 		expect(clearMcpInstructionsDeltaMock).toHaveBeenCalledWith("task-1")
 		expect(transitionTaskFilesToDetachedMock).toHaveBeenCalledWith("task-1")
 		expect(host.cancelCurrentRequest).toHaveBeenCalledTimes(1)
-		expect(host.modeHandler.dispose).toHaveBeenCalled()
 		expect(host.messageQueueService.removeListener).toHaveBeenCalledWith("stateChanged", expect.any(Function))
 		expect(host.messageQueueService.dispose).toHaveBeenCalled()
 		expect(host.removeAllListeners).toHaveBeenCalled()

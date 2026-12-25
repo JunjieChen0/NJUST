@@ -27,7 +27,13 @@ const FILES: Record<string, string[]> = {
 		"class Item<T> <: Base & Sized<Array<T>> & Named where T <: Other {}",
 		"class Unrelated<T> where T <: Named & Base {}",
 	],
-	"/ws/b.cj": ["package demo", "interface Other {}", "struct Point <: Named {", "    let x = 1", "}"],
+	"/ws/b.cj": [
+		"package demo",
+		"interface Other {}",
+		"struct Point <: Sized<(Int64) -> Bool> & Named {",
+		"    let x = 1",
+		"}",
+	],
 }
 
 function documentFor(filePath: string) {
@@ -90,7 +96,7 @@ describe("CangjieTypeHierarchyProvider", () => {
 		await provider.prepareTypeHierarchy(documentFor(filePath), { line, character } as any, token)
 
 	it("starts from the type under the cursor", async () => {
-		expect((await prepare("/ws/b.cj", 2, 18)).map((item) => item.name)).toEqual(["Named"])
+		expect((await prepare("/ws/b.cj", 2, 41)).map((item) => item.name)).toEqual(["Named"])
 	})
 
 	it("returns nothing when the cursor is not in a type", async () => {

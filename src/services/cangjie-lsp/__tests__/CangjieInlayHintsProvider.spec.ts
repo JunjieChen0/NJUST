@@ -67,7 +67,7 @@ describe("CangjieInlayHintsProvider", () => {
 	async function hintsFor(lines: string[]) {
 		mockParseCangjieDefinitions.mockReturnValue(
 			lines.map((line, i) => {
-				const [, kind, name] = line.match(/(let|var) (\w+)/)!
+				const [, kind, name] = line.match(/(let|var) `?(\w+)/)!
 				return { kind, name, startLine: i, endLine: i }
 			}),
 		)
@@ -81,8 +81,15 @@ describe("CangjieInlayHintsProvider", () => {
 
 	it("shows the type a literal gives to a declaration without one", async () => {
 		expect(
-			await hintsFor(["var count = 42", 'let t = "hi"', "let ratio = 1.5 // note", "private var on = true"]),
-		).toEqual(["0:9: Int64", "1:5: String", "2:9: Float64", "3:14: Bool"])
+			await hintsFor([
+				"var count = 42",
+				'let t = "hi"',
+				"let ratio = 1.5 // note",
+				"private var on = true",
+				'let url = "https://a.b"',
+				"let `type` = 1",
+			]),
+		).toEqual(["0:9: Int64", "1:5: String", "2:9: Float64", "3:14: Bool", "4:7: String", "5:10: Int64"])
 	})
 
 	it("does not repeat a written type or guess that of an expression", async () => {

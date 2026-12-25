@@ -122,10 +122,12 @@ export function buildCangjieToolEnv(cangjieHome?: string): Record<string, string
 		path.join(home, "tools", "lib"),
 	].filter((p) => fs.existsSync(p))
 
-	const existing = env["PATH"] || env["Path"] || ""
+	// Windows ignores the case of variable names, but this copy of the environment does not.
+	const pathKeys =
+		process.platform === "win32" ? Object.keys(env).filter((key) => key.toLowerCase() === "path") : ["PATH"]
+	const existing = pathKeys.map((key) => env[key]).find(Boolean) ?? ""
 	const updatedPath = [...extraPaths, existing].join(sep)
 	if (process.platform === "win32") {
-		const pathKeys = Object.keys(env).filter((key) => key.toLowerCase() === "path")
 		for (const key of new Set([...pathKeys, "Path"])) {
 			env[key] = updatedPath
 		}

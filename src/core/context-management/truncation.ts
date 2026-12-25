@@ -271,12 +271,12 @@ export function truncateConversation(
 	// Fallback: if smart truncation couldn't find enough candidates, use original proportional approach
 	if (removed === 0) {
 		// The newest summary stands for all condensed messages, so it stays here as well.
-		const fallbackIndicesToTruncate = new Set(
-			visibleIndices
-				.slice(1)
-				.filter((index) => index !== lastSummaryIndex)
-				.slice(0, messagesToRemove),
+		const removableIndices = visibleIndices.slice(1).filter((index) => index !== lastSummaryIndex)
+		const pairedIndices = expandTruncationToAtomicUnits(
+			messages,
+			new Set(removableIndices.slice(0, messagesToRemove)),
 		)
+		const fallbackIndicesToTruncate = new Set(removableIndices.filter((index) => pairedIndices.has(index)))
 		removed = fallbackIndicesToTruncate.size
 		if (removed === 0) return { messages, truncationId, messagesRemoved: 0 }
 

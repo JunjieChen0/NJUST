@@ -16,7 +16,7 @@ export interface CjcErrorBlock extends CjcOutputBlock {
 }
 
 const HEADER_RE = /^\s*(error|warning|note)(?:\[[^\]]*\])?\s*:\s*(.*)$/
-const LOCATION_RE = /==>\s+(.+?):(\d+):(\d+):?\s*(.*)$/
+const LOCATION_RE = /^\s*==>\s+(.+?):(\d+):(\d+):?\s*(.*)$/
 const MARKER_RE = /^\s*\|\s*\^+\s+([^\s^].*)$/
 const SUMMARY_RE = /^\s*(?:\d+ (?:errors?|warnings?) generated|Error: )/
 
@@ -91,8 +91,8 @@ export function parseCjcErrors(output: string): CjcErrorBlock[] {
 export function countCompilerErrors(output: string): number {
 	const located = parseCjcErrors(output).length
 	if (located > 0) return located
-	const errorLines = output
-		.split(/\r?\n/)
+	const errorLines = normalizeCjcOutput(output)
+		.split("\n")
 		.filter((line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:/i.test(line))
 	return errorLines.length > 0 ? errorLines.length : output.trim() ? 1 : 0
 }
@@ -114,7 +114,7 @@ export function extractFirstCompilerError(output: string): string | undefined {
 export function extractFirstCompilerErrorLocation(output: string): string | undefined {
 	const located = parseCjcErrors(output)[0]?.location
 	if (located) return `${located.file}:${located.line}:${located.col}`
-	const lines = output.split(/\r?\n/).map(normalizeDiagnosticLine).filter(Boolean)
+	const lines = normalizeCjcOutput(output).split("\n").map(normalizeDiagnosticLine).filter(Boolean)
 	for (const line of lines) {
 		const plainMatch = line.match(/((?:[a-z]:)?[^:\s]+\.cj):(\d+):(\d+)/i)
 		if (plainMatch) {

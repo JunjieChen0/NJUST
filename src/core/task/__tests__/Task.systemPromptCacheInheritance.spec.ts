@@ -7,7 +7,7 @@ describe("Task system prompt cache inheritance", () => {
 
 		expect(source).toContain("this.requestBuilder = new TaskRequestBuilder")
 		expect(source).toContain("this.requestBuilder.inheritCacheFromParent(parentTask)")
-		expect(source.indexOf("this.modeHandler = new TaskModeHandler(this)")).toBeLessThan(
+		expect(source.indexOf("this.modeHandler = new TaskModeHandler()")).toBeLessThan(
 			source.indexOf("this.requestBuilder.inheritCacheFromParent(parentTask)"),
 		)
 		expect(source).toContain("private async getSystemPromptParts(): Promise<SystemPromptParts>")

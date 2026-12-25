@@ -254,14 +254,11 @@ export async function* processEvent(
 
 	if (event?.type === "response.failed") {
 		const failure = event.response?.error || event.error
-		if (failure || event.message) {
-			throw new CodexResponseError(
-				t("common:errors.openAiCodex.responseFailed", {
-					message: failure?.message || event.message || "Unknown failure",
-				}),
-			)
-		}
-		return
+		throw new CodexResponseError(
+			t("common:errors.openAiCodex.responseFailed", {
+				message: failure?.message || event.message || "Unknown failure",
+			}),
+		)
 	}
 
 	// Handle completion events

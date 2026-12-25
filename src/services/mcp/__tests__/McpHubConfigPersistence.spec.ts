@@ -322,6 +322,26 @@ describe("McpHubConfigPersistence", () => {
 			expect(hub.notifyWebviewOfServerChanges).toHaveBeenCalled()
 		})
 
+		it("should stop watching the files of a server that failed to connect when it is disabled", async () => {
+			vi.mocked(hub.findConnection).mockReturnValue({
+				type: "disconnected",
+				server: {
+					name: "testServer",
+					config: "{}",
+					status: "disconnected",
+					source: "global",
+					errorHistory: [],
+				},
+				client: null,
+				transport: null,
+			})
+
+			await toggleServerDisabledWithHub(hub, "testServer", true)
+
+			expect(hub.removeFileWatchersForServer).toHaveBeenCalledWith("testServer", "global")
+			expect(hub.connectToServer).toHaveBeenCalled()
+		})
+
 		it("should enable a disabled server and reconnect", async () => {
 			const connection = {
 				type: "disconnected" as const,

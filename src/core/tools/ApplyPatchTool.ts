@@ -18,7 +18,7 @@ import { sanitizeUnifiedDiff, computeDiffStats } from "../diff/stats"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import type { ToolUse } from "../../shared/tools"
 import { parsePatch, ParseError, processAllHunks } from "./apply-patch"
-import type { ApplyPatchFileChange } from "./apply-patch"
+import type { ApplyPatchFileChange, Hunk } from "./apply-patch"
 import {
 	cangjiePreflightCheck,
 	buildSearchGateWarning,
@@ -27,6 +27,8 @@ import {
 } from "./cangjiePreflightCheck"
 import { getErrorMessage, wrapAsError } from "../../shared/error-utils"
 import { t } from "../../i18n"
+
+const CHANGE_TYPES = { AddFile: "add", DeleteFile: "delete", UpdateFile: "update" } as const
 
 interface ApplyPatchParams {
 	patch: string
@@ -142,19 +144,24 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			// Process each hunk
 			const readFile = async (filePath: string): Promise<string> => {
 				const absolutePath = path.resolve(task.cwd, filePath)
-				// Files that applyChange refuses must not be touched either
-				if (
-					!isPathOutsideWorkspace(absolutePath) &&
-					allowRooIgnorePathAccess(task.rooIgnoreController, filePath)
-				) {
-					await saveOpenDocument(absolutePath)
-				}
+				await saveOpenDocument(absolutePath)
 				return await fs.readFile(absolutePath, "utf8")
 			}
 
+			// Files that applyChange refuses must not be read either: an error would tell what is in them.
+			const isRefused = (hunk: Hunk) =>
+				isPathOutsideWorkspace(path.resolve(task.cwd, hunk.path)) ||
+				!allowRooIgnorePathAccess(task.rooIgnoreController, hunk.path)
+			const refusedHunks = parsedPatch.hunks.filter(isRefused)
+			const refusedChanges = refusedHunks.map(({ type, path }): ApplyPatchFileChange => ({
+				type: CHANGE_TYPES[type],
+				path,
+			}))
+
 			let changes: ApplyPatchFileChange[]
 			try {
-				changes = await processAllHunks(parsedPatch.hunks, readFile)
+				const allowedHunks = parsedPatch.hunks.filter((hunk) => !refusedHunks.includes(hunk))
+				changes = [...refusedChanges, ...(await processAllHunks(allowedHunks, readFile))]
 			} catch (error) {
 				task.consecutiveMistakeCount++
 				task.recordToolError("apply_patch")

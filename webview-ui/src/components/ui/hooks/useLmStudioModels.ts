@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { type ModelRecord, type ExtensionMessage } from "@njust-ai/types"
+import type { ModelRecord, ExtensionMessage, ProviderSettings } from "@njust-ai/types"
 
 import { vscode } from "@src/utils/vscode"
 
-const getLmStudioModels = async () =>
+const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
 	new Promise<ModelRecord>((resolve, reject) => {
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
@@ -31,8 +31,9 @@ const getLmStudioModels = async () =>
 		}
 
 		window.addEventListener("message", handler)
-		vscode.postMessage({ type: "requestLmStudioModels" })
+		vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration })
 	})
 
-export const useLmStudioModels = (modelId?: string) =>
-	useQuery({ queryKey: ["lmStudioModels"], queryFn: () => (modelId ? getLmStudioModels() : {}) })
+/** Asks the server in `apiConfiguration`, which can be one that is still being edited in the settings. */
+export const useLmStudioModels = (modelId?: string, apiConfiguration?: ProviderSettings) =>
+	useQuery({ queryKey: ["lmStudioModels"], queryFn: () => (modelId ? getLmStudioModels(apiConfiguration) : {}) })

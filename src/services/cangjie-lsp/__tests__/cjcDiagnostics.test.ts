@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { parseCjcErrors, splitCjcOutput } from "../cjcDiagnostics"
+import { matchCjcErrorPattern } from "../CangjieErrorAnalyzer"
+import {
+	countCompilerErrors,
+	extractFirstCompilerErrorLocation,
+	parseCjcErrors,
+	splitCjcOutput,
+} from "../cjcDiagnostics"
 
 /** Printed by `cjpm build` 1.0.5 on Windows. */
 const REAL_OUTPUT = [
@@ -65,5 +71,29 @@ describe("cjcDiagnostics", () => {
 	it("returns nothing for output without diagnostics", () => {
 		expect(splitCjcOutput("")).toEqual([])
 		expect(parseCjcErrors("cjpm build success")).toEqual([])
+	})
+
+	it("does not take quoted source for a location", () => {
+		const output = [
+			"error: undeclared identifier 'x'",
+			" ==> src/main.cj:4:40:",
+			'4 |     let hint = "==> ref.cj:1:2:" + x',
+			"  |                                    ^ undeclared identifier",
+		].join("\n")
+		expect(parseCjcErrors(output).map(({ location }) => location.file)).toEqual(["src/main.cj"])
+	})
+
+	it("reads colored errors without a location line", () => {
+		const red = (text: string) => `\u001b[31m${text}\u001b[0m`
+		expect(countCompilerErrors(`${red("Error")}: no package 'a'\n${red("Error")}: cjpm build failed`)).toBe(2)
+		expect(extractFirstCompilerErrorLocation(`\u001b[1msrc/main.cj:12:5: parse error`)).toBe("src/main.cj:12:5")
+	})
+
+	it("classifies a cjpm error, not the warning before it", () => {
+		const warning = "warning: unused variable:'b'\n ==> src/main.cj:2:5:\n1 warning generated, 1 warning printed.\n"
+		expect(matchCjcErrorPattern(warning)?.category).toBe("未使用符号")
+		expect(matchCjcErrorPattern(`${warning}Error: can not find package 'demo.missing'`)?.category).not.toBe(
+			"未使用符号",
+		)
 	})
 })

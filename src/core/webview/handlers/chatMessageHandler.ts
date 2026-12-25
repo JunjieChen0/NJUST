@@ -199,38 +199,24 @@ async function handleOpenFile(context: MessageHandlerContext, message: WebviewMe
 async function handleReadFileContent(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider, getCurrentCwd } = context
 	const relPath = message.text || ""
-	if (!relPath) {
+	const reply = (content: string | null, error?: string) =>
 		void provider.postMessageToWebview({
 			type: "fileContent",
-			fileContent: { path: relPath, content: null, error: "No path provided" },
+			fileContent: { path: relPath, content, ...(error && { error }) },
+			...(message.requestId && { requestId: message.requestId }),
 		})
-		return
-	}
+	if (!relPath) return reply(null, "No path provided")
+
 	try {
 		const cwd = getCurrentCwd()
-		if (!cwd) {
-			void provider.postMessageToWebview({
-				type: "fileContent",
-				fileContent: { path: relPath, content: null, error: "No workspace path available" },
-			})
-			return
-		}
+		if (!cwd) return reply(null, "No workspace path available")
+
 		const absPath = path.resolve(cwd, relPath)
-		if (isPathOutsideWorkspace(absPath)) {
-			void provider.postMessageToWebview({
-				type: "fileContent",
-				fileContent: { path: relPath, content: null, error: "Path is outside workspace" },
-			})
-			return
-		}
-		const content = await fs.readFile(absPath, "utf-8")
-		void provider.postMessageToWebview({ type: "fileContent", fileContent: { path: relPath, content } })
+		if (isPathOutsideWorkspace(absPath)) return reply(null, "Path is outside workspace")
+
+		reply(await fs.readFile(absPath, "utf-8"))
 	} catch (err) {
-		const errorMsg = getErrorMessage(err)
-		void provider.postMessageToWebview({
-			type: "fileContent",
-			fileContent: { path: relPath, content: null, error: errorMsg },
-		})
+		reply(null, getErrorMessage(err))
 	}
 }
 

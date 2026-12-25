@@ -256,7 +256,7 @@ export async function execReadFile(
 	}
 
 	// Reject symlinks, FIFOs, sockets, block/char devices via lstat
-	const stat = await assertSafeRegularFile(absPath)
+	await assertSafeRegularFile(absPath)
 
 	if (resourceLimits) {
 		if (!resourceLimits.acquireFileHandle()) {
@@ -273,15 +273,16 @@ export async function execReadFile(
 		}
 
 		// ── Full file read (no line range) ────────────────────────────────
-		if (stat.size > MAX_READ_FILE_BYTES) {
-			throw new Error(
-				`File too large (${(stat.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_READ_FILE_BYTES / 1024 / 1024} MB: ${params.path}`,
-			)
-		}
-
 		let content: string
 		const fd = await fs.open(absPath, "r")
 		try {
+			const stat = await fd.stat()
+			if (stat.size > MAX_READ_FILE_BYTES) {
+				throw new Error(
+					`File too large (${(stat.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_READ_FILE_BYTES / 1024 / 1024} MB: ${params.path}`,
+				)
+			}
+
 			const checkBuffer = Buffer.alloc(Math.min(BINARY_CHECK_BYTES, stat.size))
 			if (stat.size > 0) {
 				await fd.read(checkBuffer, 0, checkBuffer.length, 0)

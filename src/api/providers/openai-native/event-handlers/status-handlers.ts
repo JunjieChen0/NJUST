@@ -63,10 +63,7 @@ export async function* handleStatusEvent(
 
 	if (type === "response.failed") {
 		const failure = event?.response?.error || event?.error
-		if (failure || event?.message) {
-			throw new ApiProviderError(`Response failed: ${failure?.message || event.message || "Unknown failure"}`)
-		}
-		return
+		throw new ApiProviderError(`Response failed: ${failure?.message || event?.message || "Unknown failure"}`)
 	}
 
 	if (type === "response.incomplete") {

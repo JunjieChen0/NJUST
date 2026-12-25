@@ -27,3 +27,13 @@
 - Update group imports when a Cangjie file is moved, and leave imports of unrelated names alone
 - Show test buttons for Cangjie tests with nested or multi-line parameters, and lint every saved Cangjie file even while a check is running
 - Restart the Cangjie language server without leaving a second server behind
+- Do not read files that a patch may not touch, and combine all parts of a patch that change the same file, however its path is written
+- Never run tool files of an untrusted workspace when refreshing custom tools, and load all of them in order when one changes
+- Ask before running commands that hide another command in a zsh substitution
+- Keep tool calls together with their results when a short conversation is shortened
+- Leave the mode of a task alone when the provider profile changes
+- Report a failed OpenAI response instead of ending the turn as if it had succeeded
+- Try again without a thinking budget when Claude refuses the reasoning of a tool call
+- Keep tool calls apart that Mistral sends one after another, and stop only the cancelled Ollama request
+- Stop code indexing at once when it is cancelled, without affecting a newer run
+- Clear the old key when the authentication type of a cloud agent mode is changed

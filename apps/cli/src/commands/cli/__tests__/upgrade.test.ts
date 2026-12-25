@@ -295,6 +295,41 @@ describe("downloadAndVerify", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true })
 	})
 
+	it.each([
+		["the server reports an error", 500, new Headers()],
+		["the size is wrong", 200, new Headers({ "content-length": "999" })],
+	])("closes the connection when %s", async (_case, status, headers) => {
+		const cancel = vi.fn()
+		const response = new Response(new ReadableStream({ cancel }), { status, headers })
+
+		await expect(
+			downloadAndVerify(
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
+				"a".repeat(64),
+				100,
+				os.tmpdir(),
+				(async () => response) as typeof fetch,
+			),
+		).rejects.toThrow()
+		expect(cancel).toHaveBeenCalled()
+	})
+
+	it("closes a stalled connection when the file cannot be written", async () => {
+		const cancel = vi.fn()
+		const response = new Response(new ReadableStream({ cancel }))
+
+		await expect(
+			downloadAndVerify(
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
+				"a".repeat(64),
+				100,
+				path.join(os.tmpdir(), "missing-directory-for-test"),
+				(async () => response) as typeof fetch,
+			),
+		).rejects.toThrow("ENOENT")
+		expect(cancel).toHaveBeenCalled()
+	})
+
 	it("rejects when the connection breaks during the download", async () => {
 		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "test-"))
 		let pulls = 0

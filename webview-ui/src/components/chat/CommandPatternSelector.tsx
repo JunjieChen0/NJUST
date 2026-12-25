@@ -26,7 +26,9 @@ export const CommandPatternSelector: React.FC<CommandPatternSelectorProps> = ({
 }) => {
 	const { t } = useTranslation()
 	const [isExpanded, setIsExpanded] = useState(false)
-	const [editingStates, setEditingStates] = useState<Record<string, { isEditing: boolean; value: string }>>({})
+	const [editingStates, setEditingStates] = useState<ReadonlyMap<string, { isEditing: boolean; value: string }>>(
+		new Map(),
+	)
 
 	// Create a combined list with full command first, then patterns
 	const allPatterns = useMemo(() => {
@@ -52,15 +54,14 @@ export const CommandPatternSelector: React.FC<CommandPatternSelectorProps> = ({
 	}
 
 	const getEditState = (pattern: string) => {
-		return editingStates[pattern] || { isEditing: false, value: pattern }
+		return editingStates.get(pattern) || { isEditing: false, value: pattern }
 	}
 
 	const setEditState = (pattern: string, isEditing: boolean, value?: string) => {
-		setEditingStates((prev) => ({
-			...prev,
+		setEditingStates((prev) =>
 			// Leaving the field keeps what was typed; an empty pattern falls back to the original
-			[pattern]: { isEditing, value: value ?? (prev[pattern]?.value.trim() || pattern) },
-		}))
+			new Map(prev).set(pattern, { isEditing, value: value ?? (prev.get(pattern)?.value.trim() || pattern) }),
+		)
 	}
 
 	return (

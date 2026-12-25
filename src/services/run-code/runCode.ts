@@ -47,9 +47,9 @@ function quotePath(p: string): string {
 				`Please rename the file to remove special characters like &, |, ;, <, >, $, \`, !.`,
 		)
 	}
-	// Quotes and backticks were rejected above. Outside Windows a backslash is part of the name and has to
-	// be escaped: at the end of the path it would otherwise escape the closing quote.
-	return `"${process.platform === "win32" ? p : p.replace(/\\/g, "\\\\")}"`
+	// Quotes and backticks were rejected above. Where a backslash is not the separator it is part of the name
+	// and has to be escaped: at the end of the path it would otherwise escape the closing quote.
+	return `"${path.sep === "\\" ? p : p.replace(/\\/g, "\\\\")}"`
 }
 
 /**

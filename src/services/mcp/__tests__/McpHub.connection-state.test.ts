@@ -124,6 +124,21 @@ describe("McpHub connection state", () => {
 		expect(hub.connections.map((connection) => connection.server.status)).toEqual(["connected"])
 	}, 20_000)
 
+	it("does not bring back a server that is removed while its failed connection closes", async () => {
+		await start({})
+		const failing = { command: "node", args: ["-e", "process.exit(3)"] }
+		const connecting = hub.connectToServer("demo", hub["validateServerConfig"](failing, "demo"), "global")
+		connecting.catch(() => {})
+		await vi.waitFor(() => expect(hub.findConnection("demo")?.server.status).toBe("disconnected"), {
+			timeout: 5_000,
+			interval: 1,
+		})
+		await hub.deleteConnection("demo", "global")
+
+		await expect(connecting).rejects.toThrow()
+		expect(hub.connections).toEqual([])
+	}, 20_000)
+
 	it("does not reconnect a server whose configuration did not change", async () => {
 		process.env.MCP_TEST_VALUE = "value"
 		const config = server({ env: { VALUE: "${env:MCP_TEST_VALUE}" } })

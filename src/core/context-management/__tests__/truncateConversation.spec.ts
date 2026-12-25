@@ -8,6 +8,7 @@ vi.mock("@njust-ai/telemetry", () => ({
 }))
 
 import { truncateConversation, MAX_CONSECUTIVE_COMPACT_FAILURES } from "../index"
+import { getEffectiveApiHistory } from "../../condense"
 import type { ApiMessage } from "../../task-persistence/apiMessages"
 
 function makeMsg(role: string, content: string, index: number): ApiMessage {
@@ -220,5 +221,30 @@ describe("truncateConversation", () => {
 		const taggedMessages = result.messages.filter((msg) => msg.truncationParent === result.truncationId)
 
 		expect(result.messagesRemoved).toBe(taggedMessages.length)
+	})
+
+	it("never separates a tool call from its result in a short conversation with a summary", () => {
+		const result = (toolId: string, ts: number): ApiMessage => ({
+			role: "user",
+			content: [{ type: "tool_result", tool_use_id: toolId, content: "ok" }],
+			ts,
+		})
+		const messages: ApiMessage[] = [
+			{ ...makeMsg("user", "summary", 0), isSummary: true, condenseId: "c" },
+			makeMsg("user", "restored files", 1),
+			makeToolUseMsg("assistant", "read_file", "t1", 2),
+			result("t1", 3),
+			makeToolUseMsg("assistant", "read_file", "t2", 4),
+			result("t2", 5),
+		]
+
+		const truncated = truncateConversation(messages, 0.5, "task-1")
+
+		const visible = truncated.messages.filter((m) => !m.truncationParent && !m.isTruncationMarker)
+		expect(visible).toEqual([messages[0], messages[4], messages[5]])
+		expect(truncated.messagesRemoved).toBe(3)
+		// Histories that were saved with a separated pair have to work as well
+		const saved = truncated.messages.map((m) => (m.ts === 3 ? messages[3]! : m))
+		expect(getEffectiveApiHistory(saved)).not.toContainEqual(messages[3])
 	})
 })

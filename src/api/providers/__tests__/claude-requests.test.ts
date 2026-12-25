@@ -137,6 +137,18 @@ describe("Claude requests", () => {
 			expect(body(1).messages[1].content).toEqual([text("Reading"), toolUse])
 		})
 
+		it("retries without a thinking budget while tool results are sent", async () => {
+			fetchMock.mockImplementationOnce(async () => refused("Expected `thinking`, but found `tool_use`"))
+			const withoutThinking = toolLoop.map((message) =>
+				message.role === "assistant" ? { ...message, content: [text("Reading"), toolUse] } : message,
+			)
+
+			await run(create({ enableReasoningEffort: true }), withoutThinking)
+
+			expect(body(0).thinking).toMatchObject({ type: "enabled" })
+			expect(body(1)).not.toHaveProperty("thinking")
+		})
+
 		it("does not repeat requests refused for another reason", async () => {
 			fetchMock.mockImplementation(async () => refused("max_tokens is too large"))
 

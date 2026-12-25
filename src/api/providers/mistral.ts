@@ -125,6 +125,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			throw apiError
 		}
 
+		const toolCallIndexes = new Map<string, number>()
 		for await (const event of response) {
 			const delta = event.data.choices[0]?.delta
 
@@ -161,9 +162,19 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 				for (let i = 0; i < toolCalls.length; i++) {
 					const toolCall = toolCalls[i]
 					const args = toolCall!.function?.arguments
+					let index = hasIndexes ? (toolCall!.index ?? i) : i
+					// The SDK also fills in "null" for a missing id. A new id under a used index is another call.
+					const id = toolCall!.id === "null" ? undefined : toolCall!.id
+					if (id) {
+						const usedIndexes = [...toolCallIndexes.values()]
+						index =
+							toolCallIndexes.get(id) ??
+							(usedIndexes.includes(index) ? Math.max(...usedIndexes) + 1 : index)
+						toolCallIndexes.set(id, index)
+					}
 					yield {
 						type: "tool_call_partial",
-						index: hasIndexes ? (toolCall!.index ?? i) : i,
+						index,
 						id: toolCall!.id,
 						name: toolCall!.function?.name,
 						arguments: typeof args === "string" || args === undefined ? args : JSON.stringify(args),

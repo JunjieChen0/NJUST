@@ -1,5 +1,4 @@
 import type { TaskLike, TodoItem } from "@njust-ai/types"
-import { NJUST_AIEventName } from "@njust-ai/types"
 
 import type { IMcpHubClient } from "../../../services/mcp/interfaces/IMcpHubClient"
 import type { IMcpHubService } from "../../../services/mcp/interfaces/IMcpHubService"
@@ -54,16 +53,6 @@ export interface ITaskHost extends IMcpHubClient, ITaskUINotifier {
 	convertToWebviewUri(filePath: string): string
 
 	createDiffViewProvider?(cwd: string, task: unknown): ITaskDiffViewProvider
-
-	on(
-		event: NJUST_AIEventName.ProviderProfileChanged,
-		listener: (config: { name: string; provider?: string }) => void | Promise<void>,
-	): void
-
-	off(
-		event: NJUST_AIEventName.ProviderProfileChanged,
-		listener: (config: { name: string; provider?: string }) => void | Promise<void>,
-	): void
 
 	compileLocal?(cwd: string): Promise<{ success: boolean; output: string }>
 }

@@ -634,7 +634,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		this.initialStatus = initialStatus
 		this.allowedTools = allowedTools ? new Set(allowedTools) : undefined
 		this.maxTurns = typeof maxTurns === "number" && maxTurns > 0 ? Math.floor(maxTurns) : undefined
-		this.modeHandler = new TaskModeHandler(this)
+		this.modeHandler = new TaskModeHandler()
 
 		if (historyItem) {
 			this.modeHandler.initializeFromHistory(historyItem)
@@ -660,8 +660,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 
 		this.messageQueueService.on("stateChanged", this.messageQueueStateChangedHandler)
-
-		this.modeHandler.setupListener(host)
 
 		// Set up diff strategy
 		this.diffStrategy = new MultiSearchReplaceDiffStrategy()

@@ -648,7 +648,13 @@ export class NativeToolCallFormatter {
 					if (args.question !== undefined && args.follow_up !== undefined) {
 						nativeArgs = {
 							question: args.question,
-							follow_up: args.follow_up,
+							follow_up: Array.isArray(args.follow_up)
+								? args.follow_up.map((item: unknown) =>
+										item && typeof item === "object"
+											? NativeToolCallFormatter.omitNullArgs(item as Record<string, unknown>)
+											: item,
+									)
+								: args.follow_up,
 						} as NativeArgsFor<TName>
 					}
 					break

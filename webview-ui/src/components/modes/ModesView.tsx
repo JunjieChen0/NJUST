@@ -947,7 +947,10 @@ const ModesView = () => {
 															auth: isKeyUnchanged
 																? existing.auth
 																: {
-																		...existing?.auth,
+																		// Without the secrets of the previous sign-in type
+																		apiKeyHeader: existing?.auth?.apiKeyHeader,
+																		deviceTokenSource:
+																			existing?.auth?.deviceTokenSource,
 																		type: profileFormApiKey
 																			? "api-key"
 																			: "device-token",

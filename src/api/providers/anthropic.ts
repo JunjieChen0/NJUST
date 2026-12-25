@@ -151,13 +151,13 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 			const thinkingBlocks = new ThinkingBlockCollector()
 			this.lastThinkingBlocks = thinkingBlocks
 
-			const stream = await withThinkingFallback(sanitizedMessages, (requestMessages) =>
+			const stream = await withThinkingFallback(sanitizedMessages, (requestMessages, canUseBudget) =>
 				this.client.messages.create(
 					{
 						model: modelId,
 						max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
 						temperature,
-						thinking,
+						thinking: canUseBudget || thinking?.type !== "enabled" ? thinking : undefined,
 						system: cachesPrompt
 							? systemBlocksWithCache
 							: systemBlocksWithCache.map(({ text, type }) => ({ text, type })),

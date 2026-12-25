@@ -758,7 +758,7 @@ describe("CangjieRefactoringProvider", () => {
 			mockReaddirSync.mockReturnValue(["B.cj"])
 			mockFindFiles.mockResolvedValue([{ fsPath: "/workspace/src/other/B.cj" }])
 			mockOpenTextDocument.mockResolvedValue({
-				getText: () => "import demo.foo.reset\nimport demo.foo.{A, reset}\n",
+				getText: () => "import demo.foo.reset\nimport demo.foo.{A, reset}\n/*\nimport demo.foo.A\n*/\n",
 			})
 
 			await provider.moveFile({ fsPath: "/workspace/src/foo/A.cj" })

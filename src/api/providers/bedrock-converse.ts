@@ -235,18 +235,29 @@ export async function* bedrockCreateMessageInner(
 	// Build payload with optional service_tier at top level
 	// Service tier is a top-level parameter per AWS documentation, NOT inside additionalModelRequestFields
 	// https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html
-	const buildPayload = ({ messages, system }: ReturnType<typeof format>): BedrockPayloadWithServiceTier => ({
-		modelId: modelConfig.id,
-		messages,
-		system,
-		inferenceConfig,
-		...(additionalModelRequestFields && { additionalModelRequestFields }),
-		// Add anthropic_version at top level when using thinking features
-		...(thinkingEnabled && { anthropic_version: "bedrock-2023-05-31" }),
-		toolConfig,
-		// Add service_tier as a top-level parameter (not inside additionalModelRequestFields)
-		...(useServiceTier && { service_tier: handler.options.awsBedrockServiceTier }),
-	})
+	const buildPayload = (
+		{ messages, system }: ReturnType<typeof format>,
+		canUseBudget: boolean,
+	): BedrockPayloadWithServiceTier => {
+		const usesThinking = thinkingEnabled && (canUseBudget || adaptiveThinkingOnly)
+		const modelFields = Object.fromEntries(
+			Object.entries(additionalModelRequestFields ?? {}).filter(
+				([field]) => usesThinking || field !== "thinking",
+			),
+		) as BedrockAdditionalModelFields
+		return {
+			modelId: modelConfig.id,
+			messages,
+			system,
+			inferenceConfig,
+			...(Object.keys(modelFields).length > 0 && { additionalModelRequestFields: modelFields }),
+			// Add anthropic_version at top level when using thinking features
+			...(usesThinking && { anthropic_version: "bedrock-2023-05-31" }),
+			toolConfig,
+			// Add service_tier as a top-level parameter (not inside additionalModelRequestFields)
+			...(useServiceTier && { service_tier: handler.options.awsBedrockServiceTier }),
+		}
+	}
 
 	// Create AbortController with configurable timeout (from VSCode settings, default 300s)
 	const controller = new AbortController()
@@ -259,10 +270,13 @@ export async function* bedrockCreateMessageInner(
 
 		const abortSignal = metadata?.signal ? AbortSignal.any([metadata.signal, controller.signal]) : controller.signal
 		const thinkingBlocks = handler.startThinkingBlocks()
-		const response = (await withThinkingFallback(sendableMessages, (requestMessages) =>
+		const response = (await withThinkingFallback(sendableMessages, (requestMessages, canUseBudget) =>
 			handler.client.send(
 				new ConverseStreamCommand(
-					buildPayload(requestMessages === sendableMessages ? formatted : format(requestMessages)),
+					buildPayload(
+						requestMessages === sendableMessages ? formatted : format(requestMessages),
+						canUseBudget,
+					),
 				),
 				{ abortSignal },
 			),

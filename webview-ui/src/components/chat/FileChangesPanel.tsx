@@ -23,6 +23,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 	const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
 	const [finalContentByPath, setFinalContentByPath] = useState<ReadonlyMap<string, string | null>>(new Map())
 	const pendingPathsRef = useRef<Set<string>>(new Set())
+	const requestIdRef = useRef(crypto.randomUUID())
 
 	const fileChanges = useMemo(() => fileChangesFromMessages(clineMessages), [clineMessages])
 	const taskTs = clineMessages?.[0]?.ts
@@ -36,6 +37,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 	useEffect(() => {
 		setFinalContentByPath(new Map())
 		pendingPathsRef.current = new Set()
+		requestIdRef.current = crypto.randomUUID() // Answers that are still under way are out of date
 	}, [taskTs, fileChanges.length])
 
 	// Group by path so we show one row per file (multiple edits to same file combined for display)
@@ -83,7 +85,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 				!pendingPathsRef.current.has(lookupPath)
 			) {
 				pendingPathsRef.current.add(lookupPath)
-				vscode.postMessage({ type: "readFileContent", text: lookupPath })
+				vscode.postMessage({ type: "readFileContent", text: lookupPath, requestId: requestIdRef.current })
 			}
 		}
 	}, [expandedPaths, byPath, finalContentByPath])
@@ -92,7 +94,11 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 	useEffect(() => {
 		const handler = (event: MessageEvent) => {
 			const message: ExtensionMessage = event.data
-			if (message.type === "fileContent" && message.fileContent?.path != null) {
+			if (
+				message.type === "fileContent" &&
+				message.fileContent?.path != null &&
+				message.requestId === requestIdRef.current
+			) {
 				const fc = message.fileContent
 				pendingPathsRef.current.delete(fc.path)
 				setFinalContentByPath((prev) => new Map(prev).set(fc.path, fc.content ?? null))

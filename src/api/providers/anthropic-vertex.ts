@@ -120,11 +120,12 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		 */
 		const buildParams = (
 			requestMessages: Anthropic.Messages.MessageParam[],
+			canUseBudget: boolean,
 		): Anthropic.Messages.MessageCreateParamsStreaming => ({
 			model: id,
 			max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
 			temperature,
-			thinking,
+			thinking: canUseBudget || thinking?.type !== "enabled" ? thinking : undefined,
 			// Cache the system prompt if caching is enabled.
 			system: supportsPromptCache
 				? [{ text: systemPrompt, type: "text" as const, cache_control: { type: "ephemeral" } }]
@@ -145,8 +146,8 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		const thinkingBlocks = new ThinkingBlockCollector()
 		this.lastThinkingBlocks = thinkingBlocks
 
-		const stream = await withThinkingFallback(sanitizedMessages, (requestMessages) =>
-			this.client.messages.create(buildParams(requestMessages), requestOptions),
+		const stream = await withThinkingFallback(sanitizedMessages, (requestMessages, canUseBudget) =>
+			this.client.messages.create(buildParams(requestMessages, canUseBudget), requestOptions),
 		)
 
 		const usage = new AnthropicUsageTracker()

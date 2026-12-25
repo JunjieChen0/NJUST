@@ -262,7 +262,10 @@ export async function downloadAndVerify(
 		redirect: "follow",
 	})
 
+	// An open connection keeps the process alive
+	const cancelDownload = async () => response.body?.cancel().catch(() => {})
 	if (!response.ok) {
+		await cancelDownload()
 		throw new Error(`Failed to download tarball (HTTP ${response.status})`)
 	}
 
@@ -272,6 +275,7 @@ export async function downloadAndVerify(
 
 	const contentLength = Number(response.headers.get("content-length") ?? 0)
 	if (contentLength > 0 && contentLength !== expectedSize) {
+		await cancelDownload()
 		throw new Error(`Content-Length mismatch: expected ${expectedSize}, got ${contentLength}`)
 	}
 
@@ -297,6 +301,8 @@ export async function downloadAndVerify(
 	}
 
 	const file = fsSync.createWriteStream(tarballPath)
+	// Also ends a read that is waiting for the server, which would hold up the pipeline
+	file.once("error", () => void reader.cancel().catch(() => {}))
 	const fileClosed = new Promise<void>((resolve) => file.once("close", resolve))
 	try {
 		await pipeline(readChunks, file)

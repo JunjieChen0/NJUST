@@ -4,10 +4,7 @@ import { TaskModeHandler } from "../TaskModeHandler"
 
 describe("TaskModeHandler", () => {
 	it("makes an explicit delegated mode available synchronously and does not overwrite it", async () => {
-		const handler = new TaskModeHandler({
-			cancelCurrentRequest: vi.fn(),
-			updateApiConfiguration: vi.fn(),
-		})
+		const handler = new TaskModeHandler()
 		const host = {
 			getState: vi.fn().mockResolvedValue({ mode: "cloud-agent", currentApiConfigName: "default" }),
 			log: vi.fn(),

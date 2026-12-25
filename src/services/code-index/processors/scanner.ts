@@ -169,6 +169,10 @@ export class DirectoryScanner implements IDirectoryScanner {
 					// Process embeddings if configured
 					if (this.embedder && this.qdrantClient) {
 						const embeddableBlocks = blocks.filter((block) => block.content.trim())
+						// Another scan may be writing to the same index by now
+						if (signal?.aborted) {
+							throw new DOMException("Indexing aborted", "AbortError")
+						}
 
 						// Mark the file before touching its points. If this scan fails or stops
 						// before all new blocks are written, the next scan re-indexes the file
@@ -244,6 +248,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 											scanWorkspace,
 											onError,
 											onBlocksIndexed,
+											signal,
 										),
 									)
 									activeBatchPromises.add(batchPromise)
@@ -326,6 +331,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 						scanWorkspace,
 						onError,
 						onBlocksIndexed,
+						signal,
 					),
 				)
 				activeBatchPromises.add(batchPromise)
@@ -444,6 +450,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 		scanWorkspace: string,
 		onError?: (error: Error) => void,
 		onBlocksIndexed?: (indexedCount: number) => void,
+		signal?: AbortSignal,
 	): Promise<void> {
 		if (batchBlocks.length === 0) return
 
@@ -452,10 +459,13 @@ export class DirectoryScanner implements IDirectoryScanner {
 		let lastError: Error | null = null
 
 		while (attempts < MAX_BATCH_RETRIES && !success) {
+			if (signal?.aborted) return
 			attempts++
 			try {
 				// Create embeddings for batch
 				const { embeddings } = await this.embedder.createEmbeddings(batchTexts)
+				// After a change of the model, the index no longer takes these vectors
+				if (signal?.aborted) return
 
 				// Prepare points for Qdrant
 				const points = batchBlocks.map((block, index) => {
@@ -496,7 +506,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 		}
 
 		// Outside the retry loop so a retried batch never double-counts its blocks
-		if (success) {
+		if (success && !signal?.aborted) {
 			await this.markBlocksWritten(batchFilePaths, pendingFiles)
 		}
 

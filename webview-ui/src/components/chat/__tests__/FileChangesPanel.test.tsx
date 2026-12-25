@@ -37,11 +37,16 @@ const edit = (ts: number): ClineMessage => ({
 })
 const reads = () =>
 	vi.mocked(vscode.postMessage).mock.calls.filter(([message]) => message.type === "readFileContent").length
-const answerRead = () =>
+const lastRequestId = () =>
+	vi
+		.mocked(vscode.postMessage)
+		.mock.calls.map(([message]) => message)
+		.findLast(({ type }) => type === "readFileContent")?.requestId
+const answerRead = (requestId = lastRequestId()) =>
 	act(() => {
 		window.dispatchEvent(
 			new MessageEvent("message", {
-				data: { type: "fileContent", fileContent: { path: "a.ts", content: "new" } },
+				data: { type: "fileContent", requestId, fileContent: { path: "a.ts", content: "new" } },
 			}),
 		)
 	})
@@ -66,5 +71,19 @@ describe("FileChangesPanel", () => {
 
 		rerender(<FileChangesPanel clineMessages={[task(9), edit(10)]} />)
 		expect(screen.getByTestId("file-row")).toHaveAttribute("data-expanded", "false")
+	})
+
+	it("ignores content that was read before the last edit", () => {
+		const { rerender } = render(<FileChangesPanel clineMessages={[task(1), edit(2)]} />)
+		fireEvent.click(screen.getByText("chat:fileChangesInConversation.header"))
+		fireEvent.click(screen.getByTestId("file-row"))
+		const outdated = lastRequestId()
+		fireEvent.click(screen.getByTestId("file-row"))
+		rerender(<FileChangesPanel clineMessages={[task(1), edit(2), edit(3)]} />)
+		answerRead(outdated)
+
+		fireEvent.click(screen.getByTestId("file-row"))
+
+		expect(reads()).toBe(2)
 	})
 })

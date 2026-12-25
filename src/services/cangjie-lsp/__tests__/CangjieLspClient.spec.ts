@@ -629,7 +629,10 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		expect(mockClientInstances).toHaveLength(3)
 		expect(mockClientInstances.map(({ stop }) => stop.mock.calls.length)).toEqual([1, 1, 0])
 
+		// The restart waits for the running server to stop when the extension shuts down
+		const restarting = client.restart()
 		await client.dispose()
+		await restarting
 		await client.restart()
 		expect(mockClientInstances).toHaveLength(3)
 	})

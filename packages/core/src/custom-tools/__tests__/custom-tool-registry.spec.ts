@@ -377,6 +377,41 @@ describe("CustomToolRegistry", () => {
 			expect(result.loaded).toContain("unique_override") // From override (stale).
 		}, 60000)
 
+		it("keeps the order of the directories when one of them changes", async () => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), "custom-tools-"))
+			const [globalDir, projectDir] = ["global", "project"].map((name) => path.join(root, name))
+			const directories = [globalDir!, projectDir!]
+			let modified = Date.now() / 1000
+			const write = (directory: string, description: string) => {
+				const file = path.join(directory, "tool.js")
+				fs.writeFileSync(
+					file,
+					`export const tool = { name: "shared", description: "${description}", execute: async () => "" }`,
+				)
+				modified += 10
+				fs.utimesSync(file, modified, modified)
+			}
+			try {
+				directories.forEach((directory) => fs.mkdirSync(directory))
+				write(globalDir!, "global")
+				write(projectDir!, "project")
+				await registry.loadFromDirectoriesIfStale(directories)
+				write(globalDir!, "global 2")
+				await registry.loadFromDirectoriesIfStale(directories)
+				expect(registry.get("shared")?.description).toBe("project")
+
+				fs.rmSync(projectDir!, { recursive: true })
+				await registry.loadFromDirectoriesIfStale(directories)
+				expect(registry.get("shared")?.description).toBe("global 2")
+
+				// A file where the directory should be
+				fs.writeFileSync(projectDir!, "")
+				await expect(registry.loadFromDirectoriesIfStale(directories)).resolves.toBeDefined()
+			} finally {
+				fs.rmSync(root, { recursive: true, force: true })
+			}
+		}, 60000)
+
 		it("reloads an edited file and forgets a deleted one", async () => {
 			const directory = fs.mkdtempSync(path.join(os.tmpdir(), "custom-tools-"))
 			const file = path.join(directory, "tool.js")

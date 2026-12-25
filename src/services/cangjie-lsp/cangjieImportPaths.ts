@@ -49,7 +49,10 @@ export function rewriteImportGroups(source: string, mapPath: (path: string) => s
 		/^([ \t]*(?:\w+[ \t]+)?import\s+)(?:([\w.]+)\s*\.\s*)?(\{[^}]*\})/gm,
 	)
 	const edits: ImportGroupEdit[] = []
-	for (const { index, 0: whole, 1: keyword = "", 2: parent, 3: braces = "" } of groups) {
+	for (const { index, 0: whole, 1: lead = "", 2: parent, 3: braces = "" } of groups) {
+		// The indentation can be a comment, which is blank here
+		const keyword = lead.trimStart()
+		const start = index + lead.length - keyword.length
 		const prefix = parent ? `${parent}.` : ""
 		const before = parseImportGroup(braces).map(({ path, alias }) => ({ path: prefix + path, alias }))
 		const after = before.flatMap(({ path, alias }) => mapPath(path).map((mapped) => ({ path: mapped, alias })))
@@ -59,11 +62,9 @@ export function rewriteImportGroups(source: string, mapPath: (path: string) => s
 		const items = inGroup.map(({ path, alias }) => path.slice(prefix.length) + alias).join(", ")
 		const lines = [
 			...(items ? [`${keyword}${prefix}{${items}}`] : []),
-			...after
-				.filter((item) => !inGroup.includes(item))
-				.map(({ path, alias }) => `${keyword.trimStart()}${path}${alias}`),
+			...after.filter((item) => !inGroup.includes(item)).map(({ path, alias }) => `${keyword}${path}${alias}`),
 		]
-		edits.push({ start: index, end: index + whole.length, text: lines.join("\n") })
+		edits.push({ start, end: index + whole.length, text: lines.join("\n") })
 	}
 	return edits
 }

@@ -93,7 +93,8 @@ async function handleRefreshCustomTools(context: MessageHandlerContext, _message
 		// Require workspace trust before loading project-local custom tools.
 		const experiments = getGlobalState("experiments")
 		const isTrusted = experiments?.customToolsWorkspaceTrusted ?? vscode.workspace.isTrusted ?? false
-		if (experiments?.customTools && !isTrusted) {
+		// Loading runs the files, and the settings page asks for it before the user saves the setting.
+		if (!isTrusted) {
 			await provider.postMessageToWebview({
 				type: "customToolsResult",
 				tools: [],
@@ -384,11 +385,11 @@ async function handleOpenCommandFile(context: MessageHandlerContext, message: We
 		if (message.text) {
 			const command = await findListedCommand(context, message)
 			const source = message.values?.source
-			// The list also contains skills
-			const skill =
-				source === "global" || source === "project"
-					? provider.getSkillsManager()?.findSkillByNameAndSource(message.text, source)
-					: undefined
+			// The list also contains the skills of the current mode
+			const skill = provider
+				.getSkillsManager()
+				?.getSkillsForMode(await context.getCurrentMode())
+				.find(({ name, source: skillSource }) => name === message.text && skillSource === source)
 			const filePath = command?.filePath ?? skill?.path
 			if (filePath) {
 				void openFile(filePath)

@@ -589,8 +589,12 @@ function pickBestSamePriority(best: CjcErrorPattern, p: CjcErrorPattern): CjcErr
 /** The compiler's own words: quoted source lines and, next to errors, warnings must not pick the category. */
 function diagnosticText(output: string): string {
 	const blocks = splitCjcOutput(output)
-	const errors = blocks.filter((block) => block.severity === "error")
-	return (errors.length > 0 ? errors : blocks).map((block) => block.message).join("\n")
+	const errors = blocks.filter(({ severity }) => severity === "error")
+	// cjpm reports its own errors as `Error: …`, without a severity that the parser knows.
+	const unmarked = blocks.filter(({ severity }) => !severity)
+	const hasUnmarkedError = unmarked.some(({ location, text }) => location || /^\s*Error: /m.test(text))
+	const relevant = errors.length > 0 ? errors : hasUnmarkedError ? unmarked : blocks
+	return relevant.map((block) => block.message).join("\n")
 }
 
 /** Single best pattern for a message (highest priority, then earlier in {@link CJC_ERROR_PATTERNS}). */

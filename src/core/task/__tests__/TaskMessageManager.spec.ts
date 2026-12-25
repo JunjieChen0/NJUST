@@ -455,7 +455,7 @@ describe("TaskMessageManager", () => {
 		let resolveState!: (state: { mode: string; currentApiConfigName: string }) => void
 		const state = new Promise<{ mode: string; currentApiConfigName: string }>((resolve) => (resolveState = resolve))
 		const host = asMock<ITaskHost>({ getState: vi.fn(() => state), log: vi.fn() })
-		const modeHandler = new TaskModeHandler({ cancelCurrentRequest: vi.fn(), updateApiConfiguration: vi.fn() })
+		const modeHandler = new TaskModeHandler()
 		modeHandler.initializeAsync(host)
 		const manager = new TaskMessageManager(
 			createContext({

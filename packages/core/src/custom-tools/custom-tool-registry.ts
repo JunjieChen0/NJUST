@@ -152,28 +152,20 @@ export class CustomToolRegistry {
 	}
 
 	async loadFromDirectoryIfStale(toolDir: string): Promise<LoadResult> {
-		if (!fs.existsSync(toolDir)) {
-			this.lastLoaded.delete(toolDir)
-			return this.loadFromDirectory(toolDir) // Forgets the tools of the deleted directory
-		}
-
-		const lastLoaded = this.lastLoaded.get(toolDir)
-		const modifiedAt = this.getLastModified(toolDir)
-		const isStale = lastLoaded ? modifiedAt > lastLoaded : true
-
-		if (isStale) {
-			this.lastLoaded.set(toolDir, modifiedAt)
-			return this.loadFromDirectory(toolDir)
-		}
-
-		return { loaded: this.list(), failed: [] }
+		return this.loadFromDirectoriesIfStale([toolDir])
 	}
 
-	/** Editing a file in place does not change the modification time of its directory. */
+	/** Editing a file in place does not change the modification time of its directory. 0 when it cannot be read. */
 	private getLastModified(toolDir: string): number {
-		const files = fs.readdirSync(toolDir).filter((f) => f.endsWith(".ts") || f.endsWith(".js"))
-		const paths = [toolDir, ...files.map((file) => path.join(toolDir, file))]
-		return Math.max(...paths.map((p) => fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0))
+		try {
+			if (!fs.existsSync(toolDir)) return 0
+			const files = fs.readdirSync(toolDir).filter((f) => f.endsWith(".ts") || f.endsWith(".js"))
+			const paths = [toolDir, ...files.map((file) => path.join(toolDir, file))]
+			return Math.max(...paths.map((p) => fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0))
+		} catch (error) {
+			logger.debug("CustomToolRegistry", `Cannot read ${toolDir}`, error)
+			return 0
+		}
 	}
 
 	async loadFromDirectories(toolDirs: string[]): Promise<LoadResult> {
@@ -188,16 +180,15 @@ export class CustomToolRegistry {
 		return result
 	}
 
+	/** A tool replaces one with the same name from an earlier directory, so a change in one of them reloads all. */
 	async loadFromDirectoriesIfStale(toolDirs: string[]): Promise<LoadResult> {
-		const result: LoadResult = { loaded: [], failed: [] }
-
-		for (const toolDir of toolDirs) {
-			const dirResult = await this.loadFromDirectoryIfStale(toolDir)
-			result.loaded.push(...dirResult.loaded)
-			result.failed.push(...dirResult.failed)
+		const modifiedTimes = toolDirs.map((toolDir) => this.getLastModified(toolDir))
+		if (toolDirs.every((toolDir, i) => this.lastLoaded.get(toolDir) === modifiedTimes[i])) {
+			return { loaded: this.list(), failed: [] }
 		}
 
-		return result
+		toolDirs.forEach((toolDir, i) => this.lastLoaded.set(toolDir, modifiedTimes[i]!))
+		return this.loadFromDirectories(toolDirs)
 	}
 
 	register(definition: CustomToolDefinition, source?: string): void {

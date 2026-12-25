@@ -746,9 +746,6 @@ export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
 		const summaryIndex = messages.indexOf(lastSummary)
 		const workingWindow = messages.slice(summaryIndex).filter((msg) => !msg.isSummary && !msg.condenseParent)
 
-		let effectiveMessages = [...allSummaries, ...workingWindow]
-		effectiveMessages = filterOrphanToolResults(effectiveMessages)
-
 		// Still need to filter out any truncated messages within this range
 		// (the marker itself can lie before the last summary)
 		const existingTruncationIds = new Set<string>()
@@ -758,13 +755,10 @@ export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
 			}
 		}
 
-		return effectiveMessages.filter((msg) => {
-			// Filter out truncated messages if their truncation marker exists
-			if (msg.truncationParent && existingTruncationIds.has(msg.truncationParent)) {
-				return false
-			}
-			return true
-		})
+		const effectiveMessages = [...allSummaries, ...workingWindow].filter(
+			(msg) => !(msg.truncationParent && existingTruncationIds.has(msg.truncationParent)),
+		)
+		return filterOrphanToolResults(effectiveMessages)
 	}
 
 	// No summary - filter based on condenseParent and truncationParent as before

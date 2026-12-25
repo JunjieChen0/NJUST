@@ -160,7 +160,6 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 
 export class NativeOllamaHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
-	private client: Ollama | undefined
 	protected models: Record<string, ModelInfo> = {}
 
 	constructor(options: ApiHandlerOptions) {
@@ -168,28 +167,26 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		this.options = options
 	}
 
-	private ensureClient(): Ollama {
-		if (!this.client) {
-			try {
-				const clientOptions: OllamaOptions = {
-					host: this.options.ollamaBaseUrl || "http://localhost:11434",
-					// Note: The ollama npm package handles timeouts internally
-				}
-
-				// Add API key if provided (for Ollama cloud or authenticated instances)
-				if (this.options.ollamaApiKey) {
-					clientOptions.headers = {
-						Authorization: `Bearer ${this.options.ollamaApiKey}`,
-					}
-				}
-
-				this.client = new Ollama(clientOptions)
-			} catch (error: unknown) {
-				const message = getErrorMessage(error)
-				throw new Error(`Error creating Ollama client: ${redactApiSecrets(message)}`)
+	/** One client per request: it keeps every stream that was aborted. */
+	private createClient(): Ollama {
+		try {
+			const clientOptions: OllamaOptions = {
+				host: this.options.ollamaBaseUrl || "http://localhost:11434",
+				// Note: The ollama npm package handles timeouts internally
 			}
+
+			// Add API key if provided (for Ollama cloud or authenticated instances)
+			if (this.options.ollamaApiKey) {
+				clientOptions.headers = {
+					Authorization: `Bearer ${this.options.ollamaApiKey}`,
+				}
+			}
+
+			return new Ollama(clientOptions)
+		} catch (error: unknown) {
+			const message = getErrorMessage(error)
+			throw new Error(`Error creating Ollama client: ${redactApiSecrets(message)}`)
 		}
-		return this.client
 	}
 
 	/**
@@ -227,7 +224,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const client = this.ensureClient()
+		const client = this.createClient()
 		const { id: modelId } = await this.fetchModel()
 		const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
 
@@ -245,6 +242,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				}) as const,
 		)
 
+		const requestEnd = new AbortController()
 		try {
 			// Build options object conditionally
 			const chatOptions: OllamaChatOptions = {
@@ -256,6 +254,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				chatOptions.num_ctx = this.options.ollamaNumCtx
 			}
 
+			// The SDK cannot stop a request that is waiting for its first answer, so do not send it at all
+			metadata?.signal?.throwIfAborted()
 			const request = client.chat({
 				model: modelId,
 				messages: ollamaMessages,
@@ -263,7 +263,9 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				options: chatOptions,
 				tools: this.convertToolsToOllama(metadata?.tools),
 			})
-			const stream = await (metadata?.signal ? this.untilAborted(request, metadata.signal) : request)
+			const stream = await (metadata?.signal
+				? this.untilAborted(request, metadata.signal, requestEnd.signal)
+				: request)
 
 			let totalInputTokens = 0
 			let totalOutputTokens = 0
@@ -368,6 +370,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			// Re-wrap instead of a bare Error so `status` / `retryAfter` survive and
 			// the retry classifier can distinguish 4xx from transient failures.
 			throw handleProviderError(error, "Ollama", { messagePrefix: "streaming" })
+		} finally {
+			requestEnd.abort()
 		}
 	}
 
@@ -375,6 +379,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	private untilAborted(
 		request: Promise<AbortableAsyncIterator<ChatResponse>>,
 		signal: AbortSignal,
+		requestEnd: AbortSignal,
 	): Promise<AbortableAsyncIterator<ChatResponse>> {
 		return new Promise((resolve, reject) => {
 			const abort = () => {
@@ -384,7 +389,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				reject(signal.reason instanceof Error ? signal.reason : new Error("Ollama request aborted"))
 			}
 			if (signal.aborted) return abort()
-			signal.addEventListener("abort", abort, { once: true })
+			// Stays after the stream has started: aborting is what ends it
+			signal.addEventListener("abort", abort, { once: true, signal: requestEnd })
 			request.then(resolve, reject)
 		})
 	}
@@ -404,7 +410,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 
 	async completePrompt(prompt: string): Promise<string> {
 		try {
-			const client = this.ensureClient()
+			const client = this.createClient()
 			const { id: modelId } = await this.fetchModel()
 			const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
 

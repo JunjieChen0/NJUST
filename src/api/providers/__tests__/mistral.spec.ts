@@ -440,6 +440,27 @@ describe("MistralHandler", () => {
 			})
 		})
 
+		it("separates tool calls that arrive one by one without an index", async () => {
+			// The SDK fills in 0 for a missing index and "null" for a missing id
+			const call = (id: string, name: string, args: string) => ({
+				data: { choices: [{ delta: { toolCalls: [{ id, index: 0, function: { name, arguments: args } }] } }] },
+			})
+			mockCreate.mockImplementationOnce(async function* () {
+				yield call("call_1", "read_file", '{"path":"a"}')
+				yield call("call_2", "write_file", '{"path":"b"}')
+			})
+
+			const indexes: number[] = []
+			for await (const chunk of handler.createMessage(systemPrompt, messages, {
+				taskId: "t",
+				tools: mockTools,
+			})) {
+				if (chunk.type === "tool_call_partial") indexes.push(chunk.index)
+			}
+
+			expect(indexes).toEqual([0, 1])
+		})
+
 		it("should always set toolChoice to 'required' when tools are provided", async () => {
 			// Even if tool_choice is provided in metadata, we override it to "required"
 			const metadata: ApiHandlerCreateMessageMetadata = {

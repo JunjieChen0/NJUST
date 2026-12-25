@@ -341,7 +341,6 @@ export class CangjieLspClient {
 	/** Restarts run one after another, so that two of them cannot leave two servers behind. */
 	private queueRestart(): Promise<void> {
 		const restart = this.restartChain.then(async () => {
-			if (this.isDisposed) return
 			await this.stop()
 			await this.start()
 		})
@@ -371,6 +370,7 @@ export class CangjieLspClient {
 	 * workspaces that don't contain Cangjie code.
 	 */
 	async start(): Promise<void> {
+		if (this.isDisposed) return
 		const config = getConfig()
 
 		if (!config.enabled) {
@@ -553,6 +553,7 @@ export class CangjieLspClient {
 		const startTime = Date.now()
 		try {
 			await this.client.start()
+			if (this.isDisposed) return // dispose() stops it
 			const elapsed = Date.now() - startTime
 			this.extensionOutputChannel.appendLine(`[Perf] LSP server started in ${elapsed}ms`)
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Server started successfully.")
@@ -637,11 +638,7 @@ export class CangjieLspClient {
 
 		if (this.client) {
 			try {
-				// A server that is still starting cannot be stopped; start() returns the attempt in progress.
-				if (this.client.state === State.Starting) await this.client.start()
-				if (this.client.isRunning()) {
-					await this.client.stop()
-				}
+				await this.stopClient(this.client)
 			} catch (error) {
 				const message = getErrorMessage(error)
 				this.extensionOutputChannel.appendLine(`[CangjieLSP] Error stopping server: ${message}`)
@@ -652,6 +649,12 @@ export class CangjieLspClient {
 		this.fileWatcher?.dispose()
 		this.fileWatcher = undefined
 		this.setState("stopped")
+	}
+
+	private async stopClient(client: LanguageClient): Promise<void> {
+		// A server that is still starting cannot be stopped; start() returns the attempt in progress.
+		if (client.state === State.Starting) await client.start()
+		if (client.isRunning()) await client.stop()
 	}
 
 	async restart(): Promise<void> {
@@ -674,10 +677,10 @@ export class CangjieLspClient {
 		this.clientStateDisposable?.dispose()
 		this.clientStateDisposable = undefined
 
-		if (this.client?.isRunning()) {
+		if (this.client) {
 			try {
 				await Promise.race([
-					this.client.stop(),
+					this.stopClient(this.client),
 					new Promise((_, reject) => setTimeout(() => reject(new Error("LSP stop timeout")), 5_000)),
 				])
 			} catch {

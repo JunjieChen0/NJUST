@@ -138,16 +138,23 @@ export function stripThinkingBlocks<T extends { content?: unknown }>(messages: T
 	)
 }
 
+/** Whether the messages end with tool results, so that the model continues its last turn. */
+function continuesToolUse(messages: Anthropic.Messages.MessageParam[]): boolean {
+	const content = messages.at(-1)?.content
+	return Array.isArray(content) && content.some((block) => block.type === "tool_result")
+}
+
 /**
  * Sends the request again without thinking blocks if the API refuses them, for example because another
- * endpoint signed them earlier in the task.
+ * endpoint signed them earlier in the task. With a thinking budget, a turn that continues after tool
+ * results must start with a thinking block, so `canUseBudget` is false for a retry in such a turn.
  */
 export async function withThinkingFallback<T>(
 	messages: Anthropic.Messages.MessageParam[],
-	send: (messages: Anthropic.Messages.MessageParam[]) => Promise<T>,
+	send: (messages: Anthropic.Messages.MessageParam[], canUseBudget: boolean) => Promise<T>,
 ): Promise<T> {
 	try {
-		return await send(messages)
+		return await send(messages, true)
 	} catch (error) {
 		const { status, $metadata, message } = (error ?? {}) as {
 			status?: number
@@ -155,14 +162,15 @@ export async function withThinkingFallback<T>(
 			message?: string
 		}
 		const hasThinking = messages.some(({ content }) => Array.isArray(content) && content.some(isThinkingBlock))
+		const isContinuation = continuesToolUse(messages)
 		if (
-			!hasThinking ||
+			(!hasThinking && !isContinuation) ||
 			(status ?? $metadata?.httpStatusCode) !== 400 ||
 			!/signature|thinking/i.test(message ?? "")
 		) {
 			throw error
 		}
 		logger.warn("AnthropicStream", "Thinking blocks were refused; retrying without them", error)
-		return send(stripThinkingBlocks(messages))
+		return send(stripThinkingBlocks(messages), !isContinuation)
 	}
 }

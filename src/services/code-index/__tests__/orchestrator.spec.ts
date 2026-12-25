@@ -423,4 +423,47 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 	afterEach(() => {
 		vi.useRealTimers()
 	})
+
+	it.each(["leaves the finished run that replaced it alone", "reports a stop during its last step"])(
+		"%s",
+		async (name) => {
+			const orchestrator = new CodeIndexOrchestrator(
+				configManager,
+				stateManager,
+				workspacePath,
+				cacheManager,
+				vectorStore,
+				scanner,
+				fileWatcher,
+			)
+			const result = { stats: { processed: 1, skipped: 0 }, totalBlockCount: 0 }
+			if (name.startsWith("reports")) {
+				scanner.scanDirectory.mockResolvedValue(result)
+				vectorStore.hasIndexedData.mockResolvedValue(true)
+				vectorStore.markIndexingComplete.mockImplementation(async () => orchestrator.stopIndexing())
+				await orchestrator.startIndexing()
+				expect(orchestrator.state).toBe("Standby")
+				return
+			}
+
+			let endFirst = (_result: unknown) => {}
+			scanner.scanDirectory.mockImplementationOnce(() => new Promise((resolve) => (endFirst = resolve)))
+			scanner.scanDirectory.mockResolvedValue(result)
+			vectorStore.deleteCollection = vi.fn()
+			vectorStore.hasIndexedData.mockResolvedValue(true)
+			const first = orchestrator.startIndexing()
+			await vi.advanceTimersByTimeAsync(10)
+			orchestrator.stopIndexing()
+			await orchestrator.clearIndexData()
+			await orchestrator.startIndexing()
+			expect(orchestrator.state).toBe("Indexed")
+			fileWatcher.dispose.mockClear()
+
+			endFirst(undefined)
+			await first
+
+			expect(fileWatcher.dispose).not.toHaveBeenCalled()
+			expect(orchestrator.state).toBe("Indexed")
+		},
+	)
 })

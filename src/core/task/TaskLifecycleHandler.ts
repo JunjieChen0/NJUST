@@ -63,10 +63,6 @@ export interface TaskLifecycleHost {
 	persistentRetryHandler?: { cancel(): void } | undefined
 	/** Stops in-flight system build/test verification on abort and releases its resources on dispose. */
 	readonly cangjieVerification?: { cancel(): void; dispose(): void; onTaskResumed?(): Promise<string | undefined> }
-	readonly modeHandler: {
-		providerProfileChangeListener: ((...args: any[]) => void) | undefined
-		dispose(): void
-	}
 	messageQueueStateChangedHandler?: (() => void) | undefined
 	queuedMessageTimer?: ReturnType<typeof setTimeout> | undefined
 	rooIgnoreController?: { dispose(): void } | undefined
@@ -562,13 +558,6 @@ export class TaskLifecycleHandler {
 			t.cancelCurrentRequest()
 		} catch (error) {
 			logger.error("TaskLifecycleHandler", "Error cancelling current request:", error)
-			TelemetryService.reportError(error, TelemetryEventName.TASK_LIFECYCLE_ERROR)
-		}
-
-		try {
-			t.modeHandler.dispose()
-		} catch (error) {
-			logger.error("TaskLifecycleHandler", "Error removing provider profile change listener:", error)
 			TelemetryService.reportError(error, TelemetryEventName.TASK_LIFECYCLE_ERROR)
 		}
 

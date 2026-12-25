@@ -25,6 +25,36 @@ describe("apply-patch apply", () => {
 			expect(changes[0]).toMatchObject({ originalContent: "one\ntwo\n", newContent: "1\n2\n" })
 		})
 
+		it.each([
+			["a differently written path", { path: "src/a.txt", movePath: null }, "./src/a.txt", { path: "src/a.txt" }],
+			["a moved file", { path: "a.txt", movePath: "b.txt" }, "b.txt", { path: "a.txt", movePath: "b.txt" }],
+		])("combines updates of %s", async (_case, first, secondPath, expected) => {
+			const changes = await processAllHunks(
+				[
+					{ type: "UpdateFile", ...first, chunks: [replace("one", "1")] },
+					{ type: "UpdateFile", path: secondPath, movePath: null, chunks: [replace("two", "2")] },
+				],
+				async () => "one\ntwo\n",
+			)
+
+			expect(changes).toHaveLength(1)
+			expect(changes[0]).toMatchObject({ ...expected, newContent: "1\n2\n" })
+		})
+
+		it("updates a file that the same patch creates", async () => {
+			const changes = await processAllHunks(
+				[
+					{ type: "AddFile", path: "a.txt", contents: "one\ntwo\n" },
+					{ type: "UpdateFile", path: "a.txt", movePath: null, chunks: [replace("two", "2")] },
+				],
+				async () => {
+					throw new Error("ENOENT")
+				},
+			)
+
+			expect(changes).toEqual([{ type: "add", path: "a.txt", newContent: "one\n2\n" }])
+		})
+
 		it("keeps the content of a file that is only renamed", async () => {
 			const changes = await processAllHunks(
 				[{ type: "UpdateFile", path: "a.txt", movePath: "b.txt", chunks: [] }],

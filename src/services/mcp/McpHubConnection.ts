@@ -143,13 +143,23 @@ export async function connectToServerWithHub(
 		// Removed or replaced while it was connecting: leave the list and any new connection alone.
 		if (wasListed ? !isListed() : hub.findConnection(name, source)) throw error
 
-		// Release the process or connection, but keep the server in the list so that
-		// the user can see what went wrong and restart it.
-		await hub.deleteConnection(name, source)
+		// Keep the server in the list so that the user can see what went wrong and restart it. The entry
+		// is swapped before closing, during which the server can be removed or replaced.
 		server.status = "disconnected"
 		appendErrorMessageToServer(server, error instanceof Error ? error.message : `${error}`)
-		hub.connections.push({ type: "disconnected", server, client: null, transport: null })
-		hub.setupFileWatcher(name, config, source)
+		const failed = hub.connections.find((connection) => connection.server === server)
+		hub.connections = [
+			...hub.connections.filter((connection) => connection !== failed),
+			{ type: "disconnected", server, client: null, transport: null },
+		]
+		if (failed?.type === "connected") {
+			try {
+				await failed.transport.close()
+				await failed.client.close()
+			} catch (closeError) {
+				logger.error("McpHub", `Failed to close transport for ${name}:`, closeError)
+			}
+		}
 		throw error
 	}
 }

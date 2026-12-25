@@ -359,6 +359,21 @@ describe("cangjieToolUtils", () => {
 			process.env.CANGJIE_HOME = originalEnv
 		})
 
+		it("keeps the Windows search path whatever the case of its name", () => {
+			invalidateCangjieToolEnvCache()
+			mockExistsSync.mockReturnValue(true)
+			const originalEnv = process.env
+			const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+			Object.defineProperty(process, "platform", { value: "win32" })
+			process.env = { path: "C:\\Windows\\System32" }
+			try {
+				expect(buildCangjieToolEnv("C:\\cangjie").Path).toContain("C:\\Windows\\System32")
+			} finally {
+				process.env = originalEnv
+				Object.defineProperty(process, "platform", platform)
+			}
+		})
+
 		it("sets LD_LIBRARY_PATH on non-win32 platform", () => {
 			invalidateCangjieToolEnvCache()
 			const origPlatform = Object.getOwnPropertyDescriptor(process, "platform")
