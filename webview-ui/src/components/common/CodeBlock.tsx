@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useCallback, useState } from "react"
-import styled from "styled-components"
+import styled, { type CSSObject } from "styled-components"
 import { useCopyToClipboard } from "@src/utils/clipboard"
 import { getHighlighter, isLanguageLoaded, normalizeLanguage } from "@src/utils/highlighter"
 import type { ShikiTransformer } from "shiki"
@@ -125,7 +125,7 @@ export const StyledPre = styled.div<{
 	overflow-y: auto;
 	padding: 8px 3px;
 	border-radius: 6px;
-	${({ preStyle }) => preStyle && { ...preStyle }}
+	${({ preStyle }) => preStyle && ({ ...preStyle } as CSSObject)}
 
 	pre {
 		background-color: ${CODE_BLOCK_BG_COLOR};

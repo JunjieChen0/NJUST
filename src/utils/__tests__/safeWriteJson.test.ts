@@ -445,7 +445,6 @@ describe("safeWriteJson", () => {
 		await fs.writeFile(lockTestFilePath, JSON.stringify({ initial: "lock test content" }))
 
 		vi.doMock("proper-lockfile", () => ({
-			...vi.importActual("proper-lockfile"),
 			lock: vi.fn().mockRejectedValueOnce(new Error("Failed to get lock.")),
 		}))
 

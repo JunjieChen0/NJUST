@@ -73,7 +73,6 @@ vi.mock("@vscode/webview-ui-toolkit/react", () => ({
 }))
 
 vi.mock("../../../components/common/Tab", () => ({
-	...vi.importActual("../../../components/common/Tab"),
 	Tab: ({ children }: any) => <div data-testid="tab-container">{children}</div>,
 	TabHeader: ({ children }: any) => <div data-testid="tab-header">{children}</div>,
 	TabContent: ({ children, "data-testid": dataTestId }: any) => (
@@ -115,7 +114,6 @@ vi.mock("../../../components/common/Tab", () => ({
 }))
 
 vi.mock("@/components/ui", () => ({
-	...vi.importActual("@/components/ui"),
 	ToggleSwitch: ({ checked, onChange, "aria-label": ariaLabel, "data-testid": dataTestId }: any) => (
 		<button role="switch" aria-checked={checked} aria-label={ariaLabel} data-testid={dataTestId} onClick={onChange}>
 			Toggle
