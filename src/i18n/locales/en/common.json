@@ -396,7 +396,7 @@
 	},
 	"docsLink": {
 		"label": "Docs",
-		"url": "https://docs.njust-ai.local"
+		"url": "https://github.com/JunjieChen0/NJUST/tree/main/docs"
 	},
 	"tooltips": {
 		"bypass_mode_enabled": "Safety bypass mode enabled — Click to switch permission mode",

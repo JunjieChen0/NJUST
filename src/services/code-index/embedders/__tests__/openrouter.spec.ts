@@ -93,7 +93,7 @@ describe("OpenRouterEmbedder", () => {
 				baseURL: "https://openrouter.ai/api/v1",
 				apiKey: mockApiKey,
 				defaultHeaders: {
-					"HTTP-Referer": "https://github.com/NJUST-AI/NJUST_AI",
+					"HTTP-Referer": "https://github.com/JunjieChen0/NJUST",
 					"X-Title": "NJUST_AI",
 				},
 			})

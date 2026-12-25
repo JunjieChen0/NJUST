@@ -91,7 +91,7 @@ class ErrorBoundary extends Component<ErrorProps, ErrorState> {
 				</h2>
 				<p className="mb-4">
 					{t("errorBoundary.reportText")}{" "}
-					<a href="https://github.com/NJUST-AI/NJUST_AI/issues" target="_blank" rel="noreferrer">
+					<a href="https://github.com/JunjieChen0/NJUST/issues" target="_blank" rel="noreferrer">
 						{t("errorBoundary.githubText")}
 					</a>
 				</p>

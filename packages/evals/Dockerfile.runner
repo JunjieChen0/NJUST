@@ -88,9 +88,9 @@ RUN mkdir -p /njust-ai/.vscode-template \
   && yes | code --no-sandbox --user-data-dir /njust-ai/.vscode-template --install-extension ms-python.python@${PYTHON_EXT_VERSION} \
   && yes | code --no-sandbox --user-data-dir /njust-ai/.vscode-template --install-extension rust-lang.rust-analyzer@${RUST_EXT_VERSION}
 
-# Copy evals
-ARG EVALS_COMMIT=main
-ARG EVALS_REPO_URL=https://github.com/NJUST-AI/NJUST_AI-Evals.git
+# Copy evals. Pinned: the image runs code from this repository.
+ARG EVALS_COMMIT=567d4aa9d2ce33d07c20a8c7e17450ee20152473
+ARG EVALS_REPO_URL=https://github.com/RooCodeInc/Roo-Code-Evals.git
 RUN git clone ${EVALS_REPO_URL} evals \
   && cd evals \
   && git checkout ${EVALS_COMMIT}

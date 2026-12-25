@@ -1,0 +1,10 @@
+name: CodeQL config
+
+# Test code never ships, and its temporary files and fake credentials only produce noise.
+paths-ignore:
+  - "**/__tests__/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "src/test-cloud-agent-mock.mjs"

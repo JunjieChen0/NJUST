@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto"
+
 import type { CloudAgentProfile, AuthConfig } from "../types/profile"
 import { t } from "../../../i18n"
 
 function makeId(): string {
-	return `profile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+	return `profile-${randomUUID()}`
 }
 
 function builtIn(

@@ -100,7 +100,7 @@ describe("VercelAiGatewayHandler", () => {
 			baseURL: "https://ai-gateway.vercel.sh/v1",
 			apiKey: mockOptions.vercelAiGatewayApiKey,
 			defaultHeaders: expect.objectContaining({
-				"HTTP-Referer": "https://github.com/NJUST-AI/NJUST_AI",
+				"HTTP-Referer": "https://github.com/JunjieChen0/NJUST",
 				"X-Title": "NJUST_AI",
 				"User-Agent": expect.stringContaining("NJUST_AI/"),
 			}),

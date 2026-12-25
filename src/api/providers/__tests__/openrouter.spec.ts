@@ -100,7 +100,7 @@ describe("OpenRouterHandler", () => {
 			baseURL: "https://openrouter.ai/api/v1",
 			apiKey: mockOptions.openRouterApiKey,
 			defaultHeaders: {
-				"HTTP-Referer": "https://github.com/NJUST-AI/NJUST_AI",
+				"HTTP-Referer": "https://github.com/JunjieChen0/NJUST",
 				"X-Title": "NJUST_AI",
 				"User-Agent": `NJUST_AI/${Package.version}`,
 			},

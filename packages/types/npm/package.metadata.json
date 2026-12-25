@@ -11,12 +11,12 @@
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/NJUST-AI/NJUST_AI.git"
+		"url": "git+https://github.com/JunjieChen0/NJUST.git"
 	},
 	"bugs": {
-		"url": "https://github.com/NJUST-AI/NJUST_AI/issues"
+		"url": "https://github.com/JunjieChen0/NJUST/issues"
 	},
-	"homepage": "https://njust-ai.local",
+	"homepage": "https://github.com/JunjieChen0/NJUST",
 	"keywords": ["njust-ai", "Njust-AI", "ai"],
 	"files": ["dist"]
 }

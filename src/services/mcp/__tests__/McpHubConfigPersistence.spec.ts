@@ -216,6 +216,32 @@ describe("McpHubConfigPersistence", () => {
 			expect(writtenData.mcpServers).toBeDefined()
 		})
 
+		it("should keep other top-level settings", async () => {
+			vi.mocked(fs.readFile).mockResolvedValue(
+				JSON.stringify({ $schema: "schema.json", mcpServers: { testServer: { command: "node" } } }),
+			)
+
+			await updateServerConfigWithHub(hub, "testServer", { timeout: 30 })
+
+			expect(vi.mocked(safeWriteJson).mock.calls[0]![1]).toMatchObject({ $schema: "schema.json" })
+		})
+
+		it("should not lose concurrent updates", async () => {
+			let file = JSON.stringify({ mcpServers: { a: { command: "node" }, b: { command: "node" } } })
+			vi.mocked(fs.readFile).mockImplementation(async () => file)
+			vi.mocked(safeWriteJson).mockImplementation(async (_path, data) => {
+				await new Promise((resolve) => setTimeout(resolve, 5))
+				file = JSON.stringify(data)
+			})
+
+			await Promise.all([
+				updateServerConfigWithHub(hub, "a", { timeout: 1 }),
+				updateServerConfigWithHub(hub, "b", { timeout: 2 }),
+			])
+
+			expect(JSON.parse(file).mcpServers).toMatchObject({ a: { timeout: 1 }, b: { timeout: 2 } })
+		})
+
 		it("should ensure alwaysAllow defaults to empty array", async () => {
 			vi.mocked(fs.readFile).mockResolvedValue(
 				JSON.stringify({

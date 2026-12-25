@@ -5,10 +5,10 @@ on:
         branches-ignore:
             - main
         paths:
-            - "apps/web-Njust-AI/**"
+            - "apps/web-njust-ai/**"
     pull_request:
         paths:
-            - "apps/web-Njust-AI/**"
+            - "apps/web-njust-ai/**"
     workflow_dispatch:
 
 concurrency:
@@ -49,13 +49,13 @@ jobs:
               uses: ./.github/actions/setup-node-pnpm
             - name: Run lint
               run: pnpm lint
-              working-directory: apps/web-Njust-AI
+              working-directory: apps/web-njust-ai
             - name: Run type check
               run: pnpm check-types
-              working-directory: apps/web-Njust-AI
+              working-directory: apps/web-njust-ai
             - name: Run build
               run: pnpm build
-              working-directory: apps/web-Njust-AI
+              working-directory: apps/web-njust-ai
             - name: Install Vercel CLI
               run: npm install --global vercel@latest
             - name: Pull Vercel Environment Information

@@ -92,12 +92,14 @@ export class ProfileStorageService {
 
 	/** 获取活跃 Profile（workspaceState > globalState > 第一个内置） */
 	getActiveProfile(): CloudAgentProfile | undefined {
-		const activeId =
-			this.workspaceState?.get<string>(WORKSPACE_STATE_ACTIVE_KEY) ??
-			this.globalState.get<string>(GLOBAL_STATE_ACTIVE_KEY)
-
-		if (activeId) {
-			return this.getProfile(activeId)
+		const activeIds = [
+			this.workspaceState?.get<string>(WORKSPACE_STATE_ACTIVE_KEY),
+			this.globalState.get<string>(GLOBAL_STATE_ACTIVE_KEY),
+		]
+		for (const id of activeIds) {
+			// A profile deleted from another workspace leaves its ID behind here.
+			const profile = id ? this.getProfile(id) : undefined
+			if (profile) return profile
 		}
 		return BUILT_IN_PROFILES[0]
 	}

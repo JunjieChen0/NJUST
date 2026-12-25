@@ -200,7 +200,7 @@ export function SlackThreadDemo({ className }: SlackThreadDemoProps): JSX.Elemen
 							Calling <span className="font-semibold text-[#F8F8F9]">Planneroo</span> to get started on
 							your task on{" "}
 							<code className="rounded bg-white/10 px-1.5 py-0.5 text-[12px] text-[#F8F8F9]">
-								NJUST-AI/NJUST_AI
+								JunjieChen0/NJUST
 							</code>
 						</div>
 						<div>
@@ -365,7 +365,7 @@ export function SlackThreadDemo({ className }: SlackThreadDemoProps): JSX.Elemen
 							<div className="mt-2">
 								<span className="font-semibold text-[#F8F8F9]">PR #10853</span>:{" "}
 								<FakeLink className="hover:text-violet-200">
-									https://github.com/NJUST-AI/NJUST_AI/pull/10853
+									https://github.com/JunjieChen0/NJUST/pull/10853
 								</FakeLink>
 							</div>
 						</div>
@@ -383,9 +383,7 @@ export function SlackThreadDemo({ className }: SlackThreadDemoProps): JSX.Elemen
 	)
 
 	type DemoPhase =
-		| { kind: "show"; messageIndex: number }
-		| { kind: "typing"; messageIndex: number }
-		| { kind: "reset" }
+		{ kind: "show"; messageIndex: number } | { kind: "typing"; messageIndex: number } | { kind: "reset" }
 
 	const phases: DemoPhase[] = useMemo(() => {
 		const next: DemoPhase[] = []

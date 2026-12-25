@@ -79,10 +79,9 @@ describe("Path Mentions Utilities", () => {
 			expect(convertToMentionPath(absPath, MOCK_CWD_POSIX)).toBe("@/src/normal.ts")
 		})
 
-		it("should add leading slash if missing after cwd removal", () => {
-			const absPath = "/Users/test/projectfile.txt" // Edge case: file directly in project root
-			const cwd = "/Users/test/project"
-			expect(convertToMentionPath(absPath, cwd)).toBe("@/file.txt") // Should still add '/'
+		it("should not treat a file whose name starts like cwd as part of cwd", () => {
+			const absPath = "/Users/test/projectfile.txt"
+			expect(convertToMentionPath(absPath, MOCK_CWD_POSIX)).toBe(absPath)
 		})
 
 		it("should handle cwd with trailing slash", () => {
@@ -96,6 +95,18 @@ describe("Path Mentions Utilities", () => {
 			expect(convertToMentionPath(absPath, MOCK_CWD_POSIX)).toBe("@/src/file\\ with\\ spaces.ts") // Should still match uppercase CWD
 			const absPathUpper = "/USERS/TEST/PROJECT/src/file.ts" // Uppercase path
 			expect(convertToMentionPath(absPathUpper, MOCK_CWD_POSIX.toLowerCase())).toBe("@/src/file.ts") // Should match lowercase CWD
+		})
+
+		it("should not treat a sibling directory with the same prefix as part of cwd", () => {
+			expect(convertToMentionPath("/Users/test/project-other/src/file.ts", MOCK_CWD_POSIX)).toBe(
+				"/Users/test/project-other/src/file.ts",
+			)
+		})
+
+		it("should convert remote paths within cwd", () => {
+			expect(
+				convertToMentionPath("vscode-remote://wsl%2Bubuntu/Users/test/project/src/file.ts", MOCK_CWD_POSIX),
+			).toBe("@/src/file.ts")
 		})
 
 		it("should return original path if cwd is not provided", () => {

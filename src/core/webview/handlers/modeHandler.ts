@@ -498,7 +498,7 @@ async function handleCreateCommand(context: MessageHandlerContext, message: Webv
 		}
 
 		const templateContent = t("common:errors.command_template_content")
-		await fs.writeFile(filePath, templateContent, "utf8")
+		await fs.writeFile(filePath, templateContent, { encoding: "utf8", flag: "wx" })
 		provider.log(`Created new command file: ${filePath}`)
 
 		void openFile(filePath)

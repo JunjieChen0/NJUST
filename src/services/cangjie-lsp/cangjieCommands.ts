@@ -347,7 +347,7 @@ async function runCangjieGenerateTestFile(
 		body +
 		"}\n"
 
-	fs.writeFileSync(testPath, content, "utf-8")
+	fs.writeFileSync(testPath, content, { encoding: "utf-8", flag: "wx" })
 	await registerGeneratedCangjieTestFile(getCurrentTaskId?.(), testPath, folder?.uri.fsPath)
 	const doc = await vscode.workspace.openTextDocument(testPath)
 	await vscode.window.showTextDocument(doc)

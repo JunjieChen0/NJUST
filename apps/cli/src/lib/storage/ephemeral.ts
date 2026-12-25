@@ -3,8 +3,6 @@ import os from "os"
 import fs from "fs"
 
 export async function createEphemeralStorageDir(): Promise<string> {
-	const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
-	const tmpDir = path.join(os.tmpdir(), `njust-ai-cli-${uniqueId}`)
-	await fs.promises.mkdir(tmpDir, { recursive: true })
-	return tmpDir
+	// mkdtemp creates a new directory that only the current user can open.
+	return fs.promises.mkdtemp(path.join(os.tmpdir(), "njust-ai-cli-"))
 }

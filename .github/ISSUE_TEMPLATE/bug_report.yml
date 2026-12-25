@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thank you for your report! Please search existing issues first:
-        https://github.com/NJUST-AI/NJUST_AI/issues
+        https://github.com/JunjieChen0/NJUST/issues
 
   - type: textarea
     id: problem

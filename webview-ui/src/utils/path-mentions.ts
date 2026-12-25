@@ -32,7 +32,7 @@ export function convertToMentionPath(path: string, cwd?: string): string {
 		const protocolStripped = path.substring("vscode-remote://".length)
 		const firstSlashIndex = protocolStripped.indexOf("/")
 		if (firstSlashIndex !== -1) {
-			pathWithoutProtocol = protocolStripped.substring(firstSlashIndex + 1)
+			pathWithoutProtocol = protocolStripped.substring(firstSlashIndex)
 		} else {
 			pathWithoutProtocol = ""
 		}
@@ -65,7 +65,7 @@ export function convertToMentionPath(path: string, cwd?: string): string {
 	const lowerPath = normalizedPath.toLowerCase()
 	const lowerCwd = normalizedCwd.toLowerCase()
 
-	if (lowerPath.startsWith(lowerCwd)) {
+	if (lowerPath === lowerCwd || lowerPath.startsWith(lowerCwd + "/")) {
 		let relativePath = normalizedPath.substring(normalizedCwd.length)
 		// Ensure there's a slash after the @ symbol when we create the mention path
 		relativePath = relativePath.startsWith("/") ? relativePath : "/" + relativePath
