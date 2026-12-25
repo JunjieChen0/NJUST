@@ -190,4 +190,26 @@ describe("search requests", () => {
 		guarded.mockResolvedValue(new Response('<div class="no-results">No results found</div>'))
 		expect(await new DuckDuckGoSearchProvider().search("Cangjie", 1)).toEqual([])
 	})
+
+	it.each([
+		["bing", "q"],
+		["yahoo", "p"],
+		["yandex", "text"],
+	] as const)("sends the query to SerpAPI %s as %s", async (engine, param) => {
+		guarded.mockResolvedValue(Response.json({ organic_results: [] }))
+		await new SerpApiSearchProvider("dummy-key", engine).search("Cangjie", 1)
+		expect(new URL(String(guarded.mock.calls[0]![0])).searchParams.get(param)).toBe("Cangjie")
+	})
+
+	it("returns the DuckDuckGo target page instead of its redirect link", async () => {
+		guarded.mockResolvedValue(
+			new Response(
+				`<a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdocs%3Fa%3D1&amp;rut=x" class='result-link'>A &amp; B</a>` +
+					`<td class='result-snippet'>1 &lt; 2</td>`,
+			),
+		)
+		expect(await new DuckDuckGoSearchProvider().search("Cangjie", 1)).toEqual([
+			{ title: "A & B", url: "https://example.com/docs?a=1", snippet: "1 < 2" },
+		])
+	})
 })

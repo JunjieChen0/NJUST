@@ -109,15 +109,15 @@ export class PromptManager {
 			})
 
 			rl.question(prompt, (answer) => {
-				rl.close()
-				this.isPrompting = false
-				this.afterPrompt()
 				resolve(answer)
+				rl.close()
 			})
 
 			rl.on("close", () => {
 				this.isPrompting = false
 				this.afterPrompt()
+				// Ctrl+C, Ctrl+D or the end of piped input; has no effect after an answer.
+				reject(new Error("Input was cancelled"))
 			})
 
 			rl.on("error", (err) => {
@@ -201,9 +201,7 @@ export class PromptManager {
 			}
 
 			// Handle incoming data
-			const onData = (data: Buffer) => {
-				const char = data.toString()
-
+			const onChar = (char: string) => {
 				// Handle Ctrl+C
 				if (char === "\x03") {
 					cleanup()
@@ -242,6 +240,14 @@ export class PromptManager {
 				// Normal character - add to buffer and echo
 				inputBuffer += char
 				this.stdout.write(char)
+			}
+
+			// Pasted or piped input arrives as one chunk that holds many characters.
+			const onData = (data: Buffer) => {
+				for (const char of data.toString()) {
+					if (resolved) return
+					onChar(char)
+				}
 			}
 
 			this.stdin.on("data", onData)

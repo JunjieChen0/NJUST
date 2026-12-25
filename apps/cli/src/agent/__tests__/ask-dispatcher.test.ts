@@ -103,3 +103,49 @@ describe("protected configuration files in non-interactive mode", () => {
 		expect(sendMessage).not.toHaveBeenCalled()
 	})
 })
+
+describe("follow-up questions", () => {
+	const followup = {
+		id: "question",
+		ts: 1,
+		type: "ask" as const,
+		ask: "followup" as const,
+		text: JSON.stringify({ question: "How many?", suggest: [{ answer: "one" }, { answer: "two" }] }),
+		partial: false,
+	}
+
+	it.each([
+		["2", "two"],
+		["2 retries", "2 retries"],
+	])("turns the input %j into %j", async (input, expected) => {
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output: vi.fn(), markDisplayed: vi.fn() },
+				promptManager: { promptForInput: vi.fn().mockResolvedValue(input) },
+				sendMessage,
+			}),
+		)
+		await dispatcher.handleAsk(followup)
+		expect(sendMessage).toHaveBeenCalledWith({
+			type: "askResponse",
+			askResponse: "messageResponse",
+			text: expected,
+		})
+	})
+
+	it("answers with the first suggestion without prompting when silent", async () => {
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output: vi.fn(), markDisplayed: vi.fn() },
+				promptManager: {},
+				sendMessage,
+				nonInteractive: true,
+				silent: true,
+			}),
+		)
+		await dispatcher.handleAsk(followup)
+		expect(sendMessage).toHaveBeenCalledWith({ type: "askResponse", askResponse: "messageResponse", text: "one" })
+	})
+})

@@ -4,6 +4,7 @@ import * as fs from "fs/promises"
 import * as fsSync from "fs"
 import * as path from "path"
 import * as os from "os"
+import { pipeline } from "stream/promises"
 
 import { VERSION } from "@/lib/utils/version.js"
 import { isRecord } from "@/lib/utils/guards.js"
@@ -275,32 +276,26 @@ export async function downloadAndVerify(
 	}
 
 	const tarballPath = path.join(destDir, "njust-ai-cli.tar.gz")
-	const fileStream = fsSync.createWriteStream(tarballPath)
 	const reader = response.body.getReader()
-
 	let totalBytes = 0
 
-	try {
+	async function* readChunks() {
 		while (true) {
 			const { done, value } = await reader.read()
-			if (done) break
+			if (done) return
 			totalBytes += value.length
 			if (totalBytes > MAX_TARBALL_SIZE) {
-				fileStream.destroy()
-				await fs.unlink(tarballPath).catch(() => {})
 				throw new Error(`Download exceeds maximum allowed size (${MAX_TARBALL_SIZE} bytes)`)
 			}
-			if (!fileStream.write(value)) {
-				await new Promise<void>((resolve) => fileStream.once("drain", () => resolve()))
-			}
+			yield value
 		}
+	}
+
+	try {
+		await pipeline(readChunks, fsSync.createWriteStream(tarballPath))
 	} catch (err) {
-		fileStream.destroy()
 		await fs.unlink(tarballPath).catch(() => {})
 		throw err
-	} finally {
-		fileStream.end()
-		await new Promise<void>((resolve) => fileStream.on("close", () => resolve()))
 	}
 
 	if (totalBytes !== expectedSize) {

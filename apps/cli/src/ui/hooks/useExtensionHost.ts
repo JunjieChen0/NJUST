@@ -79,6 +79,10 @@ export function useExtensionHost({
 	ephemeral,
 	debug,
 	exitOnComplete,
+	exitOnError,
+	allowProtectedWrite,
+	consecutiveMistakeLimit,
+	terminalShell,
 	onExtensionMessage,
 	createExtensionHost,
 }: UseExtensionHostOptions): UseExtensionHostReturn {
@@ -118,6 +122,10 @@ export function useExtensionHost({
 					ephemeral,
 					debug,
 					exitOnComplete,
+					exitOnError,
+					allowProtectedWrite,
+					consecutiveMistakeLimit,
+					terminalShell,
 					disableOutput: true,
 				})
 

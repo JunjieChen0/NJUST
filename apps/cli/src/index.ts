@@ -24,6 +24,7 @@ program
 	.enablePositionalOptions()
 	.passThroughOptions()
 
+// No commander defaults for model, mode and effort: they would hide the values in cli-settings.json.
 program
 	.argument("[prompt]", "Your prompt")
 	.option("--prompt-file <path>", "Read prompt from a file instead of command line argument")
@@ -52,13 +53,12 @@ program
 	)
 	.option("-k, --api-key <key>", "API key for the LLM provider")
 	.option("--provider <provider>", "API provider (njust-ai, anthropic, openai, openrouter, etc.)")
-	.option("-m, --model <model>", "Model to use", DEFAULT_FLAGS.model)
-	.option("--mode <mode>", "Mode to start in (code, architect, ask, debug, etc.)", DEFAULT_FLAGS.mode)
+	.option("-m, --model <model>", `Model to use (default: "${DEFAULT_FLAGS.model}")`)
+	.option("--mode <mode>", `Mode to start in: code, architect, ask, debug, etc. (default: "${DEFAULT_FLAGS.mode}")`)
 	.option("--terminal-shell <path>", "Absolute path to shell executable for inline terminal commands")
 	.option(
 		"-r, --reasoning-effort <effort>",
-		"Reasoning effort level (unspecified, disabled, none, minimal, low, medium, high, xhigh)",
-		DEFAULT_FLAGS.reasoningEffort,
+		`Reasoning effort level: unspecified, disabled, none, minimal, low, medium, high, xhigh (default: "${DEFAULT_FLAGS.reasoningEffort}")`,
 	)
 	.option(
 		"--consecutive-mistake-limit <limit>",

@@ -295,6 +295,31 @@ describe("downloadAndVerify", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true })
 	})
 
+	it("rejects when the connection breaks during the download", async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "test-"))
+		let pulls = 0
+		const body = new ReadableStream({
+			pull(controller) {
+				if (pulls++ === 0) controller.enqueue(new TextEncoder().encode("hello"))
+				else controller.error(new Error("connection reset"))
+			},
+		})
+		const response = asMock<Response>({ ok: true, status: 200, body, headers: new Headers() })
+
+		await expect(
+			downloadAndVerify(
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
+				"a".repeat(64),
+				100,
+				tmpDir,
+				(async () => response) as typeof fetch,
+			),
+		).rejects.toThrow("connection reset")
+		expect(await fs.readdir(tmpDir)).toEqual([])
+
+		await fs.rm(tmpDir, { recursive: true, force: true })
+	})
+
 	it("rejects when downloaded file size does not match", async () => {
 		const os = await import("os")
 		const fs = await import("fs/promises")

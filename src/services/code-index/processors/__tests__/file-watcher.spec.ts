@@ -472,10 +472,12 @@ describe("FileWatcher", () => {
 			mockVectorStore.upsertPoints.mockImplementationOnce(() => new Promise<void>((r) => (finishFirst = r)))
 			vi.mocked(codeParser.parseFile).mockResolvedValue([makeBlock({ segmentHash: "a" })] as never)
 			await fileWatcher.initialize()
+			// The ignore controller registers its own handlers on the same mocked watcher later.
+			const changeFile = mockOnDidChange
 
-			mockOnDidChange({ fsPath: "/mock/workspace/src/a.ts" })
+			changeFile({ fsPath: "/mock/workspace/src/a.ts" })
 			await vi.advanceTimersByTimeAsync(600)
-			mockOnDidChange({ fsPath: "/mock/workspace/src/a.ts" })
+			changeFile({ fsPath: "/mock/workspace/src/a.ts" })
 			await vi.advanceTimersByTimeAsync(600)
 			expect(mockVectorStore.upsertPoints).toHaveBeenCalledTimes(1)
 

@@ -96,6 +96,11 @@ export interface ExtensionHostOptions {
 	 */
 	disableOutput?: boolean
 	/**
+	 * When true, answer asks without printing or prompting even though output is disabled.
+	 * Use this for one-shot JSON runs, where neither a TUI nor a stdin stream can answer.
+	 */
+	answerAsksSilently?: boolean
+	/**
 	 * When true, don't suppress node warnings and console output since we're
 	 * running in an integration test and we want to see the output.
 	 */
@@ -218,7 +223,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			nonInteractive: options.nonInteractive,
 			allowProtectedWrite: options.allowProtectedWrite,
 			exitOnError: options.exitOnError,
-			disabled: options.disableOutput, // TUI mode handles asks directly.
+			disabled: options.disableOutput && !options.answerAsksSilently, // TUI mode handles asks directly.
+			silent: options.answerAsksSilently,
 		})
 
 		// Wire up client events.
@@ -520,7 +526,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 					this.options.exitOnError && msg.type === "say" && msg.say === "api_req_retry_delayed"
 				if (manualRetry || terminalError || exitOnRetry) {
 					// Structured output disables AskDispatcher; still release the backend ask.
-					if (manualRetry && this.options.disableOutput)
+					if (manualRetry && this.options.disableOutput && !this.options.answerAsksSilently)
 						this.sendToExtension({ type: "askResponse", askResponse: "noButtonClicked" })
 					cleanup()
 					reject(new Error(msg.text?.split("\n")[0] || "API request failed"))
