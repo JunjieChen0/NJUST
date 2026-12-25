@@ -15,6 +15,7 @@ export class StreamableHttpTransportStrategy implements ITransportStrategy {
 		// MCP server URLs are user-configured — the user explicitly trusts these endpoints.
 		// SSRF guards are intentionally NOT applied here (see SseTransportStrategy for rationale).
 
+		const toolCallTimeoutMs = Math.max(120_000, (config.timeout ?? 0) * 1000)
 		const transport = new StreamableHTTPClientTransport(new URL(config.url!), {
 			requestInit: {
 				headers: config.headers,
@@ -26,9 +27,14 @@ export class StreamableHttpTransportStrategy implements ITransportStrategy {
 			// The handshake/initialize and metadata requests get a 15s cap. But a
 			// `tools/call` request (e.g. a long-running build, script, or search)
 			// may legitimately take minutes, so those requests get a longer 120s
-			// cap that aligns with the McpProtocolAdapter callTool timeout.
+			// cap that aligns with the McpProtocolAdapter callTool timeout, or the
+			// timeout configured for this server if that is longer.
 			fetch: async (url: string | URL, init?: RequestInit) => {
-				const headers = new Headers({ ...(init?.headers || {}), ...(config.headers || {}) })
+				// The SDK passes a Headers object, which object spread would silently empty.
+				const headers = new Headers(init?.headers)
+				for (const [key, value] of Object.entries(config.headers ?? {})) {
+					headers.set(key, value)
+				}
 				// Detect a tools/call request to grant it a longer budget.
 				// The SDK POSTs a JSON-RPC body; inspect its `method` field.
 				let isToolCall = false
@@ -44,13 +50,14 @@ export class StreamableHttpTransportStrategy implements ITransportStrategy {
 						logger.debug("StreamableHttpTransport", "parse request body", err)
 					}
 				}
-				const timeoutMs = isToolCall ? 120_000 : 15_000
+				const timeoutMs = isToolCall ? toolCallTimeoutMs : 15_000
 				const controller = new AbortController()
 				const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 				return fetch(url, {
 					...init,
 					headers,
-					signal: controller.signal,
+					// Keep the SDK's signal: it cancels open requests when the transport closes.
+					signal: init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal,
 				}).finally(() => clearTimeout(timeoutId))
 			},
 		})

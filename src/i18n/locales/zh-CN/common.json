@@ -573,7 +573,7 @@
 		"parent_task_not_saved": "警告：父任务状态未能保存，恢复父任务时可能丢失最近的上下文。",
 		"cangjie_initialize": "初始化",
 		"cangjie_confirm_initialize": "在 {{path}} 中初始化仓颉项目“{{name}}”（类型：{{type}}）？",
-		"mcp_disconnected": "MCP 服务器“{{server}}”多次重连失败，已断开。请在 MCP 设置中重启。",
+		"mcp_disconnected": "MCP 服务器“{{server}}”已断开。请在 MCP 设置中重启。",
 		"mcp_open_settings": "打开 MCP 设置",
 		"mcp_enable": "启用 MCP 服务器",
 		"mcp_skip": "跳过",

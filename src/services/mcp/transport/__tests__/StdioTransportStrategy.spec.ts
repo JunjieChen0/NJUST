@@ -314,66 +314,15 @@ describe("StdioTransportStrategy", () => {
 			expect(callbacks.onError).toHaveBeenCalledWith(error)
 		})
 
-		it("should attempt reconnection on close with exponential backoff", async () => {
-			vi.useFakeTimers()
-			const config = { command: "node", args: [] }
+		it("should report the disconnect when the process ends", async () => {
+			callbacks.onReconnectExhausted = vi.fn()
 
-			await strategy.createTransport("testServer", config, callbacks)
-
+			await strategy.createTransport("testServer", { command: "node", args: [] }, callbacks)
 			const transport = vi.mocked(StdioClientTransport).mock.instances[0] as any
-
-			// Simulate close
 			await transport.onclose()
 
-			// Should not immediately call onClose (reconnect attempt pending)
-			expect(callbacks.onClose).not.toHaveBeenCalled()
-
-			vi.useRealTimers()
-		})
-
-		it("should call onClose after max reconnect attempts exhausted", async () => {
-			vi.useFakeTimers()
-			const config = { command: "node", args: [] }
-
-			await strategy.createTransport("testServer", config, callbacks)
-
-			const transport = vi.mocked(StdioClientTransport).mock.instances[0] as any
-
-			// After createTransport, transport.start is monkey-patched to a no-op.
-			// Override it to reject so reconnect attempts fail and the counter accumulates.
-			transport.start = vi.fn().mockRejectedValue(new Error("reconnect failed"))
-
-			// Simulate 6 close events (MAX_STREAM_RECONNECT = 6)
-			for (let i = 0; i < 6; i++) {
-				await transport.onclose()
-				await vi.advanceTimersByTimeAsync(120_000)
-			}
-
-			// 7th close should trigger onClose (reconnect exhausted)
-			await transport.onclose()
-			expect(callbacks.onClose).toHaveBeenCalled()
-
-			vi.useRealTimers()
-		})
-
-		it("should reset reconnect attempts on successful reconnect", async () => {
-			vi.useFakeTimers()
-			const config = { command: "node", args: [] }
-
-			await strategy.createTransport("testServer", config, callbacks)
-
-			const transport = vi.mocked(StdioClientTransport).mock.instances[0] as any
-
-			// Simulate close then successful reconnect
-			await transport.onclose()
-			await vi.advanceTimersByTimeAsync(120_000)
-
-			// start was called again on successful reconnect, and the counter should be reset
-			// Now simulate another close; it should try to reconnect again, not give up
-			await transport.onclose()
-			expect(callbacks.onClose).not.toHaveBeenCalled()
-
-			vi.useRealTimers()
+			expect(callbacks.onReconnectExhausted).toHaveBeenCalledWith("testServer")
+			expect(callbacks.onClose).toHaveBeenCalledTimes(1)
 		})
 	})
 

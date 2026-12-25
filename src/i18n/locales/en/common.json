@@ -560,7 +560,7 @@
 		"parent_task_not_saved": "Warning: Parent task state could not be saved. The parent task may lose recent context when resumed.",
 		"cangjie_initialize": "Initialize",
 		"cangjie_confirm_initialize": "Initialize Cangjie project \"{{name}}\" as {{type}} in {{path}}?",
-		"mcp_disconnected": "MCP server \"{{server}}\" is disconnected after multiple reconnection attempts. Restart it from the MCP settings.",
+		"mcp_disconnected": "MCP server \"{{server}}\" is disconnected. Restart it from the MCP settings.",
 		"mcp_open_settings": "Open MCP Settings",
 		"mcp_enable": "Enable MCP Servers",
 		"mcp_skip": "Skip",

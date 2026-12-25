@@ -568,7 +568,7 @@
 		"parent_task_not_saved": "警告：父工作狀態未能儲存，恢復父工作時可能遺失最近的內容。",
 		"cangjie_initialize": "初始化",
 		"cangjie_confirm_initialize": "在 {{path}} 中初始化倉頡專案「{{name}}」（類型：{{type}}）？",
-		"mcp_disconnected": "MCP 伺服器「{{server}}」多次重新連線失敗，已中斷。請在 MCP 設定中重新啟動。",
+		"mcp_disconnected": "MCP 伺服器「{{server}}」已中斷。請在 MCP 設定中重新啟動。",
 		"mcp_open_settings": "開啟 MCP 設定",
 		"mcp_enable": "啟用 MCP 伺服器",
 		"mcp_skip": "略過",

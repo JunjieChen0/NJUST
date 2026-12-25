@@ -32,13 +32,18 @@ export class SseTransportStrategy implements ITransportStrategy {
 			// indefinite hang when the endpoint is unresponsive.
 			eventSourceInit: {
 				fetch: (url: string | URL, init: RequestInit) => {
-					const headers = new Headers({ ...(init?.headers || {}), ...(config.headers || {}) })
+					// The SDK passes a Headers object, which object spread would silently empty.
+					const headers = new Headers(init?.headers)
+					for (const [key, value] of Object.entries(config.headers ?? {})) {
+						headers.set(key, value)
+					}
 					const controller = new AbortController()
 					const timeoutId = setTimeout(() => controller.abort(), 15_000)
 					return fetch(url, {
 						...init,
 						headers,
-						signal: controller.signal,
+						// Keep the caller's signal: it closes the stream.
+						signal: init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal,
 					}).finally(() => clearTimeout(timeoutId))
 				},
 			},

@@ -1,15 +1,11 @@
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 import { logger } from "../../../shared/logger"
-import { TelemetryEventName } from "@njust-ai/types"
-import { TelemetryService } from "@njust-ai/telemetry"
 import { mergeSafeEnv } from "../../../utils/env"
 
 import type { ChildProcess } from "child_process"
 
 import type { ITransportStrategy, TransportCallbacks, TransportServerConfig } from "./ITransportStrategy"
-
-const MAX_STREAM_RECONNECT = 6
 
 export class StdioTransportStrategy implements ITransportStrategy {
 	readonly type = "stdio"
@@ -63,31 +59,12 @@ export class StdioTransportStrategy implements ITransportStrategy {
 			await callbacks.onError(error)
 		}
 
-		let streamReconnectAttempts = 0
+		// The process ended. Restarting it needs a new transport and client, which
+		// McpHubConnection creates when the user restarts the server.
 		transport.onclose = async () => {
-			if (streamReconnectAttempts >= MAX_STREAM_RECONNECT) {
-				logger.error("McpHub", `stdio "${name}" reconnect exhausted after ${MAX_STREAM_RECONNECT} attempts`)
-				await callbacks.onReconnectExhausted?.(name)
-				await callbacks.onClose()
-				return
-			}
-			streamReconnectAttempts++
-			const delay =
-				Math.min(1000 * Math.pow(2, streamReconnectAttempts), 60_000) + Math.floor(Math.random() * 1000)
-			logger.warn(
-				"McpHub",
-				`stdio "${name}" disconnected, reconnect attempt ${streamReconnectAttempts}/${MAX_STREAM_RECONNECT} in ${delay}ms`,
-			)
-			setTimeout(async () => {
-				try {
-					await transport.start()
-					streamReconnectAttempts = 0
-				} catch (reconnectErr) {
-					logger.error("McpHub", `stdio "${name}" reconnect failed:`, reconnectErr)
-					TelemetryService.reportError(reconnectErr, TelemetryEventName.MCP_ERROR)
-					// onclose will fire again and trigger the next attempt
-				}
-			}, delay)
+			logger.warn("McpHub", `stdio "${name}" disconnected`)
+			await callbacks.onReconnectExhausted?.(name)
+			await callbacks.onClose()
 		}
 
 		// Set up stderr listener BEFORE starting the transport so we don't miss

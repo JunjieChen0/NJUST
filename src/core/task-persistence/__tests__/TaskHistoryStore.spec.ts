@@ -455,11 +455,12 @@ describe("TaskHistoryStore", () => {
 				await store.upsert(makeHistoryItem({ id: `task-${i}`, ts: i }))
 			}
 			await store.flushIndex()
-			const writeSpy = vi.spyOn(store as unknown as { scheduleIndexWrite: () => void }, "scheduleIndexWrite")
 
 			await store.reconcile()
+			await new Promise((resolve) => setTimeout(resolve, 100))
 
-			expect(writeSpy).not.toHaveBeenCalled()
+			// Scheduling an index write creates this marker right away.
+			expect(await fs.readdir(path.join(tmpDir, "tasks"))).not.toContain("_index.wal")
 		})
 
 		it("keeps stored metadata when an evicted task is updated", async () => {

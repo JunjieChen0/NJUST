@@ -1,7 +1,9 @@
 import * as vscode from "vscode"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 
-import type { ConnectedMcpConnection, McpConnection, McpHubInternal, ServerConfigSchema } from "./McpHub"
+import type { McpServer } from "@njust-ai/types"
+
+import type { McpConnection, McpHubInternal, ServerConfigSchema } from "./McpHub"
 import type { z } from "zod"
 
 import { injectVariables } from "../../utils/config"
@@ -45,6 +47,21 @@ export async function connectToServerWithHub(
 	// Set up file watchers for enabled servers
 	hub.setupFileWatcher(name, config, source)
 
+	const server: McpServer = {
+		name,
+		// Keep the variables unresolved: the stored config is compared with the settings
+		// file, shown in the UI and used again to restart the server.
+		config: JSON.stringify(config),
+		status: "connecting",
+		disabled: config.disabled,
+		source,
+		projectPath: source === "project" ? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath : undefined,
+		errorHistory: [],
+	}
+	// The hub drops a connection before closing it, so events of a connection that is
+	// no longer listed come from a deliberate close or restart.
+	const isListed = () => hub.connections.some((connection) => connection.server === server)
+
 	try {
 		const client = new Client(
 			{
@@ -66,30 +83,24 @@ export async function connectToServerWithHub(
 
 		const callbacks: TransportCallbacks = {
 			onError: async (error) => {
-				const connection = hub.findConnection(name, source)
-				if (connection) {
-					connection.server.status = "disconnected"
-					appendErrorMessageToConnection(connection, error instanceof Error ? error.message : `${error}`)
-				}
+				if (!isListed()) return
+				server.status = "disconnected"
+				appendErrorMessageToServer(server, error instanceof Error ? error.message : `${error}`)
 				await hub.notifyWebviewOfServerChanges()
 			},
 			onClose: async () => {
-				const connection = hub.findConnection(name, source)
-				if (connection) {
-					connection.server.status = "disconnected"
-				}
+				if (!isListed()) return
+				server.status = "disconnected"
 				await hub.notifyWebviewOfServerChanges()
 			},
 			onReconnectExhausted: async (serverName) => {
-				const connection = hub.findConnection(serverName, source)
-				if (connection) {
-					connection.server.status = "disconnected"
-					appendErrorMessageToConnection(
-						connection,
-						`MCP server "${serverName}" disconnected after multiple reconnection attempts. Please check the server and restart it manually.`,
-						"error",
-					)
-				}
+				// A server that never connected is reported by the caller below.
+				if (!isListed() || server.status === "connecting") return
+				server.status = "disconnected"
+				appendErrorMessageToServer(
+					server,
+					`MCP server "${serverName}" disconnected. Please check the server and restart it manually.`,
+				)
 				await hub.notifyWebviewOfServerChanges()
 				const openSettings = t("common:notifications.mcp_open_settings")
 				vscode.window
@@ -101,66 +112,36 @@ export async function connectToServerWithHub(
 					})
 			},
 			onStderr: (data) => {
-				const output = data.toString()
-				const connection = hub.findConnection(name, source)
-				if (connection) {
-					appendErrorMessageToConnection(connection, output)
-					if (connection.server.status === "disconnected") {
-						hub.notifyWebviewOfServerChanges().catch((err: Error) => {
-							logger.error("McpHub", `Failed to notify webview of server changes:`, err)
-						})
-					}
+				appendErrorMessageToServer(server, data.toString())
+				if (isListed() && server.status === "disconnected") {
+					hub.notifyWebviewOfServerChanges().catch((err: Error) => {
+						logger.error("McpHub", `Failed to notify webview of server changes:`, err)
+					})
 				}
 			},
 		}
 
 		const transport = await factory.create(name, configInjected.type, configInjected, callbacks)
-
-		// Create a connected connection
-		const connection: ConnectedMcpConnection = {
-			type: "connected",
-			server: {
-				name,
-				config: JSON.stringify(configInjected),
-				status: "connecting",
-				disabled: configInjected.disabled,
-				source,
-				projectPath: source === "project" ? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath : undefined,
-				errorHistory: [],
-			},
-			client,
-			transport,
-		}
-		hub.connections.push(connection)
+		hub.connections.push({ type: "connected", server, client, transport })
 
 		// Connect (this will automatically start the transport)
 		await client.connect(transport)
-		connection.server.status = "connected"
-		connection.server.error = ""
-		connection.server.instructions = client.getInstructions()
+		server.status = "connected"
+		server.error = ""
+		server.instructions = client.getInstructions()
 
 		// Initial fetch of tools and resources
-		connection.server.tools = await hub.fetchToolsList(name, source)
-		connection.server.resources = await hub.fetchResourcesList(name, source)
-		connection.server.resourceTemplates = await hub.fetchResourceTemplatesList(name, source)
+		server.tools = await hub.fetchToolsList(name, source)
+		server.resources = await hub.fetchResourcesList(name, source)
+		server.resourceTemplates = await hub.fetchResourceTemplatesList(name, source)
 	} catch (error) {
-		// Update status with error and clean up resources to prevent zombie connections.
-		const connection = hub.findConnection(name, source)
-		if (connection) {
-			connection.server.status = "disconnected"
-			appendErrorMessageToConnection(connection, error instanceof Error ? error.message : `${error}`)
-			// Close transport and remove from hub to prevent resource leaks.
-			// The error may have occurred mid-init (after push but before connect/fetch),
-			// so we must clean up whatever state we reached.
-			if (connection.type === "connected") {
-				try {
-					await connection.client.close()
-				} catch {
-					// best-effort — client may not have completed connect() yet
-				}
-			}
-			await hub.deleteConnection(name, source)
-		}
+		// Release the process or connection, but keep the server in the list so that
+		// the user can see what went wrong and restart it.
+		await hub.deleteConnection(name, source)
+		server.status = "disconnected"
+		appendErrorMessageToServer(server, error instanceof Error ? error.message : `${error}`)
+		hub.connections.push({ type: "disconnected", server, client: null, transport: null })
+		hub.setupFileWatcher(name, config, source)
 		throw error
 	}
 }
@@ -170,26 +151,30 @@ export function appendErrorMessageToConnection(
 	error: string,
 	level: "error" | "warn" | "info" = "error",
 ) {
+	appendErrorMessageToServer(connection.server, error, level)
+}
+
+function appendErrorMessageToServer(server: McpServer, error: string, level: "error" | "warn" | "info" = "error") {
 	const MAX_ERROR_LENGTH = 1000
 	const truncatedError =
 		error.length > MAX_ERROR_LENGTH ? `${error.substring(0, MAX_ERROR_LENGTH)}...(error message truncated)` : error
 
 	// Add to error history
-	if (!connection.server.errorHistory) {
-		connection.server.errorHistory = []
+	if (!server.errorHistory) {
+		server.errorHistory = []
 	}
 
-	connection.server.errorHistory.push({
+	server.errorHistory.push({
 		message: truncatedError,
 		timestamp: Date.now(),
 		level,
 	})
 
 	// Keep only the last 100 errors
-	if (connection.server.errorHistory.length > 100) {
-		connection.server.errorHistory = connection.server.errorHistory.slice(-100)
+	if (server.errorHistory.length > 100) {
+		server.errorHistory = server.errorHistory.slice(-100)
 	}
 
 	// Update the current error message
-	connection.server.error = truncatedError
+	server.error = truncatedError
 }

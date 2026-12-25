@@ -11,6 +11,7 @@ import { TelemetryEventName } from "@njust-ai/types"
 
 import type { McpConnection } from "./McpHub"
 import { mcpConfigMutex } from "./mcpConfigMutex"
+import { collectPages } from "./mcpPagination"
 
 /** Narrow structural view of the hub used by tool-permission helpers (public members only). */
 interface McpToolConfigHub {
@@ -36,7 +37,11 @@ export async function fetchToolsListWithHub(
 			return []
 		}
 
-		const response = await connection.client.request({ method: "tools/list" }, ListToolsResultSchema)
+		const { client } = connection
+		const listedTools = await collectPages(async (params) => {
+			const page = await client.request({ method: "tools/list", params }, ListToolsResultSchema)
+			return { items: page?.tools, nextCursor: page?.nextCursor }
+		})
 
 		// Determine the actual source of the server
 		const actualSource = connection.server.source || "global"
@@ -98,7 +103,7 @@ export async function fetchToolsListWithHub(
 
 		// Mark tools as always allowed and enabled for prompt based on settings
 		const MAX_MCP_TOOLS_PER_SERVER = 1000
-		let tools = (response?.tools || []).map((tool: McpTool) => ({
+		let tools = listedTools.map((tool: McpTool) => ({
 			...tool,
 			alwaysAllow: (hasWildcard && !WILDCARD_DENY_TOOLS.has(tool.name)) || alwaysAllowConfig.includes(tool.name),
 			enabledForPrompt: !disabledToolsList.includes(tool.name),
@@ -130,8 +135,11 @@ export async function fetchResourcesListWithHub(
 		if (!connection || connection.type !== "connected") {
 			return []
 		}
-		const response = await connection.client.request({ method: "resources/list" }, ListResourcesResultSchema)
-		return response?.resources || []
+		const { client } = connection
+		return await collectPages(async (params) => {
+			const page = await client.request({ method: "resources/list", params }, ListResourcesResultSchema)
+			return { items: page?.resources, nextCursor: page?.nextCursor }
+		})
 	} catch {
 		return []
 	}
