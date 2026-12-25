@@ -300,19 +300,6 @@ async function runCangjieGenerateTestFile(
 		}
 	}
 
-	if (fs.existsSync(testPath)) {
-		const choice = await vscode.window.showWarningMessage(
-			t("warnings.cangjie_lsp.test_file_exists", { name: path.basename(testPath) }),
-			t("buttons.cangjie_lsp.open"),
-			t("buttons.cangjie_lsp.cancel"),
-		)
-		if (choice === t("buttons.cangjie_lsp.open")) {
-			const doc = await vscode.workspace.openTextDocument(testPath)
-			await vscode.window.showTextDocument(doc)
-		}
-		return
-	}
-
 	const testUri = vscode.Uri.file(testPath)
 	const srcPkg = parseCangjiePackageDecl(srcContent) ?? inferCangjiePackageFromSrcLayout(targetUri)
 	const testPkg = inferCangjiePackageFromSrcLayout(testUri)
@@ -347,7 +334,21 @@ async function runCangjieGenerateTestFile(
 		body +
 		"}\n"
 
-	fs.writeFileSync(testPath, content, { encoding: "utf-8", flag: "wx" })
+	try {
+		fs.writeFileSync(testPath, content, { encoding: "utf-8", flag: "wx" })
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+		const choice = await vscode.window.showWarningMessage(
+			t("warnings.cangjie_lsp.test_file_exists", { name: path.basename(testPath) }),
+			t("buttons.cangjie_lsp.open"),
+			t("buttons.cangjie_lsp.cancel"),
+		)
+		if (choice === t("buttons.cangjie_lsp.open")) {
+			const doc = await vscode.workspace.openTextDocument(testPath)
+			await vscode.window.showTextDocument(doc)
+		}
+		return
+	}
 	await registerGeneratedCangjieTestFile(getCurrentTaskId?.(), testPath, folder?.uri.fsPath)
 	const doc = await vscode.workspace.openTextDocument(testPath)
 	await vscode.window.showTextDocument(doc)

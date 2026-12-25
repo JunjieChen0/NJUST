@@ -135,17 +135,11 @@ export async function updateServerConfigWithHub(
 	}
 
 	await mcpConfigMutex.runExclusive(async () => {
-		// Ensure the settings file exists and is accessible
-		try {
-			await fs.access(configPath)
-		} catch (error) {
+		const content = await fs.readFile(configPath, "utf-8").catch((error: unknown) => {
 			logger.error("McpHub", "Settings file not accessible:", error)
 			TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)
 			throw new Error("Settings file not accessible")
-		}
-
-		// Read and parse the config file
-		const content = await fs.readFile(configPath, "utf-8")
+		})
 		const config = JSON.parse(content)
 
 		// Validate the config structure
@@ -238,14 +232,9 @@ export async function deleteServerWithHub(
 		}
 
 		const remainingServers = await mcpConfigMutex.runExclusive(async () => {
-			// Ensure the settings file exists and is accessible
-			try {
-				await fs.access(configPath)
-			} catch {
-				throw new Error("Settings file not accessible")
-			}
-
-			const content = await fs.readFile(configPath, "utf-8")
+			const content = await fs.readFile(configPath, "utf-8").catch((error: unknown) => {
+				throw new Error("Settings file not accessible", { cause: error })
+			})
 			const config = JSON.parse(content)
 
 			// Validate the config structure
