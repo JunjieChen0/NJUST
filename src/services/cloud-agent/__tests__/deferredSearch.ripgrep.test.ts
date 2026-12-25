@@ -2,7 +2,6 @@
 // depends on ripgrep itself, which the mocked executor tests cannot show.
 
 import * as fs from "fs/promises"
-import { existsSync } from "fs"
 import * as os from "os"
 import * as path from "path"
 
@@ -18,9 +17,7 @@ vi.mock("vscode", async (importOriginal) => ({
 import { createAuthContext } from "../auth-context"
 import { executeDeferredToolCall } from "../executeDeferredToolCall"
 
-const rgBinary = path.join(appRoot, "node_modules/@vscode/ripgrep/bin", process.platform === "win32" ? "rg.exe" : "rg")
-
-describe.skipIf(!existsSync(rgBinary))("deferred search_files with real ripgrep", () => {
+describe("deferred search_files with real ripgrep", () => {
 	let workspace: string
 
 	beforeEach(async () => {

@@ -133,7 +133,7 @@ jobs:
             win32-*) RG_NAME="rg.exe" ;;
             *) RG_NAME="rg" ;;
           esac
-          RIPGREP_PATH=$(find node_modules -path "*/@vscode/ripgrep/bin/$RG_NAME" -type f 2>/dev/null | head -1 || true)
+          RIPGREP_PATH=$(find node_modules -path "*/@vscode/ripgrep-$PLATFORM/bin/$RG_NAME" -type f 2>/dev/null | head -1 || true)
           if [ -n "$RIPGREP_PATH" ] && [ -f "$RIPGREP_PATH" ]; then
             echo "Found ripgrep at: $RIPGREP_PATH"
             mkdir -p "$RELEASE_DIR/node_modules/@vscode/ripgrep/bin"

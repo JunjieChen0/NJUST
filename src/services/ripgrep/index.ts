@@ -1,4 +1,5 @@
 import * as childProcess from "child_process"
+import * as fs from "fs/promises"
 import * as path from "path"
 import * as readline from "readline"
 
@@ -95,13 +96,27 @@ export async function getBinPath(vscodeAppRoot: string): Promise<string | undefi
 	// `${platform}-${arch}` subdirectory instead of `@vscode/ripgrep/bin`.
 	const platformArch = `${process.platform}-${process.arch}`
 
+	// `@vscode/ripgrep` 1.18+ keeps the binary in a platform package installed beside it.
+	// Package managers may link the package, so look next to its real location.
+	const checkPlatformPackage = async () => {
+		try {
+			const packageDir = await fs.realpath(path.join(vscodeAppRoot, "node_modules/@vscode/ripgrep"))
+			const fullPath = path.join(packageDir, "..", `ripgrep-${platformArch}`, "bin", binName)
+			return (await fileExistsAtPath(fullPath)) ? fullPath : undefined
+		} catch (error) {
+			logger.debug("Ripgrep", "No @vscode/ripgrep package in the app root", error)
+			return undefined
+		}
+	}
+
 	const fromVscode =
 		(await checkPath("node_modules/@vscode/ripgrep/bin/")) ||
 		(await checkPath("node_modules.asar.unpacked/@vscode/ripgrep/bin/")) ||
 		(await checkPath(`node_modules/@vscode/ripgrep-universal/bin/${platformArch}/`)) ||
 		(await checkPath(`node_modules.asar.unpacked/@vscode/ripgrep-universal/bin/${platformArch}/`)) ||
 		(await checkPath("node_modules/vscode-ripgrep/bin")) ||
-		(await checkPath("node_modules.asar.unpacked/vscode-ripgrep/bin/"))
+		(await checkPath("node_modules.asar.unpacked/vscode-ripgrep/bin/")) ||
+		(await checkPlatformPackage())
 
 	if (fromVscode) {
 		return fromVscode
