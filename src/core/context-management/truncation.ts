@@ -2,6 +2,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 import { Anthropic } from "@anthropic-ai/sdk"
 import crypto from "crypto"
 import { ApiHandler } from "../../api"
+import { findLastIndex } from "../../shared/array"
 import { ApiMessage } from "../task-persistence/apiMessages"
 import { expandTruncationToAtomicUnits } from "./grouping"
 import {
@@ -111,7 +112,8 @@ function evaluateMessageWeight(
 	index: number,
 	totalVisible: number,
 	referenceTokens: Set<string>,
-	hierarchy?: ContextHierarchy,
+	hierarchy: ContextHierarchy | undefined,
+	originalIndex: number,
 ): number {
 	const isRecent = index >= totalVisible - PROTECTED_RECENT_TURNS * 2
 	const baseWeight = getMessageBaseWeight(message, isRecent)
@@ -125,7 +127,7 @@ function evaluateMessageWeight(
 	// ───── CSA enhancement: cross-turn attention factors ─────
 	let csaBoost = 0
 	if (hierarchy && hierarchy.turnCount > 0) {
-		const turnIdx = findTurnIndex(hierarchy, index)
+		const turnIdx = findTurnIndex(hierarchy, originalIndex)
 		if (turnIdx >= 0) {
 			const ap = hierarchy.adaptiveParams
 
@@ -176,10 +178,10 @@ export function truncateConversation(
 	TelemetryService.instance.captureSlidingWindowTruncation(taskId)
 	const truncationId = crypto.randomUUID()
 
-	// Filter to only visible messages (those not already truncated)
+	// Filter to only visible messages (those not already truncated or condensed)
 	const visibleIndices: number[] = []
 	messages.forEach((msg, index) => {
-		if (!msg.truncationParent && !msg.isTruncationMarker) {
+		if (!msg.truncationParent && !msg.isTruncationMarker && !msg.condenseParent) {
 			visibleIndices.push(index)
 		}
 	})
@@ -203,7 +205,14 @@ export function truncateConversation(
 	const candidateWeights: Array<{ visibleIdx: number; originalIdx: number; weight: number }> = []
 	for (let i = 1; i < visibleIndices.length; i++) {
 		const originalIdx = visibleIndices[i]!
-		const weight = evaluateMessageWeight(messages[originalIdx]!, i, visibleCount, referenceTokens, hierarchy)
+		const weight = evaluateMessageWeight(
+			messages[originalIdx]!,
+			i,
+			visibleCount,
+			referenceTokens,
+			hierarchy,
+			originalIdx,
+		)
 		candidateWeights.push({ visibleIdx: i, originalIdx, weight })
 	}
 
@@ -231,16 +240,21 @@ export function truncateConversation(
 	// Select messages to truncate: pick lowest-weight messages, skip protected
 	const indicesToTruncate = new Set<number>()
 	let removed = 0
-	for (const candidate of candidateWeights) {
-		if (removed >= messagesToRemove) break
-		// Skip protected recent messages
-		if (candidate.visibleIdx >= protectedStart) continue
-		// Explicitly protect error recovery messages — do not rely on
-		// weight alone since CSA boosts can inflate non-error weights.
-		if (isErrorRecoveryMessage(messages[candidate.originalIdx]!)) continue
+	const lastSummaryIndex = findLastIndex(messages, (msg) => msg.isSummary === true)
+	const candidates = candidateWeights.filter(
+		({ visibleIdx, originalIdx }) => visibleIdx < protectedStart && originalIdx !== lastSummaryIndex,
+	)
+	// Explicitly prefer to keep error recovery messages — do not rely on
+	// weight alone since CSA boosts can inflate non-error weights. Many messages
+	// mention errors, so they go next when the others do not free enough space.
+	for (const isErrorPass of [false, true]) {
+		for (const { originalIdx } of candidates) {
+			if (removed >= messagesToRemove) break
+			if (isErrorRecoveryMessage(messages[originalIdx]!) !== isErrorPass) continue
 
-		indicesToTruncate.add(candidate.originalIdx)
-		removed++
+			indicesToTruncate.add(originalIdx)
+			removed++
+		}
 	}
 
 	// Expand to include paired tool_use/tool_result messages within the

@@ -1,11 +1,12 @@
 import type { ApiMessage } from "../task-persistence/apiMessages"
 import { microcompactMessages } from "./microcompact"
 import { snipCompactMessages } from "./snipCompact"
+import { truncateConversation } from "./truncation"
 
 /**
  * Aggressive compact path used only after API hard failures (e.g. prompt too long).
  */
-export function reactiveCompactMessages(messages: ApiMessage[], contextPercent: number): ApiMessage[] {
+export function reactiveCompactMessages(messages: ApiMessage[], contextPercent: number, taskId: string): ApiMessage[] {
 	const micro = microcompactMessages(messages)
 	const snip = snipCompactMessages(micro, {
 		contextPercent: Math.max(85, contextPercent),
@@ -13,6 +14,5 @@ export function reactiveCompactMessages(messages: ApiMessage[], contextPercent: 
 		keepRecentMessages: 6,
 	})
 	if (snip.length <= 12) return snip
-	const keep = Math.max(8, Math.floor(snip.length * 0.6))
-	return [snip[0]!, ...snip.slice(-keep + 1)]
+	return truncateConversation(snip, 0.4, taskId).messages
 }

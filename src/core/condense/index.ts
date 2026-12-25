@@ -627,12 +627,12 @@ ${commandBlocks}
 	newMessages.push(summaryMessage)
 
 	// Count the tokens in the context for the next API request
-	// After condense, the context will contain: system prompt + summary + tool definitions
+	// After condense, the context will contain: system prompt + all summaries + tool definitions
 	const systemPromptMessage: ApiMessage = { role: "user", content: systemPrompt }
 
 	// Count actual summaryMessage content directly instead of using outputTokens as a proxy
 	// This ensures we account for wrapper text (## Conversation Summary, [SYSTEM-REMINDER], [SLASH-COMMAND], **Environment Details**)
-	const contextBlocks = [systemPromptMessage, summaryMessage].flatMap((message) =>
+	const contextBlocks = [systemPromptMessage, ...getEffectiveApiHistory(newMessages)].flatMap((message) =>
 		typeof message.content === "string" ? [{ text: message.content, type: "text" as const }] : message.content,
 	)
 
@@ -750,8 +750,9 @@ export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
 		effectiveMessages = filterOrphanToolResults(effectiveMessages)
 
 		// Still need to filter out any truncated messages within this range
+		// (the marker itself can lie before the last summary)
 		const existingTruncationIds = new Set<string>()
-		for (const msg of effectiveMessages) {
+		for (const msg of messages) {
 			if (msg.isTruncationMarker && msg.truncationId) {
 				existingTruncationIds.add(msg.truncationId)
 			}

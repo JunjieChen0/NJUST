@@ -412,6 +412,10 @@ export class TaskStreamProcessor {
 				currentProfileId,
 				metadata,
 				environmentDetails,
+				cwd: this.task.cwd,
+				rooIgnoreController: this.task.rooIgnoreController,
+				isSubAgent: this.task.parentTask !== undefined,
+				force: true,
 			})
 
 			if (truncateResult.messages !== this.task.apiConversationHistory) {

@@ -37,7 +37,7 @@ import type { ToolUse, McpToolUse } from "../../shared/tools"
 import { getEnvironmentDetails } from "../environment/getEnvironmentDetails"
 import { clearRetryEvents } from "../errors/retryPersistence"
 import { manageContext, willManageContext } from "../context-management"
-import { getMessagesSinceLastSummary, getEffectiveApiHistory } from "../condense"
+import { getEffectiveApiHistory } from "../condense"
 import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
 import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
@@ -376,8 +376,7 @@ export class TaskExecutor {
 		}
 
 		const effectiveHistory = getEffectiveApiHistory(h.apiConversationHistory)
-		const messagesSinceLastSummary = getMessagesSinceLastSummary(effectiveHistory)
-		const mergedForApi = mergeConsecutiveApiMessages(messagesSinceLastSummary, { roles: ["user"] })
+		const mergedForApi = mergeConsecutiveApiMessages(effectiveHistory, { roles: ["user"] })
 		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, h.api)
 		const cleanConversationHistory = h.streamProcessor.buildCleanConversationHistory(
 			messagesWithoutImages as ApiMessage[],

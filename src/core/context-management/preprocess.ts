@@ -1,10 +1,9 @@
 import { ApiMessage } from "../task-persistence/apiMessages"
-import { contextCollapseMessages } from "./contextCollapse"
+import { compactToolResultContent } from "./toolResultBudget"
 import { logger } from "../../shared/logger"
 
 export type PreprocessResult = {
 	messages: ApiMessage[]
-	collapsed: boolean
 }
 
 export type PreprocessOptions = {
@@ -97,7 +96,7 @@ function applyTimeBasedMicrocompact(
 	const trigger = evaluateTimeBasedTrigger(messages, timestamps)
 	if (!trigger) return { messages, cleared: false }
 
-	const { keepSet } = trigger
+	const clearedIds = new Set(trigger.compactableIds.filter((id) => !trigger.keepSet.has(id)))
 	let tokensSaved = 0
 	let cleared = false
 
@@ -108,7 +107,7 @@ function applyTimeBasedMicrocompact(
 		const newContent = msg.content.map((block) => {
 			if (
 				block.type === "tool_result" &&
-				!keepSet.has(block.tool_use_id ?? "") &&
+				clearedIds.has(block.tool_use_id) &&
 				block.content !== TIME_BASED_CLEARED_MESSAGE
 			) {
 				tokensSaved += typeof block.content === "string" ? block.content.length : 0
@@ -128,7 +127,7 @@ function applyTimeBasedMicrocompact(
 			"ContextManagement",
 			`[TIME-BASED MC] gap > ${TIME_BASED_GAP_THRESHOLD_MINUTES}min, ` +
 				`cleared ~${Math.round(tokensSaved / 4)} tokens from old tool results, ` +
-				`kept last ${keepSet.size}`,
+				`kept last ${trigger.keepSet.size}`,
 		)
 	}
 
@@ -147,31 +146,6 @@ const DEFAULT_MAX_CHARS_BY_TOOL: Record<string, number> = {
 }
 const DEFAULT_MAX_CHARS = 20_000
 const RECENT_KEEP_FULL = 4
-
-function truncateHeadTail(text: string, maxChars: number): string {
-	if (text.length <= maxChars) return text
-	const head = Math.max(200, Math.floor(maxChars * 0.6))
-	const tail = Math.max(120, maxChars - head)
-	return `${text.slice(0, head)}\n\n...[tool result compacted, ${text.length - head - tail} chars omitted]...\n\n${text.slice(-tail)}`
-}
-
-function compactByTool(text: string, toolName: string, maxChars: number): string {
-	if (text.length <= maxChars) return text
-	const normalizedTool = toolName.toLowerCase()
-	if (normalizedTool === "grep_search" || normalizedTool === "search_files") {
-		const lines = text.split("\n")
-		const kept = lines.slice(0, 120)
-		const omitted = Math.max(0, lines.length - kept.length)
-		const summarized = `${kept.join("\n")}\n\n[search results compacted: omitted ${omitted} lines due to context budget]`
-		if (summarized.length <= maxChars) return summarized
-	}
-	if (normalizedTool === "read_file") {
-		const head = Math.max(300, Math.floor(maxChars * 0.7))
-		const tail = Math.max(150, maxChars - head)
-		return `${text.slice(0, head)}\n\n...[file content compacted for context window]...\n\n${text.slice(-tail)}`
-	}
-	return truncateHeadTail(text, maxChars)
-}
 
 function resolveBudget(toolName: string, agePenaltyLevel: number): number {
 	const base = DEFAULT_MAX_CHARS_BY_TOOL[toolName.toLowerCase()] ?? DEFAULT_MAX_CHARS
@@ -231,16 +205,12 @@ function compactLongText(text: string): string {
 
 /**
  * Single-pass message preprocessing that merges tool-result budget and text-snip
- * compaction into one array allocation, then optionally applies context collapse.
- *
- * The original three-layer chain (microcompact → snipCompact → collapse) could
- * allocate up to three intermediate arrays. This version allocates at most one
- * (the combined pass result), plus the collapse result when triggered at very
- * high context percentages.
+ * compaction into one array allocation. The result replaces the stored history, so
+ * whole messages are never removed here; condensing and truncation hide them instead.
  */
 export function preprocessMessages(messages: ApiMessage[], options: PreprocessOptions): PreprocessResult {
 	if (messages.length === 0) {
-		return { messages, collapsed: false }
+		return { messages }
 	}
 
 	// --- Time-based microcompact (runs first) ---
@@ -253,26 +223,13 @@ export function preprocessMessages(messages: ApiMessage[], options: PreprocessOp
 		msgs = tbmc.messages
 	}
 
-	const collapseTriggerPercent =
-		typeof process !== "undefined" && process.env?.CLAUDE_CODE_COLLAPSE_TRIGGER_PERCENT
-			? parseInt(process.env.CLAUDE_CODE_COLLAPSE_TRIGGER_PERCENT, 10) || 70
-			: 70
-	const collapseKeepRecent =
-		typeof process !== "undefined" && process.env?.CLAUDE_CODE_COLLAPSE_KEEP_RECENT
-			? parseInt(process.env.CLAUDE_CODE_COLLAPSE_KEEP_RECENT, 10) || 14
-			: 14
-
 	const contextPercent = options.contextPercent
 	const snipBoundary = Math.max(0, msgs.length - SNIP_KEEP_RECENT)
 	const snipEnabled = contextPercent >= SNIP_TRIGGER_PERCENT
 
 	// Fast path: neither compaction layer is active
 	if (!options.enableMicroCompact && !snipEnabled) {
-		return contextCollapseMessages(msgs, {
-			contextPercent,
-			triggerPercent: collapseTriggerPercent,
-			keepRecentMessages: collapseKeepRecent,
-		})
+		return { messages: msgs }
 	}
 
 	// Build toolUseId → name map once (one scan)
@@ -294,18 +251,10 @@ export function preprocessMessages(messages: ApiMessage[], options: PreprocessOp
 				const toolUseId = block.tool_use_id
 				const toolName = (toolUseId && toolUseIdToName?.get(toolUseId)) ?? "unknown_tool"
 				const budget = resolveBudget(toolName, agePenalty)
-				if (typeof block.content === "string") {
-					const compacted = compactByTool(block.content, toolName, budget)
-					if (compacted !== block.content) {
-						blockChanged = true
-						return { ...block, content: compacted } as typeof block
-					}
-					return block
-				}
-				const encoded = JSON.stringify(block.content)
-				if (encoded.length <= budget) return block
+				const compacted = compactToolResultContent(block.content, toolName, budget)
+				if (compacted === block.content) return block
 				blockChanged = true
-				return { ...block, content: compactByTool(encoded, toolName, budget) } as typeof block
+				return { ...block, content: compacted }
 			})
 			if (blockChanged) {
 				changed = true
@@ -314,7 +263,7 @@ export function preprocessMessages(messages: ApiMessage[], options: PreprocessOp
 		}
 
 		// Layer 2: snip long text content (for old messages with string content)
-		if (snipEnabled && idx < snipBoundary && typeof msg.content === "string") {
+		if (snipEnabled && idx < snipBoundary && typeof msg.content === "string" && !msg.isSummary) {
 			const compacted = compactLongText(msg.content)
 			if (compacted !== msg.content) {
 				changed = true
@@ -325,12 +274,5 @@ export function preprocessMessages(messages: ApiMessage[], options: PreprocessOp
 		return msg
 	})
 
-	const combined = changed ? out : msgs
-
-	// Structural collapse (rare — only triggered at very high context)
-	return contextCollapseMessages(combined, {
-		contextPercent,
-		triggerPercent: collapseTriggerPercent,
-		keepRecentMessages: collapseKeepRecent,
-	})
+	return { messages: changed ? out : msgs }
 }

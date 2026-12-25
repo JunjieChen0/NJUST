@@ -298,7 +298,11 @@ export class ErrorRecoveryHandler {
 		const contextPercent = contextWindow > 0 ? (100 * (contextTokens || 0)) / contextWindow : 90
 
 		if (recoveryAction === "reactive_compact_then_retry" || retryAttempt >= 1) {
-			const compacted = reactiveCompactMessages(this.task.apiConversationHistory, contextPercent)
+			const compacted = reactiveCompactMessages(
+				this.task.apiConversationHistory,
+				contextPercent,
+				this.task.taskId,
+			)
 			if (compacted !== this.task.apiConversationHistory) {
 				await this.task.overwriteApiConversationHistory(compacted)
 				// Force token usage recalculation after compaction to prevent

@@ -35,7 +35,7 @@ export function snipCompactMessages(
 	let changed = false
 	const out = messages.map((m, idx) => {
 		if (idx >= boundary) return m
-		if (typeof m.content !== "string") return m
+		if (typeof m.content !== "string" || m.isSummary) return m
 
 		// HCA: scale snip threshold by turn importance
 		// High-importance turns: up to 1200 chars retained
