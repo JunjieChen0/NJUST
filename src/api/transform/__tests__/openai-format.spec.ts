@@ -312,6 +312,29 @@ describe("convertToOpenAiMessages", () => {
 		expect(toolMessage.content).toBe("(empty)")
 	})
 
+	it("should join the text blocks of a tool result and ignore blocks without text", () => {
+		const messages: Anthropic.Messages.MessageParam[] = [
+			{
+				role: "user",
+				content: [
+					{
+						type: "tool_result",
+						tool_use_id: "tool-123",
+						content: [
+							{ type: "text", text: "First" },
+							{ type: "tool_reference", tool_name: "read_file" },
+							{ type: "text", text: "Second" },
+						],
+					},
+				],
+			},
+		]
+
+		expect(convertToOpenAiMessages(messages)).toEqual([
+			{ role: "tool", tool_call_id: "tool-123", content: "First\n\nSecond" },
+		])
+	})
+
 	it('should use "(empty)" placeholder for tool result with empty array content (Gemini compatibility)', () => {
 		const anthropicMessages: Anthropic.Messages.MessageParam[] = [
 			{
