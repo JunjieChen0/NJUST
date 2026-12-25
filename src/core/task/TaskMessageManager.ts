@@ -148,13 +148,7 @@ export class TaskMessageManager {
 	async addToApiConversationHistory(message: Anthropic.MessageParam, reasoning?: string): Promise<void> {
 		// Capture the encrypted_content / thought signatures from the provider (e.g., OpenAI Responses API, Google GenAI) if present.
 		// We only persist data reported by the current response body.
-		const handler = this.ctx.api as ApiHandler & {
-			getResponseId?: () => string | undefined
-			getEncryptedContent?: () => { encrypted_content: string; id?: string } | undefined
-			getThoughtSignature?: () => string | undefined
-			getSummary?: () => unknown[] | undefined
-			getReasoningDetails?: () => unknown[] | undefined
-		}
+		const handler = this.ctx.api
 
 		if (message.role === "assistant") {
 			const responseId = handler.getResponseId?.()

@@ -298,7 +298,7 @@ export async function regexSearchFiles(
 	}
 
 	// The line limit can cut the output off before the "end" message of the last file.
-	if (currentFile) results.push(currentFile)
+	if (currentFile?.searchResults.length) results.push(currentFile)
 
 	// Filter results using RooIgnoreController if provided
 	const filteredResults = pathValidator

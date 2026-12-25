@@ -47,13 +47,20 @@ function isBlockedIPv6(ip: string): boolean {
 	if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true // unique-local
 	if (normalized.startsWith("ff")) return true // multicast
 	// IPv4 addresses inside IPv6: IPv4-mapped and NAT64
-	const embedded = /^(?:::ffff:|64:ff9b::)(.*)$/.exec(normalized)
-	if (embedded) {
-		const words = embedded[1]!.split(":").map((word) => Number.parseInt(word, 16))
-		if (words.length === 2)
-			return isPrivateIPv4([words[0]! >>> 8, words[0]! & 255, words[1]! >>> 8, words[1]! & 255].join("."))
+	const words = expandIPv6(normalized)
+	const prefix = words.slice(0, 6).join(":")
+	if (prefix === "0:0:0:0:0:ffff" || prefix === "64:ff9b:0:0:0:0") {
+		const [high, low] = words.slice(6).map((word) => Number.parseInt(word, 16)) as [number, number]
+		return isPrivateIPv4([high >>> 8, high & 255, low >>> 8, low & 255].join("."))
 	}
 	return false
+}
+
+/** The eight groups of a normalized address, with the "::" written out. */
+function expandIPv6(normalized: string): string[] {
+	const [head, tail] = normalized.split("::").map((part) => (part ? part.split(":") : []))
+	if (!tail) return head!
+	return [...head!, ...Array<string>(8 - head!.length - tail.length).fill("0"), ...tail]
 }
 
 export function assertPublicIp(ip: string): void {

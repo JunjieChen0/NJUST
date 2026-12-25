@@ -490,8 +490,13 @@ export class CustomModesManager {
 		let settings: { customModes?: ModeConfig[] } & Record<string, unknown>
 		try {
 			const parsed = this.parseYaml(content, filePath)
-			if (typeof parsed !== "object" || parsed === null) throw new Error("customModes is missing")
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+				throw new Error("customModes is missing")
+			}
 			settings = parsed as typeof settings
+			if (settings.customModes && !Array.isArray(settings.customModes)) {
+				throw new Error("customModes is not a list")
+			}
 		} catch (error) {
 			throw new Error(
 				t("common:customModes.errors.fileInvalid", { file: filePath, error: getErrorMessage(error) }),

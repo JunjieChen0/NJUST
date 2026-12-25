@@ -333,6 +333,20 @@ describe("OutputInterceptor", () => {
 			expect(mockWriteStream.end).toHaveBeenCalled()
 		})
 
+		it("does not offer a file that could not be written completely", async () => {
+			mockWriteStream.end.mockImplementation((callback: (error: Error) => void) => callback(new Error("ENOSPC")))
+			const interceptor = new OutputInterceptor({
+				executionId: "12345",
+				taskId: "task-1",
+				command: "test",
+				storageDir,
+				previewSize: "small",
+			})
+			interceptor.write("x".repeat(6000))
+
+			await expect(interceptor.finalize()).resolves.toMatchObject({ artifactPath: null, truncated: true })
+		})
+
 		it("should include correct metadata (artifactId, size, truncated flag)", async () => {
 			const interceptor = new OutputInterceptor({
 				executionId: "12345",

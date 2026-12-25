@@ -11,7 +11,7 @@ import { formatResponse } from "../prompts/responses"
 import { t } from "../../i18n"
 import type { ToolUse, ToolResponse } from "../../shared/tools"
 import { ignoreAbortError } from "../../utils/errorHandling"
-import { buildMcpToolName, toolNamesMatch } from "../../utils/mcp-name"
+import { buildMcpToolName, toolNamesMatch, sanitizeMcpName } from "../../utils/mcp-name"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { logger } from "../../shared/logger"
@@ -32,6 +32,21 @@ type ValidationResult =
 			toolName: string
 			parsedArguments?: Record<string, unknown>
 	  }
+
+/**
+ * Finds the tool whose shortened function name the model used. Returns nothing when several tools share
+ * that name, or when the requested name is itself cut off, since either could run the wrong tool.
+ */
+function findToolByFunctionName<T extends { name: string }>(
+	serverName: string,
+	toolName: string,
+	tools: readonly T[],
+): T | undefined {
+	const functionName = buildMcpToolName(serverName, toolName)
+	if (!functionName.endsWith(sanitizeMcpName(toolName))) return undefined
+	const matches = tools.filter((t) => toolNamesMatch(buildMcpToolName(serverName, t.name), functionName))
+	return matches.length === 1 ? matches[0] : undefined
+}
 
 export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 	readonly name = "use_mcp_tool" as const
@@ -192,10 +207,9 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 
 			// Check if the requested tool exists (using fuzzy matching to handle model mangling of hyphens)
 			// The model may also know the tool by its shortened name without special characters.
-			const functionName = buildMcpToolName(serverName, toolName)
 			const tool =
 				server.tools.find((t) => toolNamesMatch(t.name, toolName)) ??
-				server.tools.find((t) => toolNamesMatch(buildMcpToolName(serverName, t.name), functionName))
+				findToolByFunctionName(serverName, toolName, server.tools)
 
 			if (!tool) {
 				// Tool not found - provide list of available tools

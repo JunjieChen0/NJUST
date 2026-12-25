@@ -32,6 +32,14 @@ interface ApplyPatchParams {
 	patch: string
 }
 
+/** Whether both paths name one file on a file system that ignores letter case, as on Windows and macOS. */
+async function isSameFileInOtherCase(a: string, b: string): Promise<boolean> {
+	if (arePathsEqual(a, b)) return true
+	if (a.toLowerCase() !== b.toLowerCase()) return false
+	const [statA, statB] = await Promise.all([fs.stat(a), fs.stat(b)])
+	return statA.dev === statB.dev && statA.ino === statB.ino
+}
+
 export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 	readonly name = "apply_patch" as const
 	override readonly requiresCheckpoint = true
@@ -134,7 +142,13 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			// Process each hunk
 			const readFile = async (filePath: string): Promise<string> => {
 				const absolutePath = path.resolve(task.cwd, filePath)
-				await saveOpenDocument(absolutePath)
+				// Files that applyChange refuses must not be touched either
+				if (
+					!isPathOutsideWorkspace(absolutePath) &&
+					allowRooIgnorePathAccess(task.rooIgnoreController, filePath)
+				) {
+					await saveOpenDocument(absolutePath)
+				}
 				return await fs.readFile(absolutePath, "utf8")
 			}
 
@@ -179,8 +193,14 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		}
 
 		try {
-			for (const change of changes) {
+			for (const [index, change] of changes.entries()) {
 				await this.applyChange(change, task, fileCallbacks)
+				if (isResultTaken) {
+					// The denial applies to the whole call; go no further, even if the other files are auto-approved.
+					const skipped = changes.slice(index + 1).map(({ path }) => path)
+					if (skipped.length > 0) results.push(`Not applied because of the rejection: ${skipped.join(", ")}`)
+					break
+				}
 			}
 			if (task.consecutiveMistakeCount === mistakesBefore) {
 				task.consecutiveMistakeCount = 0
@@ -242,7 +262,10 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			errorMessage = `Cannot move file to write-protected path: ${movePath}`
 		} else if (isPathOutsideWorkspace(moveAbsolutePath)) {
 			errorMessage = `Cannot move file to path outside workspace: ${movePath}`
-		} else if (!arePathsEqual(moveAbsolutePath, absolutePath) && (await fileExistsAtPath(moveAbsolutePath))) {
+		} else if (
+			(await fileExistsAtPath(moveAbsolutePath)) &&
+			!(await isSameFileInOtherCase(moveAbsolutePath, absolutePath))
+		) {
 			errorMessage = `Cannot move file: ${movePath} already exists`
 		}
 		if (!errorMessage) return true

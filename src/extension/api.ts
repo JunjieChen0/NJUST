@@ -36,7 +36,10 @@ import { getErrorMessage } from "../shared/error-utils"
 import type { IProviderHost } from "./IProviderHost"
 
 function withoutSecrets(settings: NJUST_AISettings): NJUST_AISettings {
-	return Object.fromEntries(Object.entries(settings).filter(([key]) => !isSecretStateKey(key)))
+	const { fallbackProvider, ...rest } = Object.fromEntries(
+		Object.entries(settings).filter(([key]) => !isSecretStateKey(key)),
+	) as NJUST_AISettings
+	return fallbackProvider ? { ...rest, fallbackProvider: withoutSecrets(fallbackProvider) } : rest
 }
 
 export class API extends EventEmitter<NJUST_AIEvents> implements NJUST_AIAPI {
@@ -106,7 +109,8 @@ export class API extends EventEmitter<NJUST_AIEvents> implements NJUST_AIAPI {
 				switch (command.commandName) {
 					case TaskCommandName.StartNewTask:
 						this.log(
-							`[API] StartNewTask -> ${command.data.text}, ${JSON.stringify(withoutSecrets(command.data.configuration))}`,
+							// Only the names: custom headers and addresses can hold credentials too
+							`[API] StartNewTask -> ${command.data.text}, settings: ${Object.keys(command.data.configuration).join(", ")}`,
 						)
 						await this.startNewTask(command.data).catch(logFailure)
 						break

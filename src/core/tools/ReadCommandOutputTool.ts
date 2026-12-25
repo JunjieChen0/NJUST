@@ -1,5 +1,6 @@
 import * as fs from "fs/promises"
 import * as path from "path"
+import { StringDecoder } from "string_decoder"
 import { z } from "zod"
 
 import { validateRegexPattern } from "../../utils/safeRegex"
@@ -36,6 +37,11 @@ interface ReadCommandOutputParams {
 	 * Limits the amount of data returned in a single request.
 	 */
 	limit?: number
+}
+
+/** Shortens text to a number of UTF-8 bytes without splitting a character. */
+function cutToBytes(text: string, maxBytes: number): string {
+	return new StringDecoder("utf8").write(Buffer.from(text, "utf8").subarray(0, maxBytes))
 }
 
 /**
@@ -369,7 +375,7 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 						if (totalMatchBytes + lineBytes > limit) {
 							hitLimit = true
 							// One very long line must not look like "no matches".
-							if (matches.length === 0) matches.push({ lineNumber, content: line.slice(0, limit) })
+							if (matches.length === 0) matches.push({ lineNumber, content: cutToBytes(line, limit) })
 							break
 						}
 
@@ -380,14 +386,14 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 			}
 
 			// Process any remaining partial line at end of file
+			partialLine += decoder.decode()
 			if (!hitLimit && partialLine.length > 0) {
 				lineNumber++
 				if (regex.test(partialLine)) {
 					const lineBytes = Buffer.byteLength(partialLine, "utf8")
-					if (totalMatchBytes + lineBytes <= limit || matches.length === 0) {
-						matches.push({ lineNumber, content: partialLine.slice(0, limit) })
-					} else {
-						hitLimit = true
+					hitLimit = totalMatchBytes + lineBytes > limit
+					if (!hitLimit || matches.length === 0) {
+						matches.push({ lineNumber, content: cutToBytes(partialLine, limit) })
 					}
 				}
 			}

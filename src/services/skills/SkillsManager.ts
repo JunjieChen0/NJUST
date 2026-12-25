@@ -37,6 +37,8 @@ export class SkillsManager {
 	private providerRef: WeakRef<SkillsManagerHost>
 	private disposables: vscode.Disposable[] = []
 	private isDisposed = false
+	private startedScans = 0
+	private shownScan = 0
 
 	constructor(provider: SkillsManagerHost) {
 		this.providerRef = new WeakRef(provider)
@@ -55,6 +57,7 @@ export class SkillsManager {
 	 * - .njust_ai/skills/[dirname] can be a symlink to a skill directory
 	 */
 	async discoverSkills(): Promise<void> {
+		const scan = ++this.startedScans
 		// Keep the previous list available until the scan is complete.
 		const skills = new Map<string, SkillMetadata>()
 		const skillsDirs = await this.getSkillsDirectories()
@@ -62,7 +65,10 @@ export class SkillsManager {
 		for (const { dir, source, mode } of skillsDirs) {
 			await this.scanSkillsDirectory(skills, dir, source, mode)
 		}
-		if (!this.isDisposed) this.skills = skills
+		// Scans overlap when files change quickly; one that started earlier must not replace a newer list.
+		if (this.isDisposed || scan < this.shownScan) return
+		this.shownScan = scan
+		this.skills = skills
 	}
 
 	/**

@@ -396,7 +396,14 @@ describe("CustomToolRegistry", () => {
 				expect(registry.has("first")).toBe(false)
 
 				fs.unlinkSync(file)
-				await registry.loadFromDirectories([directory])
+				await registry.loadFromDirectories([directory + path.sep])
+				expect(registry.list()).toEqual([])
+
+				write("third", now + 30)
+				await registry.loadFromDirectoriesIfStale([directory])
+				expect(registry.has("third")).toBe(true)
+				fs.rmSync(directory, { recursive: true })
+				await registry.loadFromDirectoriesIfStale([directory])
 				expect(registry.list()).toEqual([])
 			} finally {
 				fs.rmSync(directory, { recursive: true, force: true })

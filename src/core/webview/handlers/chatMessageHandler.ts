@@ -17,6 +17,7 @@ import { writePrivateTempFile } from "../../../utils/privateTempFile"
 import { openMention } from "../../mentions"
 import { RooIgnoreController } from "../../ignore/RooIgnoreController"
 import { isPathOutsideWorkspace } from "../../../utils/pathUtils"
+import { resolveRealPathFollowingLinks } from "../../../utils/resolveRealPath"
 import { getStorageBasePath } from "../../../utils/storage"
 import { generateSystemPrompt } from "../generateSystemPrompt"
 import {
@@ -158,8 +159,20 @@ function safeDecode(value: string): string {
 /** Verification logs and delivery diffs are linked from the chat but stored with the task. */
 async function isVerificationArtifact(context: MessageHandlerContext, filePath: string): Promise<boolean> {
 	const basePath = await getStorageBasePath(context.provider.context.globalStorageUri.fsPath)
-	const [, folder, ...rest] = path.relative(path.join(basePath, "tasks"), path.resolve(filePath)).split(path.sep)
-	return (folder === "verification-logs" || folder === "delivery-diffs") && rest.length === 1
+	try {
+		const tasksPath = resolveRealPathFollowingLinks(path.join(basePath, "tasks"))
+		const relativePath = path.relative(tasksPath, resolveRealPathFollowingLinks(path.resolve(filePath)))
+		const [taskId, folder, ...rest] = relativePath.split(path.sep)
+		return (
+			taskId !== ".." &&
+			!path.isAbsolute(relativePath) &&
+			(folder === "verification-logs" || folder === "delivery-diffs") &&
+			rest.length === 1
+		)
+	} catch (error) {
+		logger.debug("ChatMessageHandler", "Could not resolve the path", error)
+		return false
+	}
 }
 
 async function canOpenFile(context: MessageHandlerContext, filePath: string): Promise<boolean> {
@@ -178,7 +191,9 @@ async function handleOpenFile(context: MessageHandlerContext, message: WebviewMe
 		vscode.window.showErrorMessage(errorMessage)
 		return
 	}
-	void openFile(filePath, message.values as { create?: boolean; content?: string; line?: number })
+	const options = message.values as { create?: boolean; content?: string; line?: number } | undefined
+	// Files outside the workspace are only shown, never created
+	void openFile(filePath, isPathOutsideWorkspace(filePath) ? { ...options, create: false } : options)
 }
 
 async function handleReadFileContent(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {

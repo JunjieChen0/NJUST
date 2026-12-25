@@ -25,16 +25,16 @@ describe("SleepTool schema", () => {
 		expect(result.success).toBe(false)
 	})
 
-	it("stops waiting when the task is cancelled", async () => {
+	it("stops waiting without an error when the task is cancelled", async () => {
 		const toolAbortController = new AbortController()
 		const handleError = vi.fn()
 		const running = sleepTool.execute(
 			{ seconds: 300 },
-			asMock<Task>({ toolAbortController }),
+			asMock<Task>({ toolAbortController, abort: true }),
 			asMock<ToolCallbacks>({ pushToolResult: vi.fn(), handleError }),
 		)
 		toolAbortController.abort()
 		await running
-		expect(handleError).toHaveBeenCalledWith("sleeping", expect.objectContaining({ name: "AbortError" }))
+		expect(handleError).not.toHaveBeenCalled()
 	})
 })

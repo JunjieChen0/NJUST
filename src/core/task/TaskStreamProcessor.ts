@@ -500,7 +500,8 @@ export class TaskStreamProcessor {
 		const sendable = this.task.api.replaysThinkingBlocks?.() ? messages : stripThinkingBlocks(messages)
 
 		// Only the Responses API issues encrypted reasoning items, and only it accepts them back.
-		const acceptsReasoningItems = "getEncryptedContent" in this.task.api
+		const acceptsReasoningItems =
+			this.task.api.acceptsEncryptedReasoning?.() ?? "getEncryptedContent" in this.task.api
 
 		for (const msg of sendable) {
 			// Standalone reasoning: send encrypted, skip plain text

@@ -54,6 +54,21 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
 	})
 
+	it("keeps the index entry of a task that the other window continued", async () => {
+		await storeA.initialize()
+		await storeB.initialize()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100 }))
+		await storeA.flushIndex()
+		await storeB.upsert(makeHistoryItem({ id: "shared", ts: 200 }))
+		await storeB.flushIndex()
+
+		await storeA.upsert(makeHistoryItem({ id: "other", ts: 300 }))
+		await storeA.flushIndex()
+
+		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+		expect(index.entries.find((entry: HistoryItem) => entry.id === "shared").ts).toBe(200)
+	})
+
 	it("two instances can write different tasks without conflict", async () => {
 		await storeA.initialize()
 		await storeB.initialize()

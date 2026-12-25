@@ -1480,8 +1480,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 	}
 
+	public get isTaskLoopActive(): boolean {
+		return this.activeTaskLoopCount > 0
+	}
+
 	public async waitForTaskLoopIdle(): Promise<void> {
-		if (this.activeTaskLoopCount === 0) return
+		if (!this.isTaskLoopActive) return
 		await new Promise<void>((resolve) => this.taskLoopIdleResolvers.add(resolve))
 	}
 

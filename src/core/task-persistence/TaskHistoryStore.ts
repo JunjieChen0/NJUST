@@ -57,7 +57,7 @@ export class TaskHistoryStore {
 	private cache: Map<string, HistoryItem> = new Map()
 	/** Tasks on disk that were dropped from the cache because of {@link MAX_CACHED_TASKS}. */
 	private evictedIds: Set<string> = new Set()
-	/** Tasks this window changed; its cached items are newer than those in the index file. */
+	/** Tasks this window changed since its last index write; the index file does not know their items yet. */
 	private changedIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
@@ -328,6 +328,7 @@ export class TaskHistoryStore {
 						const item = await this.readTaskFile(taskId)
 						if (item) {
 							this.cache.set(taskId, item)
+							this.evictedIds.delete(taskId)
 							changed = true
 						}
 					} catch (error) {
@@ -377,6 +378,8 @@ export class TaskHistoryStore {
 	 */
 	invalidateAll(): void {
 		this.cache.clear()
+		this.evictedIds.clear()
+		this.changedIds.clear()
 	}
 
 	// ────────────────────────────── Migration ──────────────────────────────
@@ -478,6 +481,15 @@ export class TaskHistoryStore {
 		}
 
 		await safeWriteJson(indexPath, index)
+
+		// Items that were changed again during the write are still missing in the file.
+		const written = new Set(index.entries)
+		this.changedIds = new Set(
+			[...this.changedIds].filter((id) => {
+				const cached = this.cache.get(id)
+				return cached !== undefined && !written.has(cached)
+			}),
+		)
 	}
 
 	/**

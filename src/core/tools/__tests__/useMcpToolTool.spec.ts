@@ -616,6 +616,32 @@ describe("useMcpToolTool", () => {
 
 			expect(callTool).toHaveBeenCalledWith("srv", original, {})
 		})
+
+		it.each([
+			["cut off", "a".repeat(50), "delete_table_temp", ["delete_table_permanently"]],
+			["shared by two tools", "srv", "dbquery", ["db.query", "db:query"]],
+		])("runs nothing when the shortened name is %s", async (_case, serverName, toolName, names) => {
+			const callTool = vi.fn()
+			mockProviderRef.deref.mockReturnValue({
+				getMcpHub: () => ({
+					callTool,
+					getAllServers: () => [{ name: serverName, tools: names.map((name) => ({ name })) }],
+				}),
+				postMessageToWebview: vi.fn(),
+			})
+
+			await useMcpToolTool.execute(
+				{ server_name: serverName, tool_name: toolName, arguments: {} },
+				asMock<Task>(mockTask),
+				asMock<ToolCallbacks>({
+					askApproval: mockAskApproval,
+					handleError: mockHandleError,
+					pushToolResult: mockPushToolResult,
+				}),
+			)
+
+			expect(callTool).not.toHaveBeenCalled()
+		})
 	})
 
 	describe("image handling", () => {

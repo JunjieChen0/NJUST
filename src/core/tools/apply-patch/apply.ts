@@ -207,7 +207,10 @@ export async function processAllHunks(
 			changes[earlierIndex] = {
 				...earlier,
 				movePath: hunk.movePath ?? earlier.movePath,
-				newContent: applyChunksToContent(earlier.newContent ?? "", hunk.path, hunk.chunks),
+				newContent:
+					hunk.chunks.length > 0
+						? applyChunksToContent(earlier.newContent ?? "", hunk.path, hunk.chunks)
+						: earlier.newContent,
 			}
 			continue
 		}

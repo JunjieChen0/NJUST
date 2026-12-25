@@ -1119,6 +1119,24 @@ describe("CloudAgentOrchestrator", () => {
 			expect(mockClientInstance.deferredResume).not.toHaveBeenCalled()
 		})
 
+		it("ends the session that a cancelled recovery may have opened", async () => {
+			let aborted = false
+			mockClientInstance.deferredStart
+				.mockResolvedValueOnce({ run_id: "run-1", status: "pending", pending_tools: [] })
+				.mockImplementationOnce(async () => {
+					aborted = true
+					throw new Error("aborted")
+				})
+			mockClientInstance.deferredResume.mockRejectedValueOnce(Object.assign(new Error("gone"), { status: 404 }))
+			const host = createMockHost()
+			Object.defineProperty(host, "abort", { get: () => aborted })
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(mockClientInstance.deferredStart).toHaveBeenCalledTimes(2)
+			expect(CloudAgentClientMock.sendDeferredAbort).toHaveBeenCalledTimes(1)
+		})
+
 		it("does not count the time the user takes to approve", async () => {
 			vi.useFakeTimers({ toFake: ["Date"] })
 			try {

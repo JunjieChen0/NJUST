@@ -186,10 +186,7 @@ export class CodeIndexOrchestrator {
 				)
 
 				if (signal.aborted) {
-					await this.cacheManager.flush()
-					this.stopWatcher()
-					this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-					return
+					return await this._finishStoppedRun(signal)
 				}
 
 				if (!result) {
@@ -207,6 +204,7 @@ export class CodeIndexOrchestrator {
 				}
 
 				await this._startWatcher()
+				signal.throwIfAborted()
 
 				// Mark indexing as complete after successful incremental scan
 				await this.vectorStore.markIndexingComplete()
@@ -249,10 +247,7 @@ export class CodeIndexOrchestrator {
 				)
 
 				if (signal.aborted) {
-					await this.cacheManager.flush()
-					this.stopWatcher()
-					this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-					return
+					return await this._finishStoppedRun(signal)
 				}
 
 				if (!result) {
@@ -300,6 +295,7 @@ export class CodeIndexOrchestrator {
 				}
 
 				await this._startWatcher()
+				signal.throwIfAborted()
 
 				// Mark indexing as complete after successful full scan
 				await this.vectorStore.markIndexingComplete()
@@ -309,10 +305,7 @@ export class CodeIndexOrchestrator {
 		} catch (error: unknown) {
 			// Stopping interrupts the scan with an error, but what it has indexed so far stays valid.
 			if (signal.aborted) {
-				await this.cacheManager.flush()
-				this.stopWatcher()
-				this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-				return
+				return await this._finishStoppedRun(signal)
 			}
 
 			const errorMessage = getErrorMessage(error)
@@ -351,11 +344,23 @@ export class CodeIndexOrchestrator {
 			this.stopWatcher()
 		} finally {
 			// A stopped run that ends late must not reset the run that replaced it.
-			if (this._abortController === null || this._abortController.signal === signal) {
+			if (!this._isReplaced(signal)) {
 				this._isProcessing = false
 				this._abortController = null
 			}
 		}
+	}
+
+	private _isReplaced(signal: AbortSignal): boolean {
+		return this._abortController !== null && this._abortController.signal !== signal
+	}
+
+	private async _finishStoppedRun(signal: AbortSignal): Promise<void> {
+		await this.cacheManager.flush()
+		// The watcher and the state belong to the new run once there is one.
+		if (this._isReplaced(signal)) return
+		this.stopWatcher()
+		this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
 	}
 
 	/**

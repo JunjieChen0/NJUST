@@ -235,6 +235,42 @@ describe("provider streams", () => {
 		expect(joined(await run(create()), "reasoning")).toBe("why")
 	})
 
+	it.each([
+		["LiteLLM", () => new LiteLLMHandler({ litellmBaseUrl: "http://localhost:4000", litellmModelId: "m" })],
+		["LM Studio", () => new LmStudioHandler({ lmStudioModelId: "m" })],
+	])("ignores empty reasoning from %s", async (_name, create) => {
+		fetchMock.mockImplementation(async () =>
+			chat({ content: "a", reasoning_content: "" }, { content: "b", reasoning_content: "" }),
+		)
+		expect((await run(create())).filter(({ type }) => type === "reasoning")).toEqual([])
+	})
+
+	it.each([
+		[
+			[0, 0],
+			["call_a", "call_b"],
+			[0, 1],
+		],
+		[
+			[1, 0],
+			["call_b", "call_a"],
+			[1, 0],
+		],
+	])("numbers Mistral tool calls %j within one chunk", async (indexes, ids, expected) => {
+		const toolCalls = indexes.map((index, i) => ({ index, id: ids[i], function: { name: "f", arguments: "{}" } }))
+		fetchMock.mockImplementation(async () =>
+			sse([
+				{
+					id: "1",
+					model: "m",
+					choices: [{ index: 0, delta: { tool_calls: toolCalls }, finish_reason: null }],
+				},
+			]),
+		)
+		const chunks = await run(new MistralHandler({ mistralApiKey: "k" }))
+		expect(chunks.flatMap((chunk) => (chunk.type === "tool_call_partial" ? [chunk.index] : []))).toEqual(expected)
+	})
+
 	it("keeps Mistral tool calls apart when they arrive in separate chunks", async () => {
 		const call = (index: number) => ({
 			index: 0,

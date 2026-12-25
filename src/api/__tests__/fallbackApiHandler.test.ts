@@ -56,6 +56,33 @@ function makeFallback(
 }
 
 describe("FallbackApiHandler", () => {
+	it("passes on the reasoning of the handler that answered", async () => {
+		const blocks = [{ type: "redacted_thinking" as const, data: "x" }]
+		const primary = {
+			...makeHandler("primary", () => textStream("hi")),
+			getThinkingBlocks: () => blocks,
+			replaysThinkingBlocks: () => true,
+		}
+		const fallback = {
+			...makeHandler("fallback", () => textStream("hi")),
+			getEncryptedContent: () => ({ encrypted_content: "secret" }),
+		}
+		const { handler, manager } = makeFallback(primary, fallback, { maxFailuresBeforeFallback: 1 })
+
+		await collect(handler.createMessage("", []))
+		expect(handler.replaysThinkingBlocks()).toBe(true)
+		expect(handler.acceptsEncryptedReasoning()).toBe(false)
+		expect(handler.getThinkingBlocks()).toEqual(blocks)
+		expect(handler.getEncryptedContent()).toBeUndefined()
+
+		manager.reportFailure(new Error("down"))
+		expect(handler.replaysThinkingBlocks()).toBe(false)
+		expect(handler.acceptsEncryptedReasoning()).toBe(true)
+		await collect(handler.createMessage("", []))
+		expect(handler.getThinkingBlocks()).toEqual([])
+		expect(handler.getEncryptedContent()).toEqual({ encrypted_content: "secret" })
+	})
+
 	it("switches only on the next call after the failure threshold", async () => {
 		const primary = makeHandler("primary", () => failingStream("primary down"))
 		const fallback = makeHandler("fallback", () => textStream("fallback ok"))

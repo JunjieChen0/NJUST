@@ -155,10 +155,10 @@ describe("Context Management", () => {
 
 			// 3 messages excluding first, 1.0 fraction = 3 messages to remove
 			// 3 is odd, so it rounds up to 4 (but only 3 available, so 3 are tagged)
-			// messagesRemoved reflects the calculated value (4)
+			// messagesRemoved is the number of messages that were hidden (3)
 			const result = truncateConversation(messages, 1, taskId)
 
-			expect(result.messagesRemoved).toBe(4)
+			expect(result.messagesRemoved).toBe(3)
 			// Should have all original messages + truncation marker
 			expect(result.messages.length).toBe(5) // 4 original + 1 marker
 			expect(result.messages[0]).toEqual(messages[0])

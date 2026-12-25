@@ -192,7 +192,7 @@ const StyledMarkdown = styled.div`
 `
 
 // react-markdown drops links it takes for an unknown protocol: file://, D:/a.ts and a.ts:12
-const LOCAL_FILE_LINK = /^(?:file:\/\/|[a-z]:[\\/]|[^/\\:?#]+\.\w+:\d+(?:-\d+)?$)/i
+const LOCAL_FILE_LINK = /^(?:file:\/\/|[a-z]:[\\/]|[^:?#]+\.\w+:\d+(?:-\d+)?$)/i
 
 const urlTransform = (url: string): string => {
 	// Windows paths arrive with their backslashes encoded
@@ -241,7 +241,7 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 						return
 					}
 					// Only process file:// protocol or local file paths
-					const isLocalPath = href.startsWith("file://") || href.startsWith("/") || !href.includes("://")
+					const isLocalPath = /^file:\/\//i.test(href) || href.startsWith("/") || !href.includes("://")
 
 					if (!isLocalPath) {
 						return
@@ -250,7 +250,8 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 					e.preventDefault()
 
 					// Handle absolute vs project-relative paths
-					let filePath = href.replace("file://", "").replace(/^\/(?=[a-z]:)/i, "")
+					// VS Code writes the drive as file:///d%3A/
+					let filePath = href.replace(/^file:\/\//i, "").replace(/^\/([a-z])(?::|%3a)/i, "$1:")
 
 					// Extract line number if present
 					const match = filePath.match(/(.*):(\d+)(-\d+)?$/)

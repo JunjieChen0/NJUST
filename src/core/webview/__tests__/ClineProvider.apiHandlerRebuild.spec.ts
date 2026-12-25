@@ -283,6 +283,19 @@ describe("ClineProvider - API Handler Rebuild Guard", () => {
 	})
 
 	describe("upsertProviderProfile", () => {
+		it("leaves a task alone that is starting a subtask", async () => {
+			const task = new Task(defaultTaskOptions)
+			Object.assign(task, { isPaused: true, isTaskLoopActive: true })
+			await provider.stack.push(task)
+
+			await provider.upsertProviderProfile("test-config", { apiProvider: "anthropic" }, true)
+			expect(task.updateApiConfiguration).not.toHaveBeenCalled()
+
+			Object.assign(task, { isTaskLoopActive: false })
+			await provider.upsertProviderProfile("test-config", { apiProvider: "anthropic" }, true)
+			expect(task.updateApiConfiguration).toHaveBeenCalled()
+		})
+
 		it("calls updateApiConfiguration when provider/model unchanged but profile settings changed (explicit save)", async () => {
 			// Create a task with the current config
 			const mockTask = new Task({

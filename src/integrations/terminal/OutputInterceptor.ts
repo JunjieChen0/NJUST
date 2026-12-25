@@ -372,8 +372,9 @@ export class OutputInterceptor {
 		// This ensures the artifact is completely written before we advertise the artifact_id.
 		const stream = this.writeStream
 		if (stream) {
-			// The callback also runs after an error, which handleSaveError has recorded.
-			await new Promise<void>((resolve) => stream.end(() => resolve()))
+			// The callback receives a write error before the "error" event reaches handleSaveError.
+			const error = await new Promise<Error | null | undefined>((resolve) => stream.end(resolve))
+			if (error) this.saveFailed = true
 		}
 
 		// Prepare preview: head + [omission indicator] + tail

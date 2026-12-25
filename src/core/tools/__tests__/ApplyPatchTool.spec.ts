@@ -290,6 +290,23 @@ describe("ApplyPatchTool", () => {
 		expect(task.userMessageContent[0].text).toContain("rejected")
 	})
 
+	it("does not touch the files after a rejected one", async () => {
+		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
+		processAllHunksMock.mockResolvedValueOnce([
+			{ type: "delete", path: "a.ts" },
+			{ type: "delete", path: "b.ts" },
+		])
+		const task = createTask({ userMessageContent: [] })
+		const callbacks = createCallbacks()
+		callbacks.askApproval.mockResolvedValueOnce(false)
+
+		await tool.execute({ patch: "patch" }, task, callbacks)
+
+		expect(callbacks.askApproval).toHaveBeenCalledTimes(1)
+		expect(fs.unlink).not.toHaveBeenCalled()
+		expect(task.userMessageContent[0].text).toContain("Not applied because of the rejection: b.ts")
+	})
+
 	it("stops and reports error if rooignore blocks access", async () => {
 		parsePatchMock.mockReturnValueOnce({ hunks: [{}] })
 		processAllHunksMock.mockResolvedValueOnce([{ type: "add", path: "secret.txt", newContent: "secret" }])

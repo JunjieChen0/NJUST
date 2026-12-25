@@ -102,6 +102,28 @@ describe("McpHub connection state", () => {
 		expect(showErrorMessage).not.toHaveBeenCalled()
 	})
 
+	it("does not bring back a server that is removed or replaced while it connects", async () => {
+		const silent = { command: "node", args: ["-e", "process.stdin.resume()"] }
+		await start({})
+		const connect = () => {
+			const connecting = hub.connectToServer("demo", hub["validateServerConfig"](silent, "demo"), "global")
+			connecting.catch(() => {})
+			return connecting
+		}
+
+		const removed = connect()
+		await vi.waitFor(() => expect(hub.findConnection("demo")).toBeDefined(), { timeout: 5_000 })
+		await hub.deleteConnection("demo", "global")
+		await expect(removed).rejects.toThrow()
+		expect(hub.connections).toEqual([])
+
+		const replaced = connect()
+		await vi.waitFor(() => expect(hub.findConnection("demo")).toBeDefined(), { timeout: 5_000 })
+		await hub.updateServerConnections({ demo: server() }, "global")
+		await expect(replaced).rejects.toThrow()
+		expect(hub.connections.map((connection) => connection.server.status)).toEqual(["connected"])
+	}, 20_000)
+
 	it("does not reconnect a server whose configuration did not change", async () => {
 		process.env.MCP_TEST_VALUE = "value"
 		const config = server({ env: { VALUE: "${env:MCP_TEST_VALUE}" } })

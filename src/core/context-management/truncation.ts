@@ -270,7 +270,16 @@ export function truncateConversation(
 
 	// Fallback: if smart truncation couldn't find enough candidates, use original proportional approach
 	if (removed === 0) {
-		const fallbackIndicesToTruncate = new Set(visibleIndices.slice(1, messagesToRemove + 1))
+		// The newest summary stands for all condensed messages, so it stays here as well.
+		const fallbackIndicesToTruncate = new Set(
+			visibleIndices
+				.slice(1)
+				.filter((index) => index !== lastSummaryIndex)
+				.slice(0, messagesToRemove),
+		)
+		removed = fallbackIndicesToTruncate.size
+		if (removed === 0) return { messages, truncationId, messagesRemoved: 0 }
+
 		const fallbackTaggedMessages = messages.map((msg, index) => {
 			if (fallbackIndicesToTruncate.has(index)) {
 				return { ...msg, truncationParent: truncationId }
@@ -278,11 +287,13 @@ export function truncateConversation(
 			return msg
 		})
 
-		const fallbackFirstKeptVisibleIndex = visibleIndices[messagesToRemove + 1] ?? fallbackTaggedMessages.length
+		const lastTruncatedIndex = Math.max(...fallbackIndicesToTruncate)
+		const fallbackFirstKeptVisibleIndex =
+			visibleIndices.find((index) => index > lastTruncatedIndex) ?? fallbackTaggedMessages.length
 		const fallbackFirstKeptTs = messages[fallbackFirstKeptVisibleIndex]?.ts ?? Date.now()
 		const fallbackMarker: ApiMessage = {
 			role: "user",
-			content: `[Sliding window truncation: ${messagesToRemove} messages hidden to reduce context]`,
+			content: `[Sliding window truncation: ${removed} messages hidden to reduce context]`,
 			ts: fallbackFirstKeptTs - 1,
 			isTruncationMarker: true,
 			truncationId,
@@ -294,7 +305,7 @@ export function truncateConversation(
 			...fallbackTaggedMessages.slice(fallbackFirstKeptVisibleIndex),
 		]
 
-		return { messages: fallbackResult, truncationId, messagesRemoved: messagesToRemove }
+		return { messages: fallbackResult, truncationId, messagesRemoved: removed }
 	}
 
 	// Tag selected messages as truncated

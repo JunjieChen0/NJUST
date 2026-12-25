@@ -75,7 +75,7 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 			await run([{ role: "user", content: "Read it" }])
 
 			const block = { type: "thinking", thinking: "Look", signature: "sig" }
-			expect(handler.getThinkingBlocks()).toEqual([{ block, beforeToolUseId: "t1" }])
+			expect(handler.getThinkingBlocks()).toEqual([{ block }])
 
 			await run([
 				{ role: "user", content: "Read it" },

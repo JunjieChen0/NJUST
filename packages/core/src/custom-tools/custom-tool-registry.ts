@@ -101,7 +101,8 @@ export class CustomToolRegistry {
 
 		// Forget the tools of files that were changed or deleted since the last load.
 		for (const [name, tool] of this.tools) {
-			if (tool.source && path.dirname(tool.source) === path.normalize(toolDir)) this.tools.delete(name)
+			if (tool.source && path.resolve(path.dirname(tool.source)) === path.resolve(toolDir))
+				this.tools.delete(name)
 		}
 
 		try {
@@ -152,7 +153,8 @@ export class CustomToolRegistry {
 
 	async loadFromDirectoryIfStale(toolDir: string): Promise<LoadResult> {
 		if (!fs.existsSync(toolDir)) {
-			return { loaded: [], failed: [] }
+			this.lastLoaded.delete(toolDir)
+			return this.loadFromDirectory(toolDir) // Forgets the tools of the deleted directory
 		}
 
 		const lastLoaded = this.lastLoaded.get(toolDir)

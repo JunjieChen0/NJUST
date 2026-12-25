@@ -247,8 +247,8 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 					yield { type: "text", text: delta.content }
 				}
 
-				if (delta && "reasoning_content" in delta && typeof delta.reasoning_content === "string") {
-					yield { type: "reasoning", text: delta.reasoning_content }
+				if (delta && "reasoning_content" in delta && delta.reasoning_content) {
+					yield { type: "reasoning", text: delta.reasoning_content as string }
 				}
 
 				// Handle tool calls in stream - emit partial chunks for NativeToolCallParser

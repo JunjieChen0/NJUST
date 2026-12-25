@@ -795,6 +795,24 @@ describe("CustomModesManager", () => {
 	})
 
 	describe("updateModesInFile", () => {
+		it.each(["- slug: a\n  name: A\n", "customModes:\n  slug: a\n"])(
+			"does not write over a file with modes in the wrong place: %j",
+			async (content) => {
+				vi.mocked(fs.readFile).mockResolvedValue(content)
+				const mode: ModeConfig = {
+					slug: "b",
+					name: "B",
+					roleDefinition: "R",
+					groups: ["read"],
+					source: "global",
+				}
+
+				await expect(manager.updateCustomMode("b", mode)).rejects.toThrow("fileInvalid")
+
+				expect(fs.writeFile).not.toHaveBeenCalled()
+			},
+		)
+
 		it("leaves a file that cannot be parsed unchanged", async () => {
 			;(fs.readFile as Mock).mockResolvedValue("customModes: [invalid yaml content")
 

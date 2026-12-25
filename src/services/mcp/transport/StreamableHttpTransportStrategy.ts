@@ -15,7 +15,6 @@ export class StreamableHttpTransportStrategy implements ITransportStrategy {
 		// MCP server URLs are user-configured — the user explicitly trusts these endpoints.
 		// SSRF guards are intentionally NOT applied here (see SseTransportStrategy for rationale).
 
-		const toolCallTimeoutMs = Math.max(120_000, (config.timeout ?? 0) * 1000)
 		const transport = new StreamableHTTPClientTransport(new URL(config.url!), {
 			requestInit: {
 				headers: config.headers,
@@ -50,7 +49,8 @@ export class StreamableHttpTransportStrategy implements ITransportStrategy {
 						logger.debug("StreamableHttpTransport", "parse request body", err)
 					}
 				}
-				const timeoutMs = isToolCall ? toolCallTimeoutMs : 15_000
+				const toolCallTimeout = callbacks.getTimeout?.() ?? config.timeout ?? 0
+				const timeoutMs = isToolCall ? Math.max(120_000, toolCallTimeout * 1000) : 15_000
 				const controller = new AbortController()
 				const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 				return fetch(url, {

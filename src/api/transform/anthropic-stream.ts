@@ -48,6 +48,8 @@ export class ThinkingBlockCollector {
 	private readonly collected: CollectedThinkingBlock[] = []
 	private pending: ThinkingBlock[] = []
 	private open: { thinking: string; signature: string } | undefined
+	private hasOtherBlock = false
+	private hasToolUse = false
 
 	observe(event: Anthropic.Messages.RawMessageStreamEvent): void {
 		if (event.type === "content_block_start") {
@@ -87,10 +89,17 @@ export class ThinkingBlockCollector {
 	}
 
 	startOtherBlock(toolUseId?: string): void {
-		this.collected.push(
-			...this.pending.map((block) => (toolUseId ? { block, beforeToolUseId: toolUseId } : { block })),
-		)
+		// The saved message has all its text before the tool calls. Thinking that opened the response has
+		// to open the message too, and thinking for text after a tool call has no place left.
+		const beforeToolUseId = this.hasOtherBlock ? toolUseId : undefined
+		if (toolUseId || !this.hasToolUse) {
+			this.collected.push(
+				...this.pending.map((block) => (beforeToolUseId ? { block, beforeToolUseId } : { block })),
+			)
+		}
 		this.pending = []
+		this.hasOtherBlock = true
+		this.hasToolUse ||= toolUseId !== undefined
 	}
 
 	/** Thinking that nothing followed is left out: an assistant message must not end with it. */

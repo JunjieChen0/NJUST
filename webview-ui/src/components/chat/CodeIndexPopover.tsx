@@ -188,7 +188,7 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 
 	const [indexingStatus, setIndexingStatus] = useState<IndexingStatus>(externalIndexingStatus)
 
-	const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle")
+	const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "error">("idle")
 	const [saveError, setSaveError] = useState<string | null>(null)
 
 	// Form validation state
@@ -232,7 +232,9 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 		setIndexingStatus(externalIndexingStatus)
 	}, [externalIndexingStatus])
 
-	// Initialize settings from global state
+	// Initialize settings from global state. Every state update brings a new object, so compare the
+	// content: otherwise any update would discard what is being typed here.
+	const codebaseIndexConfigJson = JSON.stringify(codebaseIndexConfig)
 	useEffect(() => {
 		if (codebaseIndexConfig) {
 			const settings = {
@@ -266,7 +268,8 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 			// Request secret status to check if secrets exist
 			vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
 		}
-	}, [codebaseIndexConfig])
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [codebaseIndexConfigJson])
 
 	// Request initial indexing status
 	useEffect(() => {
@@ -307,18 +310,12 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				}
 			} else if (event.data.type === "codeIndexSettingsSaved") {
 				if (event.data.success) {
-					setSaveStatus("saved")
-					// Update initial settings to match current settings after successful save
-					// This ensures hasUnsavedChanges becomes false
+					// Update initial settings to match current settings, so that hasUnsavedChanges becomes false
 					const savedSettings = { ...currentSettingsRef.current }
 					setInitialSettings(savedSettings)
-					// Also update current settings to maintain consistency
 					setCurrentSettings(savedSettings)
-					// Request secret status to ensure we have the latest state
-					// This is important to maintain placeholder display after save
-
+					// The latest secret status keeps the placeholders displayed after the save
 					vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
-
 					setSaveStatus("idle")
 				} else {
 					setSaveStatus("error")
@@ -385,8 +382,7 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				}
 
 				// Only update settings if we're not in the middle of saving
-				// After save is complete (saved status), we still want to update to maintain consistency
-				if (saveStatus === "idle" || saveStatus === "saved") {
+				if (saveStatus !== "saving") {
 					setCurrentSettings(updateWithSecrets)
 					setInitialSettings(updateWithSecrets)
 				}
@@ -426,8 +422,14 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 		return false
 	}, [currentSettings, initialSettings])
 
+	const clearSaveError = useCallback(() => {
+		setSaveStatus((prev) => (prev === "error" ? "idle" : prev))
+		setSaveError(null)
+	}, [])
+
 	const updateSetting = (key: keyof LocalCodeIndexSettings, value: any) => {
 		setCurrentSettings((prev) => ({ ...prev, [key]: value }))
+		clearSaveError()
 		// Clear validation error for this field when user starts typing
 		if (formErrors[key]) {
 			setFormErrors((prev) => {
@@ -501,11 +503,12 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				// Discard changes: Reset to initial settings
 				setCurrentSettings(initialSettings)
 				setFormErrors({}) // Clear any validation errors
+				clearSaveError()
 				confirmDialogHandler.current?.() // Execute the pending action (e.g., close popover)
 			}
 			setDiscardDialogShow(false)
 		},
-		[initialSettings],
+		[initialSettings, clearSaveError],
 	)
 
 	// Handle popover close with unsaved changes check

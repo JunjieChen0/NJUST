@@ -61,6 +61,8 @@ export async function connectToServerWithHub(
 	// The hub drops a connection before closing it, so events of a connection that is
 	// no longer listed come from a deliberate close or restart.
 	const isListed = () => hub.connections.some((connection) => connection.server === server)
+	let wasListed = false
+	let hasConnected = false
 
 	try {
 		const client = new Client(
@@ -95,7 +97,7 @@ export async function connectToServerWithHub(
 			},
 			onReconnectExhausted: async (serverName) => {
 				// A server that never connected is reported by the caller below.
-				if (!isListed() || server.status === "connecting") return
+				if (!isListed() || !hasConnected) return
 				server.status = "disconnected"
 				appendErrorMessageToServer(
 					server,
@@ -111,6 +113,7 @@ export async function connectToServerWithHub(
 						}
 					})
 			},
+			getTimeout: () => (JSON.parse(server.config) as { timeout?: number }).timeout,
 			onStderr: (data) => {
 				appendErrorMessageToServer(server, data.toString())
 				if (isListed() && server.status === "disconnected") {
@@ -123,9 +126,11 @@ export async function connectToServerWithHub(
 
 		const transport = await factory.create(name, configInjected.type, configInjected, callbacks)
 		hub.connections.push({ type: "connected", server, client, transport })
+		wasListed = true
 
 		// Connect (this will automatically start the transport)
 		await client.connect(transport)
+		hasConnected = true
 		server.status = "connected"
 		server.error = ""
 		server.instructions = client.getInstructions()
@@ -135,6 +140,9 @@ export async function connectToServerWithHub(
 		server.resources = await hub.fetchResourcesList(name, source)
 		server.resourceTemplates = await hub.fetchResourceTemplatesList(name, source)
 	} catch (error) {
+		// Removed or replaced while it was connecting: leave the list and any new connection alone.
+		if (wasListed ? !isListed() : hub.findConnection(name, source)) throw error
+
 		// Release the process or connection, but keep the server in the list so that
 		// the user can see what went wrong and restart it.
 		await hub.deleteConnection(name, source)

@@ -10,3 +10,17 @@
 - Highlight multi-line comments and strings correctly in diffs, and never show highlighting of an earlier diff
 - Highlight Cangjie class, function and macro names, and raw strings in single quotes
 - Open and index Swift files without freezing the editor for about ten seconds
+- Keep what is being typed in the code index settings when the extension updates its state, and show saved keys after a failed save
+- Open skills from the slash command list, and Windows file links with a line number or an encoded drive letter
+- Stop a patch at the first file that is rejected instead of continuing with the files after it
+- Leave unsaved editor changes alone when an edit is refused, and stop the edit if they cannot be saved
+- Never offer a command output file that could not be written completely, and cut long matches at whole characters
+- Do not guess an MCP tool from a shortened name that fits several tools
+- Keep signed and encrypted reasoning when a fallback provider is configured, and keep thinking blocks in their original order
+- Cache prompts of Claude models that are newer than the built-in list
+- Ignore empty reasoning pieces from LiteLLM and LM Studio, which split the answer into many messages
+- Keep the newest summary when a long conversation is shortened
+- Finish delegating to a subtask without a 30-second wait, and restore the mode of the parent task when the subtask cannot start
+- Refuse to save modes into a file whose modes are in the wrong place instead of losing them
+- Keep a removed or reconfigured MCP server from coming back while it is still connecting, and apply a raised tool timeout at once
+- Keep the line endings of a file when a diff uses Windows line endings

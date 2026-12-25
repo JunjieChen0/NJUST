@@ -370,14 +370,28 @@ async function handleOpenSkillFile(context: MessageHandlerContext, message: Webv
 	await skillsOpenSkillFile(context.provider, message)
 }
 
+/** The command as listed by `requestCommands`, which also includes empty files and linked folders. */
+async function findListedCommand(context: MessageHandlerContext, message: WebviewMessage) {
+	const { getCommands } = await import("../../../services/command/commands")
+	const commands = await getCommands(context.getCurrentCwd())
+	const source = message.values?.source
+	return commands.find((command) => command.name === message.text && (!source || command.source === source))
+}
+
 async function handleOpenCommandFile(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	const { provider, getCurrentCwd } = context
+	const { provider } = context
 	try {
 		if (message.text) {
-			const { getCommand } = await import("../../../services/command/commands")
-			const command = await getCommand(getCurrentCwd(), message.text)
-			if (command?.filePath) {
-				void openFile(command.filePath)
+			const command = await findListedCommand(context, message)
+			const source = message.values?.source
+			// The list also contains skills
+			const skill =
+				source === "global" || source === "project"
+					? provider.getSkillsManager()?.findSkillByNameAndSource(message.text, source)
+					: undefined
+			const filePath = command?.filePath ?? skill?.path
+			if (filePath) {
+				void openFile(filePath)
 			} else {
 				vscode.window.showErrorMessage(t("common:errors.command_not_found", { name: message.text }))
 			}
@@ -389,11 +403,10 @@ async function handleOpenCommandFile(context: MessageHandlerContext, message: We
 }
 
 async function handleDeleteCommand(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	const { provider, getCurrentCwd } = context
+	const { provider } = context
 	try {
 		if (message.text && message.values?.source) {
-			const { getCommand } = await import("../../../services/command/commands")
-			const command = await getCommand(getCurrentCwd(), message.text)
+			const command = await findListedCommand(context, message)
 			if (command?.filePath) {
 				await fs.unlink(command.filePath)
 				provider.log(`Deleted command file: ${command.filePath}`)

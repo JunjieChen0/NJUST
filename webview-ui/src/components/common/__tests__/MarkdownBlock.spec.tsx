@@ -22,6 +22,9 @@ describe("MarkdownBlock", () => {
 		["D:/work/a.ts:3", "D:/work/a.ts", { line: 3 }],
 		["D:\\work\\a.ts", "D:\\work\\a.ts", undefined],
 		["file:///D:/work/a.ts", "D:/work/a.ts", undefined],
+		["file:///d%3A/work/a.ts", "d:/work/a.ts", undefined],
+		["FILE:///D:/work/a.ts", "D:/work/a.ts", undefined],
+		["src\\a.ts:12", "./src\\a.ts", { line: 12 }],
 		["file:///home/a.ts", "/home/a.ts", undefined],
 	])("opens the local file behind the link %s", (link, text, values) => {
 		vi.mocked(vscode.postMessage).mockClear()

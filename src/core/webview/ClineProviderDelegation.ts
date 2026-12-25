@@ -98,6 +98,19 @@ export function appendDelegationCompletionToApiMessages(
 	})
 }
 
+/** The switch to the child's mode is also saved in the history of the parent, which is still the current task. */
+async function restoreParentHistory(
+	provider: IDelegationHost,
+	parentSettings: Pick<HistoryItem, "id" | "mode" | "apiConfigName">,
+): Promise<void> {
+	try {
+		const { historyItem } = await provider.getTaskWithId(parentSettings.id)
+		await provider.updateTaskHistory({ ...historyItem, ...parentSettings })
+	} catch (error) {
+		logger.warn("ClineProvider", `Could not restore the history of task ${parentSettings.id}`, error)
+	}
+}
+
 export async function delegateParentAndOpenChildWithProvider(
 	provider: IDelegationHost,
 	params: {
@@ -217,8 +230,10 @@ export async function delegateParentAndOpenChildWithProvider(
 			maxTurns,
 		})
 	} catch (error) {
-		parent.isPaused = false
+		// Restore first: a paused parent keeps the state of its running tool call.
 		await provider.restoreTaskModeAndProfile(parentSettings)
+		await restoreParentHistory(provider, parentSettings)
+		parent.isPaused = false
 		throw error
 	} finally {
 		parent.setTaskMode(parentSettings.mode)
@@ -418,6 +433,10 @@ export async function reopenParentFromDelegationWithProvider(
 	let parentInstance: Task | undefined
 	if (stackedParent?.taskId === parentTaskId) {
 		parentInstance = stackedParent
+		// The child can finish before the parent's delegation stream has fully unwound. Wait for that
+		// old loop to park first: restoring the profile resets the message buffers that it still uses,
+		// and the resumed loop would change them at the same time.
+		await parentInstance.waitForTaskLoopIdle?.()
 		await provider.restoreTaskModeAndProfile(updatedHistory)
 	} else {
 		parentInstance = await provider.createTaskWithHistoryItem(updatedHistory, { startTask: false })
@@ -440,14 +459,7 @@ export async function reopenParentFromDelegationWithProvider(
 		)
 	}
 
-	// 8) The child can finish before the parent's delegation stream has fully
-	//    unwound. Wait for that old loop to park before starting the resumed one;
-	//    otherwise both loops mutate the same message buffers concurrently.
-	if (parentInstance) {
-		await parentInstance.waitForTaskLoopIdle?.()
-	}
-
-	// 9) Inject restored histories into the in-memory instance before resuming
+	// 8) Inject restored histories into the in-memory instance before resuming
 	if (parentInstance) {
 		try {
 			await parentInstance.overwriteClineMessages(parentClineMessages)

@@ -48,6 +48,17 @@ describe("truncateConversation", () => {
 		expect(result.messagesRemoved).toBeGreaterThan(0)
 	})
 
+	it("keeps the newest summary when only recent messages are left to hide", () => {
+		const summary = (index: number) => ({ ...makeMsg("user", `summary ${index}`, index), isSummary: true })
+		const recent = [2, 3, 4, 5, 6, 7].map((i) => makeMsg(i % 2 ? "user" : "assistant", `m${i}`, i))
+		const result = truncateConversation([summary(0), summary(1), ...recent], 0.5, "task-1")
+
+		const visible = result.messages.filter((m) => !m.truncationParent && !m.isTruncationMarker)
+		expect(visible.map((m) => m.content)).toEqual(["summary 0", "summary 1", "m6", "m7"])
+		expect(result.messagesRemoved).toBe(4)
+		expect(result.messages.findIndex((m) => m.isTruncationMarker)).toBe(6)
+	})
+
 	it("does not remove the first message", () => {
 		const messages: ApiMessage[] = [makeMsg("user", "system prompt", 0), makeMsg("assistant", "response", 1)]
 		const result = truncateConversation(messages, 0.5, "task-1")

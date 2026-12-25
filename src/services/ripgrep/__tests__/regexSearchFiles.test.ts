@@ -63,6 +63,12 @@ describe("regexSearchFiles", () => {
 		await expect(regexSearchFiles(cwd, cwd, "found")).resolves.toContain("1 | found")
 	})
 
+	it("leaves out a last file without a match when the output is cut off", async () => {
+		mockRipgrep([begin])
+
+		await expect(regexSearchFiles(cwd, cwd, "found")).resolves.not.toContain("# ")
+	})
+
 	it("keeps lines that are not valid UTF-8", async () => {
 		const bytes = Buffer.concat([Buffer.from("name = "), Buffer.from([0xb2, 0xd6])]).toString("base64")
 		mockRipgrep([begin, match(3, { bytes }), { type: "end", data: {} }])

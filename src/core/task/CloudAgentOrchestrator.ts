@@ -593,6 +593,7 @@ export class CloudAgentOrchestrator {
 							makeCallbacks(this.host),
 							makeClientOptions(profile, restartAbort.signal, behavior.requestTimeoutMs),
 						)
+						this.openRun = { runId: undefined }
 						deferredResp = await restartClient.deferredStart(
 							this.host.taskId,
 							t("tools.deferred_session_recovery", { runId: runIdForResume.slice(0, 8) }),
@@ -611,9 +612,8 @@ export class CloudAgentOrchestrator {
 					} catch (restartError) {
 						logger.debug("CloudAgentOrchestrator", "Cloud Agent session recovery failed", restartError)
 						if (this.host.abort) break
+						this.openRun = undefined
 						return [t("errors.cloud_agent.session_recovery_failed", { msg: getErrorMessage(restartError) })]
-					} finally {
-						this.host.setCurrentRequestAbortController(undefined)
 					}
 				}
 

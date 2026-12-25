@@ -55,6 +55,7 @@ export class SleepTool extends BaseTool<"sleep"> {
 			task.consecutiveMistakeCount = 0
 			pushToolResult(`Waited for ${clampedSeconds} seconds.`)
 		} catch (error) {
+			if (task.abort) return // The user stopped the task, which is not an error
 			await handleError("sleeping", wrapAsError(error))
 		}
 	}

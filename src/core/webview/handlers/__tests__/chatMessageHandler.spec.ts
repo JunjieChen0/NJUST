@@ -156,7 +156,7 @@ describe("handleOpenFile security", () => {
 
 		await router.route(createMockContext(), { type: "openFile", text })
 
-		expect(mockOpenFile).toHaveBeenCalledWith(text, undefined)
+		expect(mockOpenFile).toHaveBeenCalledWith(text, { create: false })
 	})
 
 	it.each([

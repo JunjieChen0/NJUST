@@ -145,6 +145,9 @@ describe("History resume delegation - parent metadata transitions", () => {
 		)
 		expect(parent.isPaused).toBe(false)
 		expect(provider.restoreTaskModeAndProfile).toHaveBeenCalledWith(expect.objectContaining({ mode: "ask" }))
+		expect(parent.waitForTaskLoopIdle.mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(provider.restoreTaskModeAndProfile).mock.invocationCallOrder[0]!,
+		)
 		expect(noteBuildResult).toHaveBeenCalledWith("cjpm build", false, "error: type mismatch")
 	})
 

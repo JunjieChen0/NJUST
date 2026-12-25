@@ -204,6 +204,9 @@ function updateTaskApiHandlerIfNeeded(
 ): void {
 	const task = provider.getCurrentTask()
 	if (!task) return
+	// The task is starting a subtask, which the new profile is for. Its own profile is restored
+	// when the subtask ends; a reset now would lose the state of its running tool call.
+	if (task.isPaused && task.isTaskLoopActive) return
 
 	const { forceRebuild = false } = options
 

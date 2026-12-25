@@ -81,6 +81,17 @@ export interface ApiHandler {
 	/** Whether requests may carry thinking blocks from earlier responses. They are removed otherwise. */
 	replaysThinkingBlocks?(): boolean
 
+	/** Encrypted reasoning of the last response. Only the Responses API issues it, and only it accepts it back. */
+	getEncryptedContent?(): { encrypted_content: string; id?: string } | undefined
+
+	/** Whether requests may carry encrypted reasoning; by default those of handlers with getEncryptedContent. */
+	acceptsEncryptedReasoning?(): boolean
+
+	getResponseId?(): string | undefined
+	getThoughtSignature?(): string | undefined
+	getSummary?(): unknown[] | undefined
+	getReasoningDetails?(): unknown[] | undefined
+
 	/**
 	 * Counts tokens for content blocks
 	 * All providers extend BaseProvider which provides a default tiktoken implementation,

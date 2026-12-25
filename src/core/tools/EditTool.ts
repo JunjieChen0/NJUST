@@ -282,6 +282,15 @@ export class EditTool extends BaseTool<"edit"> {
 				return
 			}
 
+			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
+			if (isOutsideWorkspace) {
+				task.consecutiveMistakeCount++
+				const formattedError = `Safety: cannot edit file outside workspace: ${getReadablePath(task.cwd, relPath)}`
+				task.recordToolError("edit", formattedError)
+				pushToolResult(formattedError)
+				return
+			}
+
 			let currentContent: string
 			let currentContentLF: string
 			let originalEol: LineEnding = "\n"
@@ -462,15 +471,6 @@ export class EditTool extends BaseTool<"edit"> {
 
 			const sanitizedDiff = sanitizeUnifiedDiff(diff)
 			const diffStats = computeDiffStats(sanitizedDiff) || undefined
-			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
-
-			if (isOutsideWorkspace) {
-				task.consecutiveMistakeCount++
-				const formattedError = `Safety: cannot edit file outside workspace: ${getReadablePath(task.cwd, relPath)}`
-				task.recordToolError("edit", formattedError)
-				pushToolResult(formattedError)
-				return
-			}
 
 			const sharedMessageProps: ClineSayTool = {
 				tool: "appliedDiff",

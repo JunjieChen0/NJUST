@@ -22,6 +22,7 @@ import type { ToolUse } from "../../shared/tools"
 import { t } from "../../i18n"
 import { getErrorMessage, wrapAsError } from "../../shared/error-utils"
 import type { ApiHandlerOptions } from "../../shared/api"
+import { detectImageMimeType } from "./helpers/imageHelpers"
 
 export class GenerateImageTool extends BaseTool<"generate_image"> {
 	readonly name = "generate_image" as const
@@ -124,8 +125,9 @@ export class GenerateImageTool extends BaseTool<"generate_image"> {
 					return
 				}
 
-				const mimeType = imageExtension === "jpg" ? "jpeg" : imageExtension
-				inputImageData = `data:image/${mimeType};base64,${imageBuffer.toString("base64")}`
+				const mimeType =
+					detectImageMimeType(imageBuffer) ?? `image/${imageExtension === "jpg" ? "jpeg" : imageExtension}`
+				inputImageData = `data:${mimeType};base64,${imageBuffer.toString("base64")}`
 			} catch (error) {
 				await task.say("error", `Failed to read input image: ${getErrorMessage(error)}`)
 				task.didToolFailInCurrentTurn = true

@@ -351,6 +351,35 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 		expect(stateManager.setSystemState).toHaveBeenCalledTimes(reported)
 	})
 
+	it("leaves a new run alone when the stopped one ends late", async () => {
+		const scans: Array<(result: unknown) => void> = []
+		scanner.scanDirectory.mockImplementation(() => new Promise((resolve) => scans.push(resolve)))
+		vectorStore.deleteCollection = vi.fn()
+		const orchestrator = new CodeIndexOrchestrator(
+			configManager,
+			stateManager,
+			workspacePath,
+			cacheManager,
+			vectorStore,
+			scanner,
+			fileWatcher,
+		)
+		const first = orchestrator.startIndexing()
+		await vi.advanceTimersByTimeAsync(10)
+		orchestrator.stopIndexing()
+		await orchestrator.clearIndexData()
+		void orchestrator.startIndexing()
+		await vi.advanceTimersByTimeAsync(10)
+		expect(scans).toHaveLength(2)
+		fileWatcher.dispose.mockClear()
+
+		scans[0]!(undefined)
+		await first
+
+		expect(fileWatcher.dispose).not.toHaveBeenCalled()
+		expect(orchestrator.state).toBe("Indexing")
+	})
+
 	it("should preserve partial index data after stop", async () => {
 		scanner.scanDirectory.mockImplementation(async function (
 			_dir: string,

@@ -286,22 +286,9 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			const command = new ConverseCommand(payload)
 			const response = await this.client.send(command)
 
-			if (
-				response?.output?.message?.content &&
-				response.output.message.content.length > 0 &&
-				response.output.message.content[0]!.text &&
-				response.output.message.content[0]!.text.trim().length > 0
-			) {
-				try {
-					return response.output.message.content[0]!.text
-				} catch (parseError) {
-					logger.error("Bedrock", "Failed to parse Bedrock response", {
-						ctx: "bedrock",
-						error: parseError instanceof Error ? parseError : String(parseError),
-					})
-				}
-			}
-			return ""
+			// Reasoning models put a reasoning block in front of the text.
+			const textBlock = response?.output?.message?.content?.find((block) => block.text?.trim())
+			return textBlock?.text ?? ""
 		} catch (error) {
 			// Use the extracted error handling method for all errors
 			const errorResult = this.handleBedrockError(error, false) // false for non-streaming context

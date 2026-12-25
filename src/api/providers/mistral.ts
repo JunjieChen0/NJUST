@@ -156,12 +156,14 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			// Mistral SDK provides tool_calls in delta similar to OpenAI format
 			const toolCalls = (delta as { toolCalls?: MistralToolCall[] })?.toolCalls
 			if (toolCalls) {
+				// The SDK fills in 0 for a missing index, so count the calls when none of them has another one.
+				const hasIndexes = toolCalls.some(({ index }) => index)
 				for (let i = 0; i < toolCalls.length; i++) {
 					const toolCall = toolCalls[i]
 					const args = toolCall!.function?.arguments
 					yield {
 						type: "tool_call_partial",
-						index: toolCall!.index || i,
+						index: hasIndexes ? (toolCall!.index ?? i) : i,
 						id: toolCall!.id,
 						name: toolCall!.function?.name,
 						arguments: typeof args === "string" || args === undefined ? args : JSON.stringify(args),

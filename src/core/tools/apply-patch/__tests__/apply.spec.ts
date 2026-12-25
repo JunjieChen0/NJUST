@@ -33,6 +33,20 @@ describe("apply-patch apply", () => {
 
 			expect(changes[0]).toMatchObject({ movePath: "b.txt", newContent: "no newline at the end" })
 		})
+
+		it("keeps the edited content when a later part only renames the file", async () => {
+			const update = { type: "UpdateFile", path: "a.txt" } as const
+			const changes = await processAllHunks(
+				[
+					{ ...update, movePath: null, chunks: [] },
+					{ ...update, movePath: "b.txt", chunks: [] },
+				],
+				async () => "",
+			)
+
+			expect(changes).toHaveLength(1)
+			expect(changes[0]).toMatchObject({ movePath: "b.txt", newContent: "" })
+		})
 	})
 
 	describe("applyChunksToContent", () => {

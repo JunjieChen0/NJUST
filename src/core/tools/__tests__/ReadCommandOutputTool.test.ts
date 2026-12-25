@@ -357,6 +357,20 @@ describe("ReadCommandOutputTool", () => {
 			expect(result).toContain("size limit was reached")
 		})
 
+		it("cuts a long last line at a whole character and says so", async () => {
+			setupSearchMock("错".repeat(50))
+
+			await tool.execute(
+				{ artifact_id: "cmd-1706119234567.txt", search: "错", limit: 100 },
+				mockTask,
+				mockCallbacks,
+			)
+
+			const result = mockCallbacks.pushToolResult.mock.calls[0][0]
+			expect(result).toMatch(/1 \| 错{33}$/)
+			expect(result).toContain("size limit was reached")
+		})
+
 		it("should handle empty search results gracefully", async () => {
 			const artifactId = "cmd-1706119234567.txt"
 			const content = "Line 1\nLine 2\nLine 3\n"

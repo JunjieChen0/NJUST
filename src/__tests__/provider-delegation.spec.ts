@@ -188,7 +188,7 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 			getCurrentTask: vi.fn(() => parentTask),
 			stack: { pop: vi.fn() },
 			createTask: vi.fn().mockRejectedValue(new Error("create failed")),
-			getTaskWithId: vi.fn(),
+			getTaskWithId: vi.fn().mockResolvedValue({ historyItem: { id: "parent-1", mode: "code", task: "Parent" } }),
 			updateTaskHistory: vi.fn(),
 			handleModeSwitch: vi.fn().mockResolvedValue(undefined),
 			restoreTaskModeAndProfile: vi.fn().mockResolvedValue(undefined),
@@ -206,6 +206,9 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 		expect(parentTask.isPaused).toBe(false)
 		expect(provider.restoreTaskModeAndProfile).toHaveBeenCalledWith(
 			expect.objectContaining({ mode: "orchestrator", apiConfigName: "parent-profile" }),
+		)
+		expect(provider.updateTaskHistory).toHaveBeenCalledWith(
+			expect.objectContaining({ task: "Parent", mode: "orchestrator", apiConfigName: "parent-profile" }),
 		)
 	})
 })

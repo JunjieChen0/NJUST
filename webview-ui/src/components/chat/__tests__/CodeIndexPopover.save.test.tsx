@@ -3,39 +3,75 @@ import { act, fireEvent, render, screen } from "@/utils/test-utils"
 
 import { CodeIndexPopover } from "../CodeIndexPopover"
 
+const state = vi.hoisted(() => ({ qdrantUrl: undefined as string | undefined }))
+
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: vi.fn() } }))
 vi.mock("@src/i18n/TranslationContext", () => ({ useAppTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock("@src/context/ExtensionStateContext", () => ({
-	useExtensionState: () => ({ codebaseIndexConfig: undefined, codebaseIndexModels: {}, cwd: "/w" }),
+	useExtensionState: () => ({
+		// A new object each time, like every state update of the extension
+		codebaseIndexConfig: state.qdrantUrl ? { codebaseIndexQdrantUrl: state.qdrantUrl } : undefined,
+		codebaseIndexModels: {},
+		cwd: "/w",
+	}),
 }))
 vi.mock("@src/components/ui/hooks/useOpenRouterModelProviders", () => ({
 	useOpenRouterModelProviders: () => ({ data: undefined }),
 	OPENROUTER_DEFAULT_PROVIDER_NAME: "[default]",
 }))
+vi.mock("@vscode/webview-ui-toolkit/react", async (importOriginal) => {
+	const { forwardRef } = await import("react")
+	return {
+		...(await importOriginal<object>()),
+		VSCodeTextField: forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
+			({ children: _children, ...props }, ref) => <input ref={ref} {...props} onChange={props.onInput} />,
+		),
+	}
+})
+
+const popover = () => (
+	<CodeIndexPopover
+		indexingStatus={{ systemStatus: "Standby", processedItems: 0, totalItems: 0, currentItemUnit: "items" }}>
+		<PopoverTrigger>open</PopoverTrigger>
+	</CodeIndexPopover>
+)
+
+const receive = (data: object) => act(() => void window.dispatchEvent(new MessageEvent("message", { data })))
 
 describe("CodeIndexPopover", () => {
+	beforeEach(() => {
+		state.qdrantUrl = undefined
+	})
+
 	it("shows why saving failed", () => {
-		render(
-			<CodeIndexPopover
-				indexingStatus={{
-					systemStatus: "Standby",
-					processedItems: 0,
-					totalItems: 0,
-					currentItemUnit: "items",
-				}}>
-				<PopoverTrigger>open</PopoverTrigger>
-			</CodeIndexPopover>,
-		)
+		render(popover())
 		fireEvent.click(screen.getByText("open"))
 
-		act(() => {
-			window.dispatchEvent(
-				new MessageEvent("message", {
-					data: { type: "codeIndexSettingsSaved", success: false, error: "disk full" },
-				}),
-			)
-		})
+		receive({ type: "codeIndexSettingsSaved", success: false, error: "disk full" })
 
 		expect(screen.getByText("disk full")).toBeInTheDocument()
+	})
+
+	it("still marks stored keys after saving failed, so that saving again does not clear them", () => {
+		render(popover())
+		fireEvent.click(screen.getByText("open"))
+		fireEvent.click(screen.getByText("settings:codeIndex.setupConfigLabel"))
+
+		receive({ type: "codeIndexSettingsSaved", success: false, error: "disk full" })
+		receive({ type: "codeIndexSecretStatus", values: { hasQdrantApiKey: true } })
+
+		expect(screen.getByPlaceholderText("settings:codeIndex.qdrantApiKeyPlaceholder")).not.toHaveValue("")
+	})
+
+	it("keeps an unsaved change when the extension sends its state again", () => {
+		state.qdrantUrl = "http://saved:6333"
+		const { rerender } = render(popover())
+		fireEvent.click(screen.getByText("open"))
+		fireEvent.click(screen.getByText("settings:codeIndex.setupConfigLabel"))
+		fireEvent.change(screen.getByDisplayValue("http://saved:6333"), { target: { value: "http://edited:6333" } })
+
+		rerender(popover())
+
+		expect(screen.getByDisplayValue("http://edited:6333")).toBeInTheDocument()
 	})
 })

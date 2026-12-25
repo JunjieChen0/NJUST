@@ -11,6 +11,8 @@ export interface TransportCallbacks {
 	 * The server stays disconnected until it is restarted manually.
 	 */
 	onReconnectExhausted?: (name: string) => void | Promise<void>
+	/** The tool call timeout in seconds, which the user can change while the server is connected. */
+	getTimeout?: () => number | undefined
 }
 
 export interface TransportServerConfig {

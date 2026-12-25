@@ -10,5 +10,7 @@ export async function saveOpenDocument(absolutePath: string): Promise<void> {
 	const document = vscode.workspace.textDocuments?.find(
 		(doc) => doc.isDirty && doc.uri.scheme === "file" && arePathsEqual(doc.uri.fsPath, absolutePath),
 	)
-	await document?.save()
+	if (document && !(await document.save())) {
+		throw new Error(`Could not save the unsaved changes in ${absolutePath}`)
+	}
 }
