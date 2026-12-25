@@ -83,8 +83,6 @@ const mockClineProvider = createMockClineProvider({
 	cwd: "/mock/workspace",
 })
 
-import { t } from "../../../i18n"
-
 vi.mock("vscode", () => {
 	const showInformationMessage = vi.fn()
 	const showErrorMessage = vi.fn()
@@ -146,8 +144,6 @@ vi.mock("fs/promises", () => {
 
 import * as vscode from "vscode"
 import * as fs from "fs/promises"
-import * as os from "os"
-import * as path from "path"
 import * as fsUtils from "../../../utils/fs"
 import { getWorkspacePath } from "../../../utils/path"
 import { ensureSettingsDirectoryExists } from "../../../utils/globalContext"
@@ -641,9 +637,8 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 		vi.mocked(ensureSettingsDirectoryExists).mockResolvedValue("/mock/global/storage/.njust_ai")
 	})
 
-	it("should delete a project mode and its rules folder", async () => {
+	it("leaves the rules folder of a project mode to the modes manager", async () => {
 		const slug = "test-project-mode"
-		const rulesFolderPath = path.join("/mock/workspace", ".njust_ai", `rules-${slug}`)
 
 		vi.mocked(mockClineProvider.customModesManager.getCustomModes).mockResolvedValue([
 			{
@@ -662,13 +657,11 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 		// The confirmation dialog is now handled in the webview, so we don't expect showInformationMessage to be called
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
 		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
-		expect(fs.rm).toHaveBeenCalledWith(rulesFolderPath, { recursive: true, force: true })
+		expect(fs.rm).not.toHaveBeenCalled()
 	})
 
-	it("should delete a global mode and its rules folder", async () => {
+	it("leaves the rules folder of a global mode to the modes manager", async () => {
 		const slug = "test-global-mode"
-		const homeDir = os.homedir()
-		const rulesFolderPath = path.join(homeDir, ".njust_ai", `rules-${slug}`)
 
 		vi.mocked(mockClineProvider.customModesManager.getCustomModes).mockResolvedValue([
 			{
@@ -687,7 +680,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 		// The confirmation dialog is now handled in the webview, so we don't expect showInformationMessage to be called
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
 		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
-		expect(fs.rm).toHaveBeenCalledWith(rulesFolderPath, { recursive: true, force: true })
+		expect(fs.rm).not.toHaveBeenCalled()
 	})
 
 	it("should only delete the mode when rules folder does not exist", async () => {
@@ -710,39 +703,6 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
 		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
 		expect(fs.rm).not.toHaveBeenCalled()
-	})
-
-	it("should handle errors when deleting rules folder", async () => {
-		const slug = "test-mode-error"
-		const rulesFolderPath = path.join("/mock/workspace", ".njust_ai", `rules-${slug}`)
-		const error = new Error("Permission denied")
-
-		vi.mocked(mockClineProvider.customModesManager.getCustomModes).mockResolvedValue([
-			{
-				name: "Test Mode Error",
-				slug,
-				roleDefinition: "Test Role",
-				groups: [],
-				source: "project",
-			} as ModeConfig,
-		])
-		vi.mocked(fsUtils.fileExistsAtPath).mockResolvedValue(true)
-		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(undefined)
-		vi.mocked(fs.rm).mockRejectedValue(error)
-
-		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })
-
-		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
-		expect(fs.rm).toHaveBeenCalledWith(rulesFolderPath, { recursive: true, force: true })
-		// Verify error message is shown to the user
-		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
-			t("common:errors.delete_rules_folder_failed", {
-				rulesFolderPath,
-				error: error.message,
-			}),
-		)
-		// No error response is sent anymore - we just continue with deletion
-		expect(mockClineProvider.postMessageToWebview).not.toHaveBeenCalled()
 	})
 })
 

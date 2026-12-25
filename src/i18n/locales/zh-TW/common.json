@@ -85,7 +85,6 @@
 		"share_auth_required": "需要身份驗證。請登入以分享工作。",
 		"share_not_enabled": "此組織未啟用工作分享功能。",
 		"share_task_not_found": "未找到工作或存取被拒絕。",
-		"delete_rules_folder_failed": "刪除規則資料夾失敗: {{rulesFolderPath}}。錯誤: {{error}}",
 		"command_not_found": "找不到指令 '{{name}}'",
 		"open_command_file": "開啟指令檔案失敗",
 		"delete_command": "刪除指令失敗",
@@ -199,7 +198,8 @@
 			"matlab_not_detected": "未偵測到 MATLAB 執行環境。"
 		},
 		"init_checkpoint_fail_long_time": "檢查點初始化已超過 {{timeout}} 秒，因此此工作已停用檢查點。你可以關閉檢查點，或在檢查點設定中延長等待時間。",
-		"attempt_completion_tool_failed": "無法執行 attempt_completion，因為本輪中先前的工具呼叫失敗了。請在嘗試完成前解決工具失敗問題。"
+		"attempt_completion_tool_failed": "無法執行 attempt_completion，因為本輪中先前的工具呼叫失敗了。請在嘗試完成前解決工具失敗問題。",
+		"custom_tools_not_trusted": "請在實驗性設定中開啟「信任自訂工具」，然後才能載入自訂工具。"
 	},
 	"warnings": {
 		"no_terminal_content": "沒有選擇終端機內容",
@@ -380,7 +380,8 @@
 			"resetFailed": "重設自訂模式失敗：{{error}}",
 			"modeNotFound": "寫入錯誤：未找到模式",
 			"noWorkspaceForProject": "未找到專案特定模式的工作區資料夾",
-			"rulesCleanupFailed": "模式已成功刪除，但無法刪除位於 {{rulesFolderPath}} 的規則資料夾。您可能需要手動刪除。"
+			"rulesCleanupFailed": "模式已成功刪除，但無法刪除位於 {{rulesFolderPath}} 的規則資料夾。您可能需要手動刪除。",
+			"fileInvalid": "{{file}} 內容無效，未做任何修改。請先更正該檔案，然後重試。（{{error}}）"
 		},
 		"scope": {
 			"project": "專案",

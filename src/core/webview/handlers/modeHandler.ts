@@ -97,7 +97,7 @@ async function handleRefreshCustomTools(context: MessageHandlerContext, _message
 			await provider.postMessageToWebview({
 				type: "customToolsResult",
 				tools: [],
-				error: "Workspace not trusted for custom tools. Trust this workspace first.",
+				error: t("common:errors.custom_tools_not_trusted"),
 			})
 			return
 		}
@@ -166,22 +166,8 @@ async function handleDeleteCustomMode(context: MessageHandlerContext, message: W
 			return
 		}
 
+		// Also deletes the rules folder of the mode.
 		await provider.customModesManager.deleteCustomMode(message.slug)
-
-		if (rulesFolderExists) {
-			try {
-				await fs.rm(rulesFolderPath, { recursive: true, force: true })
-				provider.log(`Deleted rules folder for mode ${message.slug}: ${rulesFolderPath}`)
-			} catch (error) {
-				provider.log(`Failed to delete rules folder for mode ${message.slug}: ${error}`)
-				vscode.window.showErrorMessage(
-					t("common:errors.delete_rules_folder_failed", {
-						rulesFolderPath,
-						error: getErrorMessage(error),
-					}),
-				)
-			}
-		}
 
 		await updateGlobalState("mode", defaultModeSlug)
 		await provider.postStateToWebview()

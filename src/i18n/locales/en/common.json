@@ -86,7 +86,6 @@
 		"share_not_enabled": "Task sharing is not enabled for this organization.",
 		"share_task_not_found": "Task not found or access denied.",
 		"mode_import_failed": "Failed to import mode: {{error}}",
-		"delete_rules_folder_failed": "Failed to delete rules folder: {{rulesFolderPath}}. Error: {{error}}",
 		"command_not_found": "Command '{{name}}' not found",
 		"open_command_file": "Failed to open command file",
 		"delete_command": "Failed to delete command",
@@ -199,7 +198,8 @@
 			"matlab_not_detected": "MATLAB runtime not detected."
 		},
 		"init_checkpoint_fail_long_time": "Checkpoint initialization has taken more than {{timeout}} seconds, so checkpoints are disabled for this task. You can disable checkpoints or extend the waiting time in the checkpoint settings.",
-		"attempt_completion_tool_failed": "Cannot execute attempt_completion because a previous tool call failed in this turn. Please address the tool failure before attempting completion."
+		"attempt_completion_tool_failed": "Cannot execute attempt_completion because a previous tool call failed in this turn. Please address the tool failure before attempting completion.",
+		"custom_tools_not_trusted": "Turn on \"Trust custom tools\" in the experimental settings to load custom tools."
 	},
 	"warnings": {
 		"no_terminal_content": "No terminal content selected",
@@ -377,7 +377,8 @@
 			"resetFailed": "Failed to reset custom modes: {{error}}",
 			"modeNotFound": "Write error: Mode not found",
 			"noWorkspaceForProject": "No workspace folder found for project-specific mode",
-			"rulesCleanupFailed": "Mode deleted successfully, but failed to delete rules folder at {{rulesFolderPath}}. You may need to delete it manually."
+			"rulesCleanupFailed": "Mode deleted successfully, but failed to delete rules folder at {{rulesFolderPath}}. You may need to delete it manually.",
+			"fileInvalid": "{{file}} is not valid and was left unchanged. Correct the file, then try again. ({{error}})"
 		},
 		"scope": {
 			"project": "project",

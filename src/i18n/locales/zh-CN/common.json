@@ -91,7 +91,6 @@
 		"share_not_enabled": "此组织未启用任务分享功能。",
 		"share_task_not_found": "未找到任务或访问被拒绝。",
 		"mode_import_failed": "导入模式失败：{{error}}",
-		"delete_rules_folder_failed": "删除规则文件夹失败：{{rulesFolderPath}}。错误：{{error}}",
 		"command_not_found": "未找到命令 '{{name}}'",
 		"open_command_file": "打开命令文件失败",
 		"delete_command": "删除命令失败",
@@ -204,7 +203,8 @@
 			"matlab_not_detected": "未检测到 MATLAB 运行环境。"
 		},
 		"init_checkpoint_fail_long_time": "存档点初始化已超过 {{timeout}} 秒，因此本任务已禁用存档点。你可以关闭存档点，或在存档点设置中延长等待时间。",
-		"attempt_completion_tool_failed": "无法执行 attempt_completion，因为本轮中先前的工具调用失败了。请在尝试完成前解决工具失败问题。"
+		"attempt_completion_tool_failed": "无法执行 attempt_completion，因为本轮中先前的工具调用失败了。请在尝试完成前解决工具失败问题。",
+		"custom_tools_not_trusted": "请在实验性设置中开启“信任自定义工具”，然后才能加载自定义工具。"
 	},
 	"warnings": {
 		"no_terminal_content": "没有选择终端内容",
@@ -385,7 +385,8 @@
 			"resetFailed": "重置自定义模式失败：{{error}}",
 			"modeNotFound": "写入错误：未找到模式",
 			"noWorkspaceForProject": "未找到项目特定模式的工作区文件夹",
-			"rulesCleanupFailed": "模式删除成功，但无法删除位于 {{rulesFolderPath}} 的规则文件夹。您可能需要手动删除。"
+			"rulesCleanupFailed": "模式删除成功，但无法删除位于 {{rulesFolderPath}} 的规则文件夹。您可能需要手动删除。",
+			"fileInvalid": "{{file}} 内容无效，未做任何修改。请先更正该文件，然后重试。（{{error}}）"
 		},
 		"scope": {
 			"project": "项目",

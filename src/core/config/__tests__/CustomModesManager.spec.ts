@@ -676,7 +676,9 @@ describe("CustomModesManager", () => {
 
 			await manager.getCustomModesFilePath()
 
-			expect(fs.writeFile).toHaveBeenCalledWith(settingsPath, expect.stringMatching(/^customModes: \[\]/))
+			expect(fs.writeFile).toHaveBeenCalledWith(settingsPath, expect.stringMatching(/^customModes: \[\]/), {
+				flag: "wx",
+			})
 		})
 
 		it("watches file for changes", async () => {
@@ -793,9 +795,8 @@ describe("CustomModesManager", () => {
 	})
 
 	describe("updateModesInFile", () => {
-		it("handles corrupted YAML content gracefully", async () => {
-			const corruptedYaml = "customModes: [invalid yaml content"
-			;(fs.readFile as Mock).mockResolvedValue(corruptedYaml)
+		it("leaves a file that cannot be parsed unchanged", async () => {
+			;(fs.readFile as Mock).mockResolvedValue("customModes: [invalid yaml content")
 
 			const newMode: ModeConfig = {
 				slug: "test-mode",
@@ -805,20 +806,28 @@ describe("CustomModesManager", () => {
 				source: "global",
 			}
 
-			await manager.updateCustomMode("test-mode", newMode)
+			await expect(manager.updateCustomMode("test-mode", newMode)).rejects.toThrow("fileInvalid")
 
-			// Verify that a valid YAML structure was written
-			const writeCall = (fs.writeFile as Mock).mock.calls[0]
-			const writtenContent = yaml.parse(writeCall[1])
-			expect(writtenContent).toEqual({
-				customModes: [
-					expect.objectContaining({
-						slug: "test-mode",
-						name: "Test Mode",
-						roleDefinition: "Test Role",
-					}),
-				],
+			expect(fs.writeFile).not.toHaveBeenCalled()
+		})
+
+		it("reports a failed write to its caller and continues with the next one", async () => {
+			const mode = (slug: string): ModeConfig => ({
+				slug,
+				name: slug,
+				roleDefinition: "Role",
+				groups: ["read"],
+				source: "global",
 			})
+			;(fs.writeFile as Mock).mockRejectedValueOnce(new Error("Disk full"))
+
+			const results = await Promise.allSettled([
+				manager.updateCustomMode("first", mode("first")),
+				manager.updateCustomMode("second", mode("second")),
+			])
+
+			expect(results.map(({ status }) => status)).toEqual(["rejected", "fulfilled"])
+			expect(yaml.parse((fs.writeFile as Mock).mock.calls[1]![1]).customModes[0].slug).toBe("second")
 		})
 
 		describe("importModeWithRules", () => {
