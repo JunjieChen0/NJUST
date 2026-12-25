@@ -1,5 +1,12 @@
 # NJUST_AI Changelog
 
+## 2026.12.2
+
+### Patch Changes
+
+- The support address in exported diagnostics files now works. The old one pointed to a domain that does not exist.
+- Claude models on Google Vertex AI work again. Requests were sent to the wrong address without credentials.
+
 ## 2026.12.1
 
 ### Patch Changes
