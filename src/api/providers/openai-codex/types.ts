@@ -82,6 +82,7 @@ export interface ResponsesStreamEvent {
 		output?: ResponsesOutputItem[]
 		id?: string
 		usage?: OpenAiCodexUsageData
+		error?: { message?: string } | null
 	}
 	delta?: string
 	text?: string
@@ -95,6 +96,7 @@ export interface ResponsesStreamEvent {
 	function_name?: string
 	arguments?: unknown
 	index?: number
+	output_index?: number
 	choices?: Array<{ delta?: { content?: string } }>
 	usage?: OpenAiCodexUsageData
 	error?: { message?: string; [key: string]: unknown }

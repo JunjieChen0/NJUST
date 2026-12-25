@@ -529,7 +529,7 @@ describe("NativeOllamaHandler", () => {
 			expect(toolCallChunk).toEqual({
 				type: "tool_call_partial",
 				index: 0,
-				id: "ollama-tool-0",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/),
 				name: "get_weather",
 				arguments: JSON.stringify({ location: "San Francisco" }),
 			})
@@ -622,8 +622,14 @@ describe("NativeOllamaHandler", () => {
 			// Should yield tool_call_end events for each tool call
 			const toolCallEnds = results.filter((r) => r.type === "tool_call_end")
 			expect(toolCallEnds).toHaveLength(2)
-			expect(toolCallEnds[0]).toEqual({ type: "tool_call_end", id: "ollama-tool-0" })
-			expect(toolCallEnds[1]).toEqual({ type: "tool_call_end", id: "ollama-tool-1" })
+			expect(toolCallEnds[0]).toEqual({
+				type: "tool_call_end",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/),
+			})
+			expect(toolCallEnds[1]).toEqual({
+				type: "tool_call_end",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-1$/),
+			})
 
 			// tool_call_end should come after tool_call_partial
 			// Find the last tool_call_partial index

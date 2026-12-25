@@ -326,9 +326,17 @@ describe("TaskStreamProcessor", () => {
 				info: { preserveReasoning: false },
 			})
 
-			const result = processor.buildCleanConversationHistory(messages as any)
-			// Should produce: reasoning block + assistant message without reasoning
-			expect(result.length).toBeGreaterThanOrEqual(1)
+			mockTask.api.getEncryptedContent = () => undefined
+			expect(processor.buildCleanConversationHistory(messages as any)).toEqual([
+				{ type: "reasoning", encrypted_content: "encrypted123", id: "rs_1", summary: [] },
+				{ role: "assistant", content: "Final answer" },
+			])
+
+			// 其他接口不认识加密的 reasoning 项，换过去后必须去掉。
+			delete mockTask.api.getEncryptedContent
+			expect(processor.buildCleanConversationHistory(messages as any)).toEqual([
+				{ role: "assistant", content: "Final answer" },
+			])
 		})
 
 		it("当 preserveReasoning 为 true 时应保留 plain text reasoning", () => {

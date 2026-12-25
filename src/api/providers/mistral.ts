@@ -32,11 +32,12 @@ type ContentChunkWithThinking = {
 
 // Type for Mistral tool calls in stream delta
 type MistralToolCall = {
+	index?: number
 	id?: string
 	type?: string
 	function?: {
 		name?: string
-		arguments?: string
+		arguments?: string | Record<string, unknown>
 	}
 }
 
@@ -157,12 +158,13 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			if (toolCalls) {
 				for (let i = 0; i < toolCalls.length; i++) {
 					const toolCall = toolCalls[i]
+					const args = toolCall!.function?.arguments
 					yield {
 						type: "tool_call_partial",
-						index: i,
+						index: toolCall!.index || i,
 						id: toolCall!.id,
 						name: toolCall!.function?.name,
-						arguments: toolCall!.function?.arguments,
+						arguments: typeof args === "string" || args === undefined ? args : JSON.stringify(args),
 					}
 				}
 			}

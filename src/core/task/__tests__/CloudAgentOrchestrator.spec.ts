@@ -1095,6 +1095,60 @@ describe("CloudAgentOrchestrator", () => {
 			expect(CloudAgentClientMock.sendDeferredAbort).toHaveBeenCalled()
 		})
 
+		it("tells the server to end the session when the user cancels", async () => {
+			mockClientInstance.deferredStart.mockResolvedValueOnce({
+				run_id: "run-1",
+				status: "pending",
+				pending_tools: [{ call_id: "c1", tool: "execute_command", arguments: { command: "ls" } }],
+			})
+			let aborted = false
+			const host = createMockHost({
+				ask: asMock<ICloudAgentHost["ask"]>(
+					vi.fn(async () => {
+						aborted = true
+						return { response: "noButtonClicked" }
+					}),
+				),
+			})
+			Object.defineProperty(host, "abort", { get: () => aborted })
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(CloudAgentClientMock.sendDeferredAbort).toHaveBeenCalledTimes(1)
+			expect(CloudAgentClientMock.sendDeferredAbort.mock.calls[0]![2]).toBe("run-1")
+			expect(mockClientInstance.deferredResume).not.toHaveBeenCalled()
+		})
+
+		it("does not count the time the user takes to approve", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] })
+			try {
+				mockClientInstance.deferredStart.mockResolvedValueOnce({
+					run_id: "run-1",
+					status: "pending",
+					pending_tools: [{ call_id: "c1", tool: "execute_command", arguments: { command: "ls" } }],
+				})
+				mockClientInstance.deferredResume
+					.mockResolvedValueOnce({ run_id: "run-1", status: "pending", pending_tools: [] })
+					.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
+				const host = createMockHost({
+					ask: asMock<ICloudAgentHost["ask"]>(
+						vi.fn(async () => {
+							vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+							return { response: "yesButtonClicked" }
+						}),
+					),
+				})
+
+				await new CloudAgentOrchestrator(host).run("hello")
+
+				expect(mockClientInstance.deferredResume).toHaveBeenCalledTimes(2)
+				expect(host.markCompleted).toHaveBeenCalled()
+				expect(CloudAgentClientMock.sendDeferredAbort).not.toHaveBeenCalled()
+			} finally {
+				vi.useRealTimers()
+			}
+		})
+
 		it("aborts when server_revision changes", async () => {
 			mockClientInstance.deferredStart.mockResolvedValueOnce({
 				run_id: "run-1",

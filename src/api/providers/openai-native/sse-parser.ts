@@ -91,7 +91,7 @@ export async function* parseSseStream(
 							throw e
 						}
 					}
-				} else if (line.trim() && !line.startsWith(":")) {
+				} else if (line.trim() && !/^(?::|event:|id:|retry:)/.test(line)) {
 					// Non-standard lines (not prefixed with "data: ") may contain JSON
 					// events from some proxy implementations. Route them through
 					// dispatchEvent for consistent handling, but silently skip

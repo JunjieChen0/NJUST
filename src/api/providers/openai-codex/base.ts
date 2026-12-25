@@ -30,7 +30,7 @@ import {
 	toResponseText,
 } from "./types"
 import { formatConversation } from "./formatConversation"
-import { processEvent, type CodexEventHandlerContext } from "./processEvent"
+import { CodexResponseError, processEvent, type CodexEventHandlerContext } from "./processEvent"
 import { getApiRequestTimeout } from "../utils/timeout-config"
 import { buildCodexHeaders, executeNonStreamingRequest } from "./completePrompt"
 import { unknownModelInfo } from "../resolveModelInfo"
@@ -99,6 +99,10 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		"response.output_item.done",
 		"response.done",
 		"response.completed",
+		"response.incomplete",
+		"response.failed",
+		"response.error",
+		"error",
 		"response.tool_call_arguments.delta",
 		"response.function_call_arguments.delta",
 		"response.tool_call_arguments.done",
@@ -337,7 +341,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 				controller.signal.throwIfAborted()
 			} catch (_sdkErr) {
 				controller.signal.throwIfAborted()
-				if (delivered) throw _sdkErr
+				if (delivered || _sdkErr instanceof CodexResponseError) throw _sdkErr
 				const status = (_sdkErr as { status?: number })?.status
 				if (status && status < 500) throw _sdkErr
 				// Fallback to manual SSE via fetch (Codex backend)
@@ -638,22 +642,6 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 											}
 										}
 									}
-								}
-							} else if (parsed.type === "response.error" || parsed.type === "error") {
-								if (parsed.error || parsed.message) {
-									throw new Error(
-										t("common:errors.openAiCodex.apiError", {
-											message: parsed.error?.message || parsed.message || "Unknown error",
-										}),
-									)
-								}
-							} else if (parsed.type === "response.failed") {
-								if (parsed.error || parsed.message) {
-									throw new Error(
-										t("common:errors.openAiCodex.responseFailed", {
-											message: parsed.error?.message || parsed.message || "Unknown failure",
-										}),
-									)
 								}
 							} else if (parsed.type === "response.completed" || parsed.type === "response.done") {
 								if (parsed.response?.output && Array.isArray(parsed.response.output)) {

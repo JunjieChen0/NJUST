@@ -17,6 +17,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 import { logger } from "../../shared/logger"
 import { getErrorMessage } from "../../shared/error-utils"
 import { redactApiSecrets } from "../../utils/redactApiSecrets"
+import { TagMatcher } from "../../utils/tag-matcher"
 import { BaseProvider } from "./base-provider"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../types"
 import { getApiRequestTimeout } from "./utils/timeout-config"
@@ -294,50 +295,26 @@ export class QwenCodeHandler extends BaseProvider implements SingleCompletionHan
 			parallel_tool_calls: metadata?.parallelToolCalls ?? false,
 		}
 
-		const stream = await client.chat.completions.create(requestOptions)
+		const stream = await client.chat.completions.create(
+			requestOptions,
+			...(metadata?.signal ? [{ signal: metadata.signal }] : []),
+		)
 
-		let fullContent = ""
+		const matcher = new TagMatcher(
+			"think",
+			(chunk) =>
+				({
+					type: chunk.matched ? "reasoning" : "text",
+					text: chunk.data,
+				}) as const,
+		)
 
 		for await (const apiChunk of stream) {
 			const delta = apiChunk.choices[0]?.delta ?? {}
 			const finishReason = apiChunk.choices[0]?.finish_reason
 
 			if (delta.content) {
-				let newText = delta.content
-				if (newText.startsWith(fullContent)) {
-					newText = newText.substring(fullContent.length)
-				}
-				fullContent = delta.content
-
-				if (newText) {
-					// Check for thinking blocks
-					if (newText.includes("<think>") || newText.includes("</think>")) {
-						// Simple parsing for thinking blocks
-						const parts = newText.split(/<\/?think>/g)
-						for (let i = 0; i < parts.length; i++) {
-							if (parts[i]) {
-								if (i % 2 === 0) {
-									// Outside thinking block
-									yield {
-										type: "text",
-										text: parts[i]!,
-									}
-								} else {
-									// Inside thinking block
-									yield {
-										type: "reasoning",
-										text: parts[i]!,
-									}
-								}
-							}
-						}
-					} else {
-						yield {
-							type: "text",
-							text: newText,
-						}
-					}
-				}
+				yield* matcher.update(delta.content)
 			}
 
 			if ("reasoning_content" in delta && delta.reasoning_content) {
@@ -376,6 +353,8 @@ export class QwenCodeHandler extends BaseProvider implements SingleCompletionHan
 				}
 			}
 		}
+
+		yield* matcher.final()
 	}
 
 	override getModel(): { id: string; info: ModelInfo } {

@@ -19,7 +19,7 @@ export async function* handleToolEvent(event: ResponsesStreamEvent, ctx: EventHa
 			ctx.streamedToolCallIds.add(callId)
 			yield {
 				type: "tool_call_partial",
-				index: event.index ?? 0,
+				index: event.index ?? event.output_index ?? 0,
 				id: callId,
 				name,
 				arguments: args,

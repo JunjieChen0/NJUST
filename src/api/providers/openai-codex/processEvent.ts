@@ -1,5 +1,9 @@
+import { t } from "../../../i18n"
 import type { ApiStream, ApiStreamUsageChunk } from "../../transform/stream"
 import { toResponseText, type OpenAiCodexModel, type ResponsesOutputItem, type ResponsesStreamEvent } from "./types"
+
+/** The server reported that the response failed, so sending the same request again over plain SSE is pointless. */
+export class CodexResponseError extends Error {}
 
 /**
  * Mutable state context shared between the handler class and the
@@ -117,7 +121,7 @@ export async function* processEvent(
 			ctx.streamedToolCallIds.add(callId)
 			yield {
 				type: "tool_call_partial",
-				index: event.index ?? 0,
+				index: event.index ?? event.output_index ?? 0,
 				id: callId,
 				name,
 				arguments: typeof args === "string" ? args : "",
@@ -237,6 +241,29 @@ export async function* processEvent(
 		return
 	}
 
+	if (event?.type === "response.error" || event?.type === "error") {
+		if (event.error || event.message) {
+			throw new CodexResponseError(
+				t("common:errors.openAiCodex.apiError", {
+					message: event.error?.message || event.message || "Unknown error",
+				}),
+			)
+		}
+		return
+	}
+
+	if (event?.type === "response.failed") {
+		const failure = event.response?.error || event.error
+		if (failure || event.message) {
+			throw new CodexResponseError(
+				t("common:errors.openAiCodex.responseFailed", {
+					message: failure?.message || event.message || "Unknown failure",
+				}),
+			)
+		}
+		return
+	}
+
 	// Handle completion events
 	if (event?.type === "response.done" || event?.type === "response.completed") {
 		// Some Codex variants only provide assistant text in the final completed payload.
@@ -267,6 +294,15 @@ export async function* processEvent(
 
 		const usage = event?.response?.usage || event?.usage || undefined
 		const usageData = ctx.normalizeUsage(usage, model)
+		if (usageData) {
+			yield usageData
+		}
+		return
+	}
+
+	if (event?.type === "response.incomplete") {
+		// The output limit cut the response short, but its tokens are still counted.
+		const usageData = ctx.normalizeUsage(event.response?.usage, model)
 		if (usageData) {
 			yield usageData
 		}

@@ -419,8 +419,14 @@ export class TaskStreamProcessor {
 			}
 
 			if (truncateResult.summary) {
-				const { summary, cost, prevContextTokens, newContextTokens = 0 } = truncateResult
-				const contextCondense: ContextCondense = { summary, cost, newContextTokens, prevContextTokens }
+				const { summary, cost, prevContextTokens, newContextTokens = 0, condenseId } = truncateResult
+				const contextCondense: ContextCondense = {
+					summary,
+					cost,
+					newContextTokens,
+					prevContextTokens,
+					condenseId,
+				}
 				await this.task.say(
 					"condense_context",
 					undefined /* text */,
@@ -489,10 +495,13 @@ export class TaskStreamProcessor {
 
 		const sendable = this.task.api.replaysThinkingBlocks?.() ? messages : stripThinkingBlocks(messages)
 
+		// Only the Responses API issues encrypted reasoning items, and only it accepts them back.
+		const acceptsReasoningItems = "getEncryptedContent" in this.task.api
+
 		for (const msg of sendable) {
 			// Standalone reasoning: send encrypted, skip plain text
 			if (msg.type === "reasoning") {
-				if (msg.encrypted_content) {
+				if (msg.encrypted_content && acceptsReasoningItems) {
 					cleanConversationHistory.push({
 						type: "reasoning",
 						summary: msg.summary,
@@ -551,12 +560,14 @@ export class TaskStreamProcessor {
 					const reasoningBlock = encryptedReasoningBlock
 
 					// Send as separate reasoning item (OpenAI Native)
-					cleanConversationHistory.push({
-						type: "reasoning",
-						summary: reasoningBlock.summary ?? [],
-						encrypted_content: reasoningBlock.encrypted_content!,
-						...(reasoningBlock.id ? { id: reasoningBlock.id } : {}),
-					})
+					if (acceptsReasoningItems) {
+						cleanConversationHistory.push({
+							type: "reasoning",
+							summary: reasoningBlock.summary ?? [],
+							encrypted_content: reasoningBlock.encrypted_content!,
+							...(reasoningBlock.id ? { id: reasoningBlock.id } : {}),
+						})
+					}
 
 					// Send assistant message without reasoning
 					let assistantContent: Anthropic.Messages.MessageParam["content"]

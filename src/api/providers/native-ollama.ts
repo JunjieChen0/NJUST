@@ -1,6 +1,13 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
-import { Message, Ollama, Tool as OllamaTool, type Config as OllamaOptions } from "ollama"
+import {
+	Message,
+	Ollama,
+	Tool as OllamaTool,
+	type AbortableAsyncIterator,
+	type ChatResponse,
+	type Config as OllamaOptions,
+} from "ollama"
 import { ModelInfo, TelemetryEventName } from "@njust-ai/types"
 import { openAiModelInfoSaneDefaults, DEEP_SEEK_DEFAULT_TEMPERATURE } from "@njust-ai/core/providers"
 import { ApiStream } from "../transform/stream"
@@ -47,8 +54,8 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 				)
 
 				// Process tool result messages FIRST since they must follow the tool use messages
-				const toolResultImages: string[] = []
 				toolMessages.forEach((toolMessage) => {
+					const toolResultImages: string[] = []
 					// The Anthropic SDK allows tool results to be a string or an array of text and image blocks, enabling rich and structured content. In contrast, the Ollama SDK only supports tool results as a single string, so we map the Anthropic tool result parts into one concatenated string to maintain compatibility.
 					let content: string
 
@@ -249,34 +256,30 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				chatOptions.num_ctx = this.options.ollamaNumCtx
 			}
 
-			// Create the actual API request promise
-			const stream = await client.chat({
+			const request = client.chat({
 				model: modelId,
 				messages: ollamaMessages,
 				stream: true,
 				options: chatOptions,
 				tools: this.convertToolsToOllama(metadata?.tools),
 			})
-
-			// Bridge AbortSignal to Ollama client — the SDK doesn't accept
-			// signal directly, but exposes abort() on the client.
-			if (metadata?.signal) {
-				if (metadata.signal.aborted) {
-					client.abort()
-				} else {
-					metadata.signal.addEventListener("abort", () => client.abort(), { once: true })
-				}
-			}
+			const stream = await (metadata?.signal ? this.untilAborted(request, metadata.signal) : request)
 
 			let totalInputTokens = 0
 			let totalOutputTokens = 0
 			// Track tool calls across chunks (Ollama may send complete tool_calls in final chunk)
 			let toolCallIndex = 0
+			// Tool call ids must stay unique across the whole conversation, not just this response.
+			const requestId = crypto.randomUUID().slice(0, 8)
 			// Track tool call IDs for emitting end events
 			const toolCallIds: string[] = []
 
 			try {
 				for await (const chunk of stream) {
+					if (chunk.message.thinking) {
+						yield { type: "reasoning", text: chunk.message.thinking }
+					}
+
 					if (typeof chunk.message.content === "string" && chunk.message.content.length > 0) {
 						// Process content through matcher for reasoning detection
 						for (const matcherChunk of matcher.update(chunk.message.content)) {
@@ -288,7 +291,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 					if (chunk.message.tool_calls && chunk.message.tool_calls.length > 0) {
 						for (const toolCall of chunk.message.tool_calls) {
 							// Generate a unique ID for this tool call
-							const toolCallId = `ollama-tool-${toolCallIndex}`
+							const toolCallId = `ollama-tool-${requestId}-${toolCallIndex}`
 							toolCallIds.push(toolCallId)
 							yield {
 								type: "tool_call_partial",
@@ -366,6 +369,24 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			// the retry classifier can distinguish 4xx from transient failures.
 			throw handleProviderError(error, "Ollama", { messagePrefix: "streaming" })
 		}
+	}
+
+	/** The SDK takes no signal, and can only abort a stream that has started, which a loading model may delay for minutes. */
+	private untilAborted(
+		request: Promise<AbortableAsyncIterator<ChatResponse>>,
+		signal: AbortSignal,
+	): Promise<AbortableAsyncIterator<ChatResponse>> {
+		return new Promise((resolve, reject) => {
+			const abort = () => {
+				request
+					.then((stream) => stream.abort())
+					.catch((error) => logger.debug("Ollama", "Aborted request failed:", error))
+				reject(signal.reason instanceof Error ? signal.reason : new Error("Ollama request aborted"))
+			}
+			if (signal.aborted) return abort()
+			signal.addEventListener("abort", abort, { once: true })
+			request.then(resolve, reject)
+		})
 	}
 
 	async fetchModel() {

@@ -3,6 +3,7 @@ import OpenAI from "openai"
 import { type ModelInfo, type ModelRecord } from "@njust-ai/types"
 
 import { ApiHandlerOptions, RouterName } from "../../shared/api"
+import { requiresAdaptiveThinking } from "../../shared/claude-models"
 
 import { BaseProvider } from "./base-provider"
 import { getModels, getModelsFromCache } from "./fetchers/modelCache"
@@ -85,7 +86,7 @@ export abstract class RouterProvider extends BaseProvider {
 	}
 
 	protected supportsTemperature(modelId: string): boolean {
-		return !modelId.startsWith("openai/o3-mini")
+		return !modelId.startsWith("openai/o3-mini") && !requiresAdaptiveThinking(modelId)
 	}
 
 	protected override shouldUseStrictMode(): boolean {

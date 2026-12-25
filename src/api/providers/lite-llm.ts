@@ -13,6 +13,7 @@ import { sanitizeOpenAiCallId } from "../../utils/tool-id"
 
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../types"
 import { RouterProvider } from "./router-provider"
+import { handleProviderError } from "./utils/error-handler"
 import { redactApiSecrets } from "../../utils/redactApiSecrets"
 
 /**
@@ -232,7 +233,9 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 		}
 
 		try {
-			const { data: completion } = await this.client.chat.completions.create(requestOptions).withResponse()
+			const { data: completion } = await this.client.chat.completions
+				.create(requestOptions, ...(metadata?.signal ? [{ signal: metadata.signal }] : []))
+				.withResponse()
 
 			let lastUsage: LiteLLMUsage | undefined
 
@@ -242,6 +245,10 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 
 				if (delta?.content) {
 					yield { type: "text", text: delta.content }
+				}
+
+				if (delta && "reasoning_content" in delta && typeof delta.reasoning_content === "string") {
+					yield { type: "reasoning", text: delta.reasoning_content }
 				}
 
 				// Handle tool calls in stream - emit partial chunks for NativeToolCallParser
@@ -293,10 +300,7 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 				yield usageData
 			}
 		} catch (error) {
-			if (error instanceof Error) {
-				throw new Error(`LiteLLM streaming error: ${redactApiSecrets(error.message)}`)
-			}
-			throw error
+			throw handleProviderError(error, "LiteLLM", { messagePrefix: "streaming" })
 		}
 	}
 

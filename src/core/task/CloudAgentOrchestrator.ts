@@ -110,6 +110,9 @@ function makeClientOptions(profile: CloudAgentProfile, signal: AbortSignal, requ
  */
 export class CloudAgentOrchestrator {
 	private readonly writtenPaths = new Set<string>()
+	private lifecycleGuard: DeferredLifecycleGuard | undefined
+	/** The session the server still holds open, so it can be told when the run ends early. */
+	private openRun: { runId: string | undefined } | undefined
 	constructor(
 		private readonly host: ICloudAgentHost,
 		private readonly service: ICloudAgentService = new CloudAgentService(),
@@ -346,6 +349,37 @@ export class CloudAgentOrchestrator {
 		userMessage: string,
 		images?: string[],
 	): Promise<RunFailures | undefined> {
+		try {
+			return await this.driveDeferredLoop(client, profile, behavior, callbacks, userMessage, images)
+		} finally {
+			if (this.openRun) {
+				const notified = this.service.sendDeferredAbort(
+					profile,
+					this.host.taskId,
+					this.openRun.runId,
+					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
+				)
+				// It never rejects, and an unreachable server must not hold up a cancelled task.
+				if (this.host.abort) void notified
+				else await notified
+			}
+			this.openRun = undefined
+			this.lifecycleGuard = undefined
+		}
+	}
+
+	private trackOpenRun(response: DeferredResponse): void {
+		this.openRun = response.status === "pending" ? { runId: response.run_id } : undefined
+	}
+
+	private async driveDeferredLoop(
+		client: ICloudAgentClient,
+		profile: CloudAgentProfile,
+		behavior: BehaviorConfig,
+		callbacks: CloudAgentCallbacks,
+		userMessage: string,
+		images?: string[],
+	): Promise<RunFailures | undefined> {
 		const maxIterations = this.service.deferredConstants.maxIterations
 		let hadWorkspaceOpsForCompile = false
 		/** Unresolved problems from any round; any entry blocks a successful completion. */
@@ -365,7 +399,10 @@ export class CloudAgentOrchestrator {
 				makeCallbacks(this.host),
 				makeClientOptions(profile, startAbort.signal, behavior.requestTimeoutMs),
 			)
+			// A cancelled start may still have opened a session, whose run id never arrived.
+			this.openRun = { runId: undefined }
 			deferredResp = await startClient.deferredStart(this.host.taskId, userMessage, this.host.cwd, images)
+			this.trackOpenRun(deferredResp)
 			await this.host.say(
 				"api_req_finished",
 				JSON.stringify({
@@ -377,6 +414,7 @@ export class CloudAgentOrchestrator {
 		} catch (error) {
 			logger.debug("CloudAgentOrchestrator", "Cloud Agent deferred/start failed", error)
 			if (this.host.abort) return undefined
+			this.openRun = undefined
 			return [`Cloud Agent deferred/start error: ${getErrorMessage(error)}`]
 		} finally {
 			this.host.setCurrentRequestAbortController(undefined)
@@ -390,10 +428,10 @@ export class CloudAgentOrchestrator {
 			? createAuthContext(profile.id, tokenSource)
 			: unauthenticatedContext()
 
-		const lifecycleGuard = new DeferredLifecycleGuard({
+		const lifecycleGuard = (this.lifecycleGuard = new DeferredLifecycleGuard({
 			maxIterations,
 			maxDurationMs: this.service.deferredConstants.maxDurationMs,
-		})
+		}))
 
 		let iteration = 0
 		while (deferredResp.status === "pending" && !this.host.abort) {
@@ -401,24 +439,12 @@ export class CloudAgentOrchestrator {
 			const phaseCheck = lifecycleGuard.transitionToPending(pendingTools.length)
 			if (phaseCheck.action === "abort") {
 				await this.host.say("error", `Deferred lifecycle abort: ${phaseCheck.reason}`)
-				await this.service.sendDeferredAbort(
-					profile,
-					this.host.taskId,
-					lastNotifiedRunId,
-					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-				)
 				break
 			}
 
 			const iterCheck = lifecycleGuard.incrementIteration()
 			if (iterCheck.action === "abort") {
 				await this.host.say("error", `Deferred lifecycle abort: ${iterCheck.reason}`)
-				await this.service.sendDeferredAbort(
-					profile,
-					this.host.taskId,
-					lastNotifiedRunId,
-					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-				)
 				break
 			}
 			iteration = lifecycleGuard.getIteration()
@@ -493,12 +519,6 @@ export class CloudAgentOrchestrator {
 
 			const runIdForResume = deferredResp.run_id
 			if (!runIdForResume?.trim()) {
-				await this.service.sendDeferredAbort(
-					profile,
-					this.host.taskId,
-					lastNotifiedRunId,
-					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-				)
 				return [t("errors.cloud_agent.missing_run_id")]
 			}
 
@@ -527,14 +547,10 @@ export class CloudAgentOrchestrator {
 					makeClientOptions(profile, resumeAbort.signal, behavior.requestTimeoutMs),
 				)
 				deferredResp = await resumeClient.deferredResume(runIdForResume, this.host.taskId, toolResults)
+				this.trackOpenRun(deferredResp)
 				const nextRev = deferredResp.server_revision
 				if (lastServerRevision !== undefined && nextRev !== undefined && nextRev !== lastServerRevision) {
-					await this.service.sendDeferredAbort(
-						profile,
-						this.host.taskId,
-						deferredResp.run_id,
-						behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-					)
+					this.openRun = { runId: deferredResp.run_id }
 					return [t("errors.cloud_agent.server_revision_changed", { old: lastServerRevision, new: nextRev })]
 				}
 				if (nextRev !== undefined) {
@@ -563,6 +579,7 @@ export class CloudAgentOrchestrator {
 				if (this.host.abort) break
 				const status =
 					typeof error === "object" && error !== null ? (error as { status?: number }).status : undefined
+				if (status === 404) this.openRun = undefined
 				if (status === 404 && sessionRecoveries < this.service.deferredConstants.sessionRecoveryMax) {
 					sessionRecoveries++
 					await this.host.say(
@@ -586,6 +603,7 @@ export class CloudAgentOrchestrator {
 							t("tools.deferred_session_recovery", { runId: runIdForResume.slice(0, 8) }),
 							this.host.cwd,
 						)
+						this.trackOpenRun(deferredResp)
 						lastNotifiedRunId = deferredResp.run_id
 						lastServerRevision = deferredResp.server_revision
 						await this.host.say(
@@ -604,14 +622,6 @@ export class CloudAgentOrchestrator {
 					}
 				}
 
-				if (status !== 404) {
-					await this.service.sendDeferredAbort(
-						profile,
-						this.host.taskId,
-						runIdForResume,
-						behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-					)
-				}
 				return [`Cloud Agent deferred/resume error: ${getErrorMessage(error)}`]
 			} finally {
 				this.host.setCurrentRequestAbortController(undefined)
@@ -620,12 +630,6 @@ export class CloudAgentOrchestrator {
 
 		if (iteration >= maxIterations && deferredResp.status === "pending") {
 			await this.host.say("error", t("errors.cloud_agent.max_iterations_reached", { max: maxIterations }))
-			await this.service.sendDeferredAbort(
-				profile,
-				this.host.taskId,
-				lastNotifiedRunId,
-				behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-			)
 		}
 
 		if (deferredResp.status === "done") {
@@ -764,6 +768,15 @@ export class CloudAgentOrchestrator {
 		return undefined
 	}
 
+	private async askUser(...args: Parameters<ICloudAgentHost["ask"]>): ReturnType<ICloudAgentHost["ask"]> {
+		const askedAt = Date.now()
+		try {
+			return await this.host.ask(...args)
+		} finally {
+			this.lifecycleGuard?.excludeTime(Date.now() - askedAt)
+		}
+	}
+
 	private async approveDeferredToolCall(
 		call: DeferredToolCall,
 		behavior: BehaviorConfig,
@@ -776,7 +789,7 @@ export class CloudAgentOrchestrator {
 		// that applies regardless of this setting.
 		const readApproval = behavior.confirmDeferredReadTools ? buildDeferredReadApproval(call) : undefined
 		if (readApproval) {
-			const askResult = await this.host.ask("tool", JSON.stringify(readApproval), false)
+			const askResult = await this.askUser("tool", JSON.stringify(readApproval), false)
 			if (askResult.text) {
 				await this.host.say("user_feedback", askResult.text, askResult.images)
 			}
@@ -803,7 +816,7 @@ export class CloudAgentOrchestrator {
 			const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
 				isWriteProtected,
 			})
-			const askResult = await this.host.ask("tool", toolJson, false)
+			const askResult = await this.askUser("tool", toolJson, false)
 			if (askResult.text) {
 				await this.host.say("user_feedback", askResult.text, askResult.images)
 			}
@@ -831,7 +844,7 @@ export class CloudAgentOrchestrator {
 				}
 			}
 
-			const askResult = await this.host.ask("command", command, false)
+			const askResult = await this.askUser("command", command, false)
 			if (askResult.text) {
 				await this.host.say("user_feedback", askResult.text, askResult.images)
 			}
@@ -1012,7 +1025,7 @@ export class CloudAgentOrchestrator {
 
 				let response: ClineAskResponse
 				try {
-					const askResult = await this.host.ask("tool", toolJson, false)
+					const askResult = await this.askUser("tool", toolJson, false)
 					response = askResult.response
 					if (askResult.text) {
 						await this.host.say("user_feedback", askResult.text, askResult.images)
@@ -1060,7 +1073,7 @@ export class CloudAgentOrchestrator {
 			})
 			let batchApproved: ClineAskResponse
 			try {
-				const askResult = await this.host.ask("tool", batchSummary, false)
+				const askResult = await this.askUser("tool", batchSummary, false)
 				batchApproved = askResult.response
 				if (askResult.text) {
 					await this.host.say("user_feedback", askResult.text, askResult.images)

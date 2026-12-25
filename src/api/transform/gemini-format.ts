@@ -87,7 +87,7 @@ export function convertAnthropicContentToGemini(
 					...(functionCallSignature ? { thoughtSignature: functionCallSignature } : {}),
 				} as Part
 			case "tool_result": {
-				if (!block.content) {
+				if (block.content === undefined || block.content === null) {
 					return []
 				}
 
