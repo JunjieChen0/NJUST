@@ -11,7 +11,10 @@ interface ThoughtSignatureBlock {
 	type: "thoughtSignature"
 }
 
-export type ExtendedContentBlock = Anthropic.Messages.ContentBlockParam | ReasoningBlock | ThoughtSignatureBlock
+type ToolResultPart = Exclude<Anthropic.Messages.ToolResultBlockParam["content"], string | undefined>[number]
+
+export type ExtendedContentBlock =
+	Anthropic.Messages.ContentBlockParam | ToolResultPart | ReasoningBlock | ThoughtSignatureBlock
 
 export function getTaskFileName(dateTs: number): string {
 	const date = new Date(dateTs)

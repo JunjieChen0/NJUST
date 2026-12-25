@@ -81,7 +81,7 @@ export function convertToVsCodeLmMessages(
 												`[Image (${src?.type ?? "unknown"}): ${src?.type === "base64" ? src.media_type : src?.type === "url" ? src.url : "unknown"} not supported by VSCode LM API]`,
 											)
 										}
-										return new vscode.LanguageModelTextPart(part.text)
+										return new vscode.LanguageModelTextPart(part.type === "text" ? part.text : "")
 									}) ?? [new vscode.LanguageModelTextPart("")])
 
 						return new vscode.LanguageModelToolResultPart(toolMessage.tool_use_id, toolContentParts)

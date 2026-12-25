@@ -378,7 +378,7 @@ export function convertToOpenAiMessages(
 										toolResultImages.push(part)
 										return "(see following user message for image)"
 									}
-									return part.text
+									return part.type === "text" ? part.text : ""
 								})
 								.join("\n") ?? ""
 					}

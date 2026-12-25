@@ -83,6 +83,35 @@ describe("NativeOllamaHandler", () => {
 			expect(results[2]).toEqual({ type: "usage", inputTokens: 10, outputTokens: 2 })
 		})
 
+		it("should send the text blocks of a tool result and ignore blocks without text", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			const stream = handler.createMessage("system", [
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "tool-1",
+							content: [
+								{ type: "text", text: "First" },
+								{ type: "tool_reference", tool_name: "read_file" },
+								{ type: "text", text: "Second" },
+							],
+						},
+					],
+				},
+			])
+			for await (const _ of stream) {
+				// consume the stream
+			}
+
+			const { messages } = mockChat.mock.calls[0]![0]
+			expect(messages).toContainEqual(expect.objectContaining({ role: "user", content: "First\n\nSecond" }))
+		})
+
 		it("should not include num_ctx by default", async () => {
 			// Mock the chat response
 			mockChat.mockImplementation(async function* () {

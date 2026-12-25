@@ -128,6 +128,27 @@ describe("convertToVsCodeLmMessages", () => {
 		expect(textContent.type).toBe("text")
 	})
 
+	it("should convert the text blocks of a tool result and ignore blocks without text", () => {
+		const messages: Anthropic.Messages.MessageParam[] = [
+			{
+				role: "user",
+				content: [
+					{
+						type: "tool_result",
+						tool_use_id: "tool-1",
+						content: [
+							{ type: "text", text: "First" },
+							{ type: "tool_reference", tool_name: "read_file" },
+						],
+					},
+				],
+			},
+		]
+
+		const [message] = convertToVsCodeLmMessages(messages)
+		expect(message!.content).toMatchObject([{ content: [{ value: "First" }, { value: "" }] }])
+	})
+
 	it("should handle complex assistant messages with tool calls", () => {
 		const messages: Anthropic.Messages.MessageParam[] = [
 			{
