@@ -7,7 +7,7 @@ import * as path from "path"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const { appRoot } = vi.hoisted(() => ({ appRoot: `${process.cwd()}/../apps/cli` }))
+const { appRoot } = vi.hoisted(() => ({ appRoot: `${__dirname}/../../../../apps/cli` }))
 
 vi.mock("vscode", async (importOriginal) => ({
 	...(await importOriginal<typeof import("vscode")>()),
