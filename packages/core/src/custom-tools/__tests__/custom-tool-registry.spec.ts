@@ -385,12 +385,14 @@ describe("CustomToolRegistry", () => {
 			try {
 				fs.writeFileSync(file, `module.exports = { name: "cjs", description: "d", execute: async () => "" }`)
 				require(file)
-				expect(require.cache[file]).toBeDefined()
+				// The temporary directory of macOS is a link, and Node caches by the real path.
+				const cachedPath = fs.realpathSync(file)
+				expect(require.cache[cachedPath]).toBeDefined()
 
 				await registry.loadFromDirectoriesIfStale([directory])
 
 				expect(registry.has("cjs")).toBe(true)
-				expect(require.cache[file]).toBeUndefined()
+				expect(require.cache[cachedPath]).toBeUndefined()
 			} finally {
 				fs.rmSync(directory, { recursive: true, force: true })
 			}
