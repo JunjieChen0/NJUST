@@ -125,8 +125,17 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		const second = storeA.flushIndex()
 		await new Promise((resolve) => setTimeout(resolve, 50))
 		expect(readFile).not.toHaveBeenCalled()
+		// The marker stays until the last write is done, so that a crash in between is noticed.
+		const marker = path.join(tmpDir, "tasks", "_index.wal")
+		await fs.writeFile(marker, "1")
+		vi.mocked(safeWriteJson).mockRejectedValueOnce(new Error("locked"))
 		finishWriting()
-		await Promise.all([first, second])
+		await first
+		await expect(second).rejects.toThrow("locked")
+		await expect(fs.access(marker)).resolves.toBeUndefined()
+
+		await storeA.flushIndex()
+		await expect(fs.access(marker)).rejects.toThrow()
 
 		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
 		expect(index.entries[0].mode).toBe("architect")

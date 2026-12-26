@@ -58,6 +58,7 @@ function createHost(): ICloudAgentHost {
 		taskId: "test-task-id",
 		instanceId: "test-instance-id",
 		cwd: "/test/workspace",
+		getCommandLists: () => ({ allowedCommands: [], deniedCommands: [] }),
 		abort: false,
 		rooIgnoreController: undefined,
 		rooProtectedController: undefined,

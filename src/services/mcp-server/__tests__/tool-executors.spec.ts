@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 import * as path from "path"
 import * as fs from "fs/promises"
 import { execCommand, execListFiles, execSearchFiles, execWriteFile, execApplyDiff } from "../tool-executors"
+import { SHELL_CHAINING } from "../../sandbox/commandSecurity"
 import { tmpdir } from "os"
 import { mkdtemp, rm } from "fs/promises"
 
@@ -553,9 +554,12 @@ describe("Git metadata write protection", () => {
 	})
 })
 
-describe("COMMAND_CHAIN_RE regex security", () => {
-	// Duplicate the regex for direct testing (same pattern as tool-executors.ts)
-	const RE = /(?:^|\s)(?:&&|\|\||[;&|])(?:\s|$)|[\r\n]/
+describe("shell chaining", () => {
+	const RE = SHELL_CHAINING
+
+	it("catches operators without spaces around them", () => {
+		expect(RE.test("echo a;echo b")).toBe(true)
+	})
 
 	it("catches && chaining", () => {
 		expect(RE.test("echo a && echo b")).toBe(true)

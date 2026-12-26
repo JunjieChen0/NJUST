@@ -10,9 +10,9 @@ import { canonicalWindowsPathSegment } from "../../utils/windowsPathSegment"
 import { regexSearchFiles } from "../../services/ripgrep"
 import { listFiles } from "../../services/glob/list-files"
 import { checkCommandSafety } from "../../core/tools/helpers/commandSafety"
-import { getCommandDecision, isIrreversibleCommand } from "../../core/auto-approval"
-import { parseCommand } from "../../shared/parse-command"
-import { detectCangjieHome } from "../cangjie-lsp/cangjieToolUtils"
+import { isIrreversibleCommand } from "../../core/auto-approval"
+import { getCommandPolicyError } from "./commandPolicy"
+import { SHELL_CHAINING } from "../sandbox/commandSecurity"
 import {
 	SandboxExecutionService,
 	PolicyDeniedError,
@@ -76,22 +76,6 @@ function isBinaryContent(buffer: Buffer): boolean {
 	}
 	return false
 }
-
-function extractFirstCommandToken(command: string): string {
-	const trimmed = command.trim()
-	if (trimmed.startsWith('"')) {
-		const endQuote = trimmed.indexOf('"', 1)
-		return endQuote > 0 ? trimmed.slice(1, endQuote) : trimmed
-	}
-	if (trimmed.startsWith("'")) {
-		const endQuote = trimmed.indexOf("'", 1)
-		return endQuote > 0 ? trimmed.slice(1, endQuote) : trimmed
-	}
-	const spaceIdx = trimmed.search(/\s/)
-	return spaceIdx > 0 ? trimmed.slice(0, spaceIdx) : trimmed
-}
-
-const COMMAND_CHAIN_RE = /(?:^|\s)(?:&&|\|\||[;&|])(?:\s|$)|[\r\n]/
 
 /**
  * Hard defense against command injection via subshell and command substitution.
@@ -703,48 +687,15 @@ export async function execCommand(
 		throw new Error(`Environment variable injection detected: 'env VAR=val cmd' is not allowed in MCP context`)
 	}
 
-	// Use the full command decision logic that properly handles:
-	// - Command chaining (&&, ||, ;, |, &)
-	// - Longest prefix match for allow/deny lists
-	// - Conflict resolution between allowed and denied commands
-	if (allowedCommands?.length || deniedCommands?.length) {
-		const decision = getCommandDecision(params.command, allowedCommands ?? [], deniedCommands ?? [])
-
-		if (decision === "auto_deny") {
-			logSecurityEvent({
-				action: "mcp.command.execute",
-				resource: params.command.slice(0, 200),
-				result: "denied",
-				reason: "policy_auto_deny",
-			})
-			throw new Error(`Command denied by policy: ${params.command}`)
-		}
-
-		if (decision === "ask_user") {
-			const cangjieHome = detectCangjieHome()
-			if (cangjieHome) {
-				// 逐命令验证：解析子命令，拒绝多命令链
-				const subCommands = parseCommand(params.command)
-				if (subCommands.length > 1) {
-					throw new Error(`Command requires explicit approval: ${params.command}`)
-				}
-				if (subCommands.length === 0 || COMMAND_CHAIN_RE.test(params.command)) {
-					throw new Error(`Command requires explicit approval: ${params.command}`)
-				}
-				const firstToken = extractFirstCommandToken(subCommands[0]!)
-				const normalizedHome = path.normalize(cangjieHome) + path.sep
-				const normalizedToken = path.normalize(firstToken)
-				const isSdkCommand =
-					process.platform === "win32"
-						? normalizedToken.toLowerCase().startsWith(normalizedHome.toLowerCase())
-						: normalizedToken.startsWith(normalizedHome)
-				if (!isSdkCommand) {
-					throw new Error(`Command requires explicit approval: ${params.command}`)
-				}
-			} else {
-				throw new Error(`Command requires explicit approval: ${params.command}`)
-			}
-		}
+	const policyError = getCommandPolicyError(params.command, allowedCommands, deniedCommands)
+	if (policyError) {
+		logSecurityEvent({
+			action: "mcp.command.execute",
+			resource: params.command.slice(0, 200),
+			result: "denied",
+			reason: "policy_denied",
+		})
+		throw new Error(policyError)
 	}
 
 	// Run the same security analysis used by the interactive execute_command tool.
@@ -773,7 +724,7 @@ export async function execCommand(
 	}
 
 	// Hard defense: reject command chains even if previous checks were bypassed
-	if (COMMAND_CHAIN_RE.test(params.command)) {
+	if (SHELL_CHAINING.test(params.command.trim())) {
 		logSecurityEvent({
 			action: "mcp.command.execute",
 			resource: params.command.slice(0, 200),

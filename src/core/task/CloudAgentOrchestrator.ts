@@ -15,8 +15,9 @@ import type { CloudAgentProfile } from "../../services/cloud-agent/types/profile
 import type { ICloudAgentClient, ICloudAgentService } from "../../services/cloud-agent/interfaces/ICloudAgentService"
 import { CloudAgentService } from "../../services/cloud-agent/CloudAgentService"
 import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
-import { getCommandDecision, isIrreversibleCommand } from "../auto-approval"
+import { isIrreversibleCommand } from "../auto-approval"
 import { checkCommandSafety } from "../tools/helpers/commandSafety"
+import { getCommandPolicyError } from "../../services/mcp-server/commandPolicy"
 import { AskIgnoredError } from "./AskIgnoredError"
 import { NJUST_AIEventName } from "@njust-ai/types"
 import { getErrorMessage } from "../../shared/error-utils"
@@ -60,8 +61,6 @@ interface BehaviorConfig {
 	compileLoopEnabled: boolean
 	compileMaxRetries: number
 	requestTimeoutMs: number
-	allowedCommands: string[]
-	deniedCommands: string[]
 	/**
 	 * Require a user approval before executing server-requested read-only
 	 * deferred tools (read_file / list_files / search_files). The server is a
@@ -81,9 +80,6 @@ function readBehaviorConfig(): BehaviorConfig {
 		compileLoopEnabled: getExtensionSetting(config, "cloudAgent.compileLoop.enabled"),
 		compileMaxRetries: getExtensionSetting(config, "cloudAgent.compileLoop.maxRetries"),
 		requestTimeoutMs: getExtensionSetting(config, "cloudAgent.requestTimeoutMs"),
-		// The user is asked about every command, so only the denied ones are left to check.
-		allowedCommands: [...(getExtensionSetting(config, "allowedCommands") ?? []), "*"],
-		deniedCommands: getExtensionSetting(config, "deniedCommands"),
 	}
 }
 
@@ -492,8 +488,7 @@ export class CloudAgentOrchestrator {
 				const result = await this.service.executeDeferredToolCall(this.host.cwd, call, authContext, {
 					taskId: this.host.taskId,
 					resourceScopeId: createTaskResourceScopeId(this.host.taskId, this.host.instanceId),
-					allowedCommands: behavior.allowedCommands,
-					deniedCommands: behavior.deniedCommands,
+					...this.host.getCommandLists(),
 					pathValidator: this.host.rooIgnoreController,
 					writeProtector: this.host.rooProtectedController,
 				})
@@ -838,10 +833,9 @@ export class CloudAgentOrchestrator {
 				const reasons = safety.reasons.join("; ") || "bulk deletion or lost history"
 				return refuse(`Command blocked for safety: ${reasons}`)
 			}
-			// Also refused when it cannot be told whether the shell would run a denied command
-			if (getCommandDecision(command, behavior.allowedCommands, behavior.deniedCommands) !== "auto_approve") {
-				return refuse(`Command denied by policy: ${command}`)
-			}
+			const { allowedCommands, deniedCommands } = this.host.getCommandLists()
+			const policyError = getCommandPolicyError(command, allowedCommands, deniedCommands)
+			if (policyError) return refuse(policyError)
 			const askResult = await this.askUser("command", command, false)
 			if (askResult.response !== "yesButtonClicked") {
 				return refuse(`Deferred tool rejected by user: ${call.tool}`)

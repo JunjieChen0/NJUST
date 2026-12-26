@@ -93,7 +93,7 @@
 - Cangjie: leave unrelated packages alone when a file moves, show a server that crashes right after its start as stopped, restart it when the connection keeps failing, and start the call hierarchy from the declaration under the cursor
 - Cangjie: read type parameters, error counts and the rule names P.01 to P.03 correctly, and skip learned fixes with an invalid diagnostic code
 - Offer allow and deny rules for the command itself when a high-risk command is confirmed, not for the words of the warning
-- Cloud Agent: refuse protected files, high-risk commands and denied commands without asking first, and run other commands that were approved even if they are not in the allowed commands
+- Cloud Agent: refuse protected files, high-risk commands and commands that are denied or not in the allowed commands without asking first, and apply changed or imported denied commands at once
 - Never delete files in linked command folders from the settings, and delete only the first of several links
 - Do not ask again for refused project MCP servers after another one is deleted
 - Load custom tools in the settings as soon as the setting is saved

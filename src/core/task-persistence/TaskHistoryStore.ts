@@ -63,6 +63,7 @@ export class TaskHistoryStore {
 	private rereadIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
 	private indexWrites: Promise<void> = Promise.resolve()
+	private pendingIndexWrites = 0
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
 	private reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -479,7 +480,12 @@ export class TaskHistoryStore {
 	 * the previous one has finished would read the old entries and restore them.
 	 */
 	private writeIndex(): Promise<void> {
-		const write = this.indexWrites.then(() => this.mergeAndWriteIndex())
+		this.pendingIndexWrites++
+		const write = this.indexWrites
+			.then(() => this.mergeAndWriteIndex())
+			.finally(() => {
+				this.pendingIndexWrites--
+			})
 		this.indexWrites = write.catch((error) =>
 			logger.debug("TaskHistoryStore", "index write failed, the next one goes on", error),
 		)
@@ -543,11 +549,7 @@ export class TaskHistoryStore {
 			this.indexWriteTimer = null
 			try {
 				await this.writeIndex()
-				// Index persisted successfully — clear the WAL marker, unless a newer
-				// change is already waiting for its own index write.
-				if (!this.indexWriteTimer) {
-					await this.clearWalMarker()
-				}
+				await this.clearWalMarker()
 			} catch (err) {
 				logger.error("TaskHistoryStore", "Failed to write index:", err)
 				TelemetryService.reportError(
@@ -729,6 +731,8 @@ export class TaskHistoryStore {
 	}
 
 	private async clearWalMarker(): Promise<void> {
+		// A newer change is still waiting to be written.
+		if (this.indexWriteTimer || this.pendingIndexWrites > 0) return
 		try {
 			const walPath = await this.getWalPath()
 			await fs.unlink(walPath)
