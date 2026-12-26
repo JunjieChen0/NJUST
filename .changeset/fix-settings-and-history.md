@@ -100,4 +100,4 @@
 - Never delete the files of a commands folder that is itself a link
 - Do not show the result of an earlier index run in the status of the next one
 - Show the state of the last LiteLLM model request, also when it was started elsewhere
-- Cloud Agent and MCP server: run programs of the Cangjie SDK without an allowed command only when they are written as a plain path with plain arguments
+- Cloud Agent and MCP server: programs of the Cangjie SDK also have to be in the allowed commands before they run

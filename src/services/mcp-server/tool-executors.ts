@@ -81,7 +81,7 @@ function isBinaryContent(buffer: Buffer): boolean {
  * Hard defense against command injection via subshell and command substitution.
  * Catches $(), backtick-based substitution, process substitution (<() and >()),
  * and null byte injection. This check is unconditional — it runs regardless of
- * allowlist/denylist/cangjie SDK path.
+ * allowlist/denylist.
  */
 const COMMAND_INJECTION_RE = /\$\(|`|<\(|>\(|\0/
 
@@ -649,7 +649,7 @@ export async function execCommand(
 
 	// Unconditional command injection guard: reject $(), backtick-based
 	// command substitution, process substitution (<() and >()), and null bytes
-	// regardless of allowlist, denylist, or cangjie SDK path checks.
+	// regardless of allowlist or denylist.
 	// This is the first line of defense.
 	if (COMMAND_INJECTION_RE.test(params.command)) {
 		logSecurityEvent({
