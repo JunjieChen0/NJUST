@@ -101,3 +101,4 @@
 - Do not show the result of an earlier index run in the status of the next one
 - Show the state of the last LiteLLM model request, also when it was started elsewhere
 - Cloud Agent and MCP server: programs of the Cangjie SDK also have to be in the allowed commands before they run
+- A model that is not in the built-in list no longer has its context condensed after every request, which made tasks forget what they had done and repeat it

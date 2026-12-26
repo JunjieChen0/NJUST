@@ -127,6 +127,18 @@ export class WorkspaceAPI {
 		return Promise.resolve([])
 	}
 
+	getWorkspaceFolder(uri: Uri): WorkspaceFolder | undefined {
+		return this.workspaceFolders?.find((folder) => {
+			const relative = path.relative(folder.uri.fsPath, uri.fsPath)
+			return !/^\.\.(?:[\\/]|$)/.test(relative) && !path.isAbsolute(relative)
+		})
+	}
+
+	/** Without an editor, documents never have unsaved changes. */
+	saveAll(_includeUntitled?: boolean): Promise<boolean> {
+		return Promise.resolve(true)
+	}
+
 	async openTextDocument(uri: Uri): Promise<TextDocument> {
 		logs.debug(`openTextDocument called for: ${uri.fsPath}`, "VSCode.Workspace")
 
