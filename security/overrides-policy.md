@@ -56,6 +56,12 @@
 - `domutils` 3.x 与 `css-what` 6.x（GHSA-qx47-vpjg-465w、GHSA-pvqx-4ghw-x6gp、GHSA-4x64-245j-54h4）：修复版只有新的大版本，`cheerio` 最新版 1.2.0 不支持。
 - `katex` 0.16（GHSA-238p-pmpm-9mq7，低危）：`rehype-katex` 与 `mermaid` 只支持 0.16。
 
+### 2026-12-26 变更
+
+总数不变，也没有新增公告。`semver`（GHSA-rfgr-cjwv-66j6）在各依赖声明的范围内已有修复版，只刷新了锁文件：7.7.4 和 7.8.5 改为 7.8.6，5.7.2 改为 5.7.3。
+
+`domutils` 3.x 的中危公告（GHSA-qx47-vpjg-465w、GHSA-f3vc-4w2g-4762）能被抓取的网页触发，已改写 `src/core/tools/helpers/htmlConversion.ts` 避开：只访问直接子节点，不在整页中查找或删除节点。
+
 ## 规则
 
 - **新增 override 必须登记理由**。在 `security/audit-exceptions.json` 追加条目（`package` 或 `paths` + `reason` + `owner` + `expires`），或在本文件相应分类下说明。

@@ -12,7 +12,7 @@
 			"id": "GHSA-42h4-gpjh-8xhf",
 			"package": "domutils",
 			"paths": ["src>cheerio>domutils"],
-			"reason": "removeSubsets() is slow only when one call receives many nodes. No fix exists for domutils 3.x (fixed in 4.1.0), and cheerio 1.2.0 (latest) does not work with domutils 4: forcing it fails with \"adapter.isTag is not a function\". WebFetchTool uses only $(selector), .remove(), .html() and .text(); measured on cheerio 1.0.0 / domutils 3.2.2 with crafted pages, each call received at most 1 node, while a control $(\"i\").find(\"span\") passed 400. The other cheerio consumers, @vscode/vsce and ovsx, run only during development and publishing on this repository's own files. Remove this exception by upgrading once a cheerio release supports domutils >= 4.1.0.",
+			"reason": "removeSubsets() is slow only when one call receives many nodes. No fix exists for domutils 3.x (fixed in 4.1.0), and cheerio 1.2.0 (latest) does not work with domutils 4: forcing it fails with \"adapter.isTag is not a function\". Fetched pages are only converted in src/core/tools/helpers/htmlConversion.ts, which steps from one node to its direct children and never searches the page, so no call receives many nodes. The other cheerio consumers, @vscode/vsce and ovsx, run only during development and publishing on this repository's own files. Remove this exception by upgrading once a cheerio release supports domutils >= 4.1.0.",
 			"owner": "repo-maintainers",
 			"expires": "2027-03-31"
 		},
