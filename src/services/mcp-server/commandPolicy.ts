@@ -24,8 +24,8 @@ function isAllowedSdkCommand(command: string, deniedCommands: string[]): boolean
 	const [, quotedProgram, plainProgram] = PLAIN_COMMAND.exec(command) ?? []
 	const program = quotedProgram ?? plainProgram
 	if (!cangjieHome || !program) return false
-	// Git Bash removes backslashes without quotes: `C:/a\b/c` is `C:/ab/c` there.
-	if (plainProgram?.includes("\\") && plainProgram.includes("/")) return false
+	// A POSIX shell removes backslashes: `/etc/pass\wd` is `/etc/passwd`, and `C:/a\b/c` is `C:/ab/c` in Git Bash.
+	if (command.includes("\\") && (process.platform !== "win32" || program.includes("/"))) return false
 
 	const programPath = toComparable(program)
 	const home = `${toComparable(path.resolve(cangjieHome))}/`

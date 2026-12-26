@@ -29,6 +29,17 @@ describe("getCommandPolicyError", () => {
 		expect(getCommandPolicyError(`"${cjpm}" build`, ["git log"])).toBeUndefined()
 	})
 
+	it.skipIf(process.platform === "win32")("does not take arguments that the shell changes", () => {
+		expect(getCommandPolicyError(`${cjpm} build /etc/passwd`, ["git log"])).toBeUndefined()
+		expect(getCommandPolicyError(`${cjpm} build /etc/pass\\wd`, ["git log"])).toBeDefined()
+	})
+
+	it.runIf(process.platform === "win32")("does not take a quoted path with both kinds of separators", () => {
+		vi.mocked(detectCangjieHome).mockReturnValue("\\\\server\\sdk\\cangjie")
+		expect(getCommandPolicyError('"\\\\server\\sdk\\cangjie\\bin\\cjpm" build', ["git log"])).toBeUndefined()
+		expect(getCommandPolicyError('"\\\\server/sdk/cangjie/bin/cjpm" build', ["git log"])).toBeDefined()
+	})
+
 	it("still allows other SDK programs when one is denied", () => {
 		expect(
 			getCommandPolicyError(
