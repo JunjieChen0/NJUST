@@ -1,5 +1,180 @@
 # NJUST_AI Changelog
 
+## 2026.12.3
+
+### Patch Changes
+
+- Links to the documentation and the issue tracker work again.
+- Fix Cangjie tools failing to start when the SDK environment script was not run: the SDK's runtime libraries are now found on Windows, Linux and macOS
+- Fix Cangjie build errors being paired with the message of the next error, and warnings being counted as errors
+- Fix `cjlint` checks on save, which never produced results with SDK 1.x
+- Fix the Cangjie symbol index skipping files that use names such as `toString`
+- Fix package names in generated Cangjie tests, quick fixes and moved files, which left out the project name
+- Fix the Cangjie language server being started twice after a crash, or restarted without end
+- Saving a Cangjie file no longer overwrites what you type while it is being formatted
+- "Run test" on a Cangjie test case runs that case instead of skipping every test, also in a nested project; cjpm tasks can be used from `tasks.json` and as a debug build step; debugging with an SDK whose `cjdb` has no debug adapter now says so.
+- Fix the built-in Cangjie templates that did not compile (HTTP server, CLI tool, data processing, concurrency)
+- Fix Cangjie call and type hierarchy, which listed calls of the whole file and unrelated types, and type hints that repeated a written type
+- Give the AI the symbols of packages imported by single name, with a modifier or in braces
+- Fix Cangjie definitions being missed or misread when comments, strings, generics or macros appear in the code, which also affected rename and the symbol index
+- Correct the Cangjie guidance and compile error advice given to the AI, checked against the cjc 1.0 compiler
+- Stop refusing valid Cangjie files: macro packages, commented package lines and `build.cj`
+- Fix Cangjie code snippets that did not compile, and let inline completion find examples in the bundled documentation
+- Keep your learned fixes file when it contains a syntax error, instead of replacing it with an empty one
+- Fix messages typed after closing a task being queued to that task and lost, and the task header keeping its parent task and size
+- Fix the chat staying empty in tasks with several large screenshots
+- Keep the images when a message is edited together with a checkpoint restore
+- Always show the outside-workspace and protected-file warnings instead of merging such requests into a batch
+- Make Ctrl+Shift+. (previous mode) work on common keyboard layouts
+- Keep the cursor position when editing a queued message, and the draft when browsing the prompt history during a reply
+- Keep files open in the changes panel while a task runs, and show their latest content after another edit
+- Show why saving the codebase index settings failed
+- Keep endpoints and sign-in settings when editing a cloud agent profile, and forget a stored API key once it is cleared
+- Open chat links to local files written as `a.ts:12`, `D:/a.ts` or `file://`
+- Fix saving a generated image, highlight C++ and C# code blocks correctly, and remove a retry button that did nothing
+- Claude models picked from the live model list use prompt caching, which lowers their cost.
+- Claude Opus 4.7 and later work again, costs include all output, and extended thinking carries over between tool calls.
+- Tell the Cloud Agent server when a task is cancelled, and stop counting the time you take to approve a step towards the run's time limit
+- Release the memory of parsed files, and load each language parser only once
+- Fix `.ejs`, `.erb` and `.scala` files, whose definitions could never be listed
+- Rebuild the code index when the embedding model changes, instead of mixing vectors of two models
+- Stopping codebase indexing keeps what was already indexed instead of clearing it and showing an error, a single failed search no longer disables codebase search, and changing the settings stops the old scan
+- Keep the task and earlier results when a long conversation is condensed: old messages are no longer dropped at 70% of the context window, the summary is always written by the model, and earlier summaries stay part of the conversation
+- Reduce the context reliably when the provider reports that a request is too long
+- Leave a custom modes file with syntax errors unchanged instead of replacing it when a mode is saved or deleted
+- Fix file edits that could overwrite unsaved changes or an existing file, change line endings, or report only the first file of a patch
+- Never run code from the header of a skill or slash command file
+- Load edited custom tools without a restart, keep compiled tools in the user's own folder, and explain the setting that custom tools need
+- Fix skills whose description contains a colon, and show missing texts in the settings and chat views
+- Commands that contain very long numbers no longer freeze the editor.
+- Changing MCP server settings keeps the rest of the configuration file, and quick successive changes are no longer lost.
+- Remote MCP servers connect again, and a server that stops or fails to start is shown as disconnected.
+- Dropping a file from a folder whose name starts like the workspace folder no longer creates a wrong @ mention.
+- Store all provider credentials in secret storage, and stop settings and API keys of one provider profile from carrying over to the next
+- Show messages instead of internal key names in Cloud Agent, Cangjie and other notifications
+- Fix mixed-up arguments when OpenAI models call several tools at once, lost characters with Qwen Code, tool call ids repeated across turns with Gemini and Ollama, and requests that kept running after a task was cancelled; failed OpenAI responses are now reported
+- .rooignore now also applies when the workspace is opened through a symbolic link or junction, and to ignored names that link out of the workspace.
+- Accept common patterns such as `(import|export).*foo` in file search, report invalid patterns, and keep matches from the last file and from files that are not UTF-8
+- Read only the requested lines when the model sets a line limit, and fix text extraction from PDF, Word, Excel and notebook files
+- Save notebooks after the AI edits them
+- Fix garbled Chinese text and refused connections in the built-in MCP tools server
+- Remove API keys that contain dashes, such as `sk-ant-…` and `sk-proj-…`, from command output and logs, and keep ordinary words like "Basic usage" readable
+- Find MCP tools with long names or special characters, use the project server's settings when a global server has the same name, and apply a changed MCP timeout at once
+- Run Code in the Docker sandbox uses the folder of the file, and a sandbox container that was deleted elsewhere is replaced
+- Remove images inside tool results when the provider reports that a request is too large
+- Keep an edited command pattern in the command permissions list, so allowing it no longer allows the original, broader pattern
+- Pressing Enter on the cancel button of the delete-task dialog no longer deletes the task
+- Open global slash commands, verification logs and delivery diffs that are stored outside the workspace
+- Look up Ollama, LM Studio and LiteLLM models with the address and key being edited, not only the saved ones
+- Fix typing in the inline-completion delay and line-limit fields, the displayed default command delay, and VS Code LM models whose family contains a slash
+- Highlight multi-line comments and strings correctly in diffs, and never show highlighting of an earlier diff
+- Highlight Cangjie class, function and macro names, and raw strings in single quotes
+- Open and index Swift files without freezing the editor for about ten seconds
+- Keep what is being typed in the code index settings when the extension updates its state, and show saved keys after a failed save
+- Open skills from the slash command list, and Windows file links with a line number or an encoded drive letter
+- Stop a patch at the first file that is rejected instead of continuing with the files after it
+- Leave unsaved editor changes alone when an edit is refused, and stop the edit if they cannot be saved
+- Never offer a command output file that could not be written completely, and cut long matches at whole characters
+- Do not guess an MCP tool from a shortened name that fits several tools
+- Keep signed and encrypted reasoning when a fallback provider is configured, and keep thinking blocks in their original order
+- Cache prompts of Claude models that are newer than the built-in list
+- Ignore empty reasoning pieces from LiteLLM and LM Studio, which split the answer into many messages
+- Keep the newest summary when a long conversation is shortened
+- Finish delegating to a subtask without a 30-second wait, and restore the mode of the parent task when the subtask cannot start
+- Refuse to save modes into a file whose modes are in the wrong place instead of losing them
+- Keep a removed or reconfigured MCP server from coming back while it is still connecting, and apply a raised tool timeout at once
+- Keep the line endings of a file when a diff uses Windows line endings
+- Update group imports when a Cangjie file is moved, and leave imports of unrelated names alone
+- Show test buttons for Cangjie tests with nested or multi-line parameters, and lint every saved Cangjie file even while a check is running
+- Restart the Cangjie language server without leaving a second server behind
+- Do not read files that a patch may not touch, and combine all parts of a patch that change the same file, however its path is written
+- Never run tool files of an untrusted workspace when refreshing custom tools, and load all of them in order when one changes
+- Ask before running commands that hide another command in a zsh substitution
+- Keep tool calls together with their results when a short conversation is shortened
+- Leave the mode of a task alone when the provider profile changes
+- Report a failed OpenAI response instead of ending the turn as if it had succeeded
+- Try again without a thinking budget when Claude refuses the reasoning of a tool call
+- Keep tool calls apart that Mistral sends one after another, and stop only the cancelled Ollama request
+- Stop code indexing at once when it is cancelled, without affecting a newer run
+- Clear the old key when the authentication type of a cloud agent mode is changed
+- Keep the reasoning of tool calls when a conversation is condensed, so Claude accepts the request and its cache is used
+- Report a language server that cannot start once instead of four times, and list each Cangjie build error once
+- Show Cangjie types and functions whole when a comment stands before their body
+- Look up local models again when the address of Ollama or LM Studio is edited
+- Stop a cancelled Ollama request while the model is still loading
+- Show an indexing error instead of "Stopping" when the new embedding settings are incomplete
+- Give Cangjie builds that verify a task the libraries of the SDK on Linux and macOS
+- Refuse a patch that moves a file onto a name the same patch frees or fills, before anything is changed
+- Empty a file completely, and do not report an added line break at the end of a file as an edit by the user
+- Let the agent list and search the whole workspace when it has a .rooignore file
+- Leave images, PDF files and very large files out of the files that are restored after condensing
+- Apply deny rules for commands to commands that are shown with a warning as well
+- Open file links in chat whose path contains spaces or Chinese characters
+- Show the models of the Ollama or LM Studio server that is being edited, not those of the saved one
+- Remove imports of a Cangjie package by itself when a file is moved, and recognize the call operator
+- Stop a paused parent task when it is deleted from the history while another task is open
+- Switch to another provider profile when the default one is deleted before any switch
+- Load custom tools in the settings only after they have been turned on and saved, or explicitly trusted
+- Run cjlint once instead of twice after a save that builds
+- Keep Cangjie type relations when a comment stands in the declaration, and leave out types of other projects
+- Keep code indexing stopped when requests from before the stop still answer, and leave the new index alone
+- Show the LiteLLM models again after switching between providers in the settings
+- Never send a saved code index key again, which could replace a newer one
+- Clear the model list at once when the Ollama or LM Studio server cannot be reached
+- Send no prompt cache markers for tools to Anthropic-compatible models without prompt caching
+- Report a Cangjie type mismatch as such and not as a syntax error as well
+- Give Cangjie tests in a container access to the other projects of the workspace
+- Rebuild the code index when a run was stopped right after the index had been emptied, instead of leaving it empty
+- Ask before running a high-risk command even when an allow rule matches its warning, and apply deny rules to the command only
+- Load edited CommonJS custom tools again, and never load tool files while custom tools are turned off
+- Keep a task deleted when VS Code ended before the history was saved
+- Keep the actual reason when an MCP server fails to start
+- Restart the Cangjie language server even when it never finished starting
+- Keep the reasoning state of Gemini when it answers as the fallback of an Anthropic model
+- Find Cangjie declarations behind annotations with nested brackets, keep them public, and read headers that contain comments or raw strings
+- Apply deny rules to a whole command even when its text imitates the high-risk warning
+- List the outgoing calls of a Cangjie function without those of nested functions, and include recursion in one-line functions
+- Recognize re-exported, grouped and renamed Cangjie imports before offering to add an import
+- Ask before a high-risk command, such as deleting a file or connecting to a server, when only the `*` entry allows it
+- Ask before a cloud agent runs a high-risk command or changes a protected file, even with automatic approval
+- Read the modifiers and type parameters of Cangjie declarations that follow a multi-line comment or use a quoted name
+- Leave other MCP servers alone when one is deleted, and start a project server only with the configuration that was approved
+- Do not restart an MCP server that was disabled or deleted in the meantime, retry failed ones when the settings change, and give up on SSE servers that never finish connecting
+- Keep a running update of the code index from writing to a new index, and allow indexing to start again after a wrong setting
+- Reject a remote multi-block diff completely when one of its blocks does not match
+- Close a waiting parent task together with its deleted or closed subtask, so that it can be resumed from the history
+- Keep code index settings that were edited while saving, and show the latest file contents in the file changes panel
+- Send an edited message that contains only images
+- Open files whose names contain percent-encoded characters
+- Delete only the link when a linked command is deleted in the settings
+- Keep mode and subtask changes of a task in the history when another window saves its own list
+- Always clear stored API keys of the previous provider profile when switching to another one
+- Approve a high-risk command that has its own entry in the allowed commands
+- Cangjie: leave unrelated packages alone when a file moves, show a server that crashes right after its start as stopped, restart it when the connection keeps failing, and start the call hierarchy from the declaration under the cursor
+- Cangjie: read type parameters, error counts and the rule names P.01 to P.03 correctly, and skip learned fixes with an invalid diagnostic code
+- Offer allow and deny rules for the command itself when a high-risk command is confirmed, not for the words of the warning
+- Cloud Agent: refuse protected files, high-risk commands and commands that are denied or not in the allowed commands without asking first, and apply changed or imported denied commands at once
+- Never delete files in linked command folders from the settings, and delete only the first of several links
+- Do not ask again for refused project MCP servers after another one is deleted
+- Load custom tools in the settings as soon as the setting is saved
+- Never delete the files of a commands folder that is itself a link
+- Do not show the result of an earlier index run in the status of the next one
+- Show the state of the last LiteLLM model request, also when it was started elsewhere
+- Cloud Agent and MCP server: programs of the Cangjie SDK also have to be in the allowed commands before they run
+- A model that is not in the built-in list no longer has its context condensed after every request, which made tasks forget what they had done and repeat it
+- Image generation now asks for approval of the exact file it writes, also when the path has no extension
+- Keep the current todo list when the AI sends an update without any todo items
+- LaTeX: save the file before compiling, show the errors TeX reports, and find TeX Live 2023 and later on Windows
+- Return to the parent task's own mode and API configuration after a subtask ends
+- Close paused parent tasks when they are deleted, and keep the history list current when several windows are open
+- The task history no longer rewrites its index endlessly with more than 2,000 tasks, keeps the details of older tasks, and recovers the latest state after a crash.
+- Command output keeps its order and its last line, and a full disk no longer interrupts a running command.
+- Fix tools that were always refused because of a wrong parameter check: reading truncated command output, skills, `lsp`, `sleep` and notebook editing
+- Fix tool calls from models that send `null` for optional parameters
+- `grep` now applies `exclude` and `contextLines`, and `glob` no longer lists files outside the workspace or blocked by `.rooignore`
+- Reads of different places in the same file in one step are no longer treated as duplicates
+- Web search through SerpAPI works with the Yahoo and Yandex engines, and DuckDuckGo results link to the page itself instead of a redirect
+
 ## 2026.12.2
 
 ### Patch Changes
