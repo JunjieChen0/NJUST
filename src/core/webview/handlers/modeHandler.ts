@@ -93,10 +93,10 @@ async function handleRefreshCustomTools(context: MessageHandlerContext, _message
 		// Require workspace trust before loading project-local custom tools.
 		const experiments = getGlobalState("experiments")
 		// Loading runs the files, and the settings page asks for it before the user saves the setting:
-		// VS Code's own trust counts only once custom tools are turned on, as in build-tools.ts.
+		// custom tools must be turned on, as in build-tools.ts.
 		const isTrusted =
-			experiments?.customToolsWorkspaceTrusted ??
-			(experiments?.customTools === true && vscode.workspace.isTrusted === true)
+			experiments?.customTools === true &&
+			(experiments.customToolsWorkspaceTrusted ?? vscode.workspace.isTrusted === true)
 		if (!isTrusted) {
 			await provider.postMessageToWebview({
 				type: "customToolsResult",

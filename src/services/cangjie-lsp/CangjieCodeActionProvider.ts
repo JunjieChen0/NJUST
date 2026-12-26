@@ -82,7 +82,7 @@ function importsSymbol(source: string, pkg: string, symbolName: string): boolean
 function inferReturnValue(returnType: string | null): string {
 	if (!returnType) return "0"
 	const type = returnType.replace(/\s+/g, "")
-	const baseName = type.split("<")[0]!.replace(/^.*\./, "")
+	const baseName = type.split("<")[0]!.replace(/^(?:\w+\.)+/, "")
 	if (type.startsWith("?") || baseName === "Option") return "None"
 	if (/^U?Int(?:8|16|32|64|Native)$/.test(baseName)) return "0"
 	if (/^Float(?:16|32|64)$/.test(baseName)) return "0.0"

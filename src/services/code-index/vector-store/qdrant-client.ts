@@ -206,7 +206,9 @@ export class QdrantVectorStore implements IVectorStore {
 				}
 
 				if (existingVectorSize === this.vectorSize && !(await this.wasCreatedByOtherModel())) {
-					created = false // Exists and correct
+					// An empty collection is as good as new: it was created by a run that was stopped before
+					// the caller could drop the hashes of the files, which would then never be indexed again.
+					created = collectionInfo.points_count === 0
 				} else {
 					// Exists but wrong vector size or vectors of another model, recreate with enhanced error handling
 					created = await this._recreateCollectionWithNewDimension(existingVectorSize)

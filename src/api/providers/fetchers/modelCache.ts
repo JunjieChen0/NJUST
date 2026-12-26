@@ -190,61 +190,50 @@ export const getModels = async (options: GetModelsOptions): Promise<ModelRecord>
  * in-flight request tracking to avoid race conditions.
  *
  * @param options - Provider options for fetching models
+ * @param onError - Called when the refresh fails, in which case the cached models are returned
  * @returns Fresh models from API, or existing cache if refresh yields worse data
  */
-export const refreshModels = async (options: GetModelsOptions): Promise<ModelRecord> => {
+export const refreshModels = async (
+	options: GetModelsOptions,
+	onError?: (error: unknown) => void,
+): Promise<ModelRecord> => {
 	const { provider } = options
 
-	// Check if there's already an in-flight refresh for this provider
-	// This prevents race conditions where multiple concurrent refreshes might
-	// overwrite each other's results
-	const existingRequest = inFlightRefresh.get(legacyCacheKey(options))
-	if (existingRequest) {
-		return existingRequest
+	const key = legacyCacheKey(options)
+	// Concurrent refreshes share one request, so that they cannot overwrite each other's results
+	let request = inFlightRefresh.get(key)
+	if (!request) {
+		request = fetchAndCacheModels(options).finally(() => inFlightRefresh.delete(key))
+		inFlightRefresh.set(key, request)
 	}
 
-	// Create the refresh promise and track it
-	const refreshPromise = (async (): Promise<ModelRecord> => {
-		try {
-			// Force fresh API fetch - skip getModelsFromCache() check
-			const models = await fetchModelsFromProvider(options)
-			const modelCount = Object.keys(models).length
+	try {
+		return await request
+	} catch (error) {
+		// Log the error for debugging, then return existing cache if available (graceful degradation)
+		logger.error("ModelCache", `Failed to refresh ${provider} models:`, error)
+		onError?.(error)
+		return getModelsFromCache(provider, options) || {}
+	}
+}
 
-			// Get existing cached data for comparison
-			const existingCache = getModelsFromCache(provider, options)
-			const existingCount = existingCache ? Object.keys(existingCache).length : 0
+/** Fetches without looking at the cache first and keeps the cached models when the result is empty. */
+async function fetchAndCacheModels(options: GetModelsOptions): Promise<ModelRecord> {
+	const { provider } = options
+	const models = await fetchModelsFromProvider(options)
+	if (Object.keys(models).length === 0) {
+		return getModelsFromCache(provider, options) ?? {}
+	}
 
-			if (modelCount === 0) {
-				if (existingCount > 0) {
-					return existingCache!
-				} else {
-					return {}
-				}
-			}
+	// Update memory cache first
+	memoryCache.set(legacyCacheKey(options), models)
 
-			// Update memory cache first
-			memoryCache.set(legacyCacheKey(options), models)
+	// Atomically write to disk (safeWriteJson handles atomic writes)
+	await writeModels(provider, models, legacyCacheKey(options)).catch((err) =>
+		logger.error("ModelCache", `Error writing ${provider} models to disk:`, err),
+	)
 
-			// Atomically write to disk (safeWriteJson handles atomic writes)
-			await writeModels(provider, models, legacyCacheKey(options)).catch((err) =>
-				logger.error("ModelCache", `Error writing ${provider} models to disk:`, err),
-			)
-
-			return models
-		} catch (error) {
-			// Log the error for debugging, then return existing cache if available (graceful degradation)
-			logger.error("ModelCache", `Failed to refresh ${provider} models:`, error)
-			return getModelsFromCache(provider, options) || {}
-		} finally {
-			// Always clean up the in-flight tracking
-			inFlightRefresh.delete(legacyCacheKey(options))
-		}
-	})()
-
-	// Track the in-flight request
-	inFlightRefresh.set(legacyCacheKey(options), refreshPromise)
-
-	return refreshPromise
+	return models
 }
 
 /**

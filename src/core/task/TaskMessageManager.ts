@@ -19,7 +19,7 @@ import type {
 	TokenUsage,
 	ToolUsage,
 } from "@njust-ai/types"
-import { NJUST_AIEventName, TelemetryEventName, getApiProtocol, getModelId, isRetiredProvider } from "@njust-ai/types"
+import { NJUST_AIEventName, TelemetryEventName } from "@njust-ai/types"
 import { TelemetryService } from "@njust-ai/telemetry"
 import {
 	type ApiMessage,
@@ -87,12 +87,9 @@ type ReasoningLikeBlock = {
 	id?: string
 }
 
-type ThinkingBlockShape = { type: "thinking"; thinking: string; signature: string }
-
 type ThoughtSignatureBlockShape = { type: "thoughtSignature"; thoughtSignature: string }
 
-type ExtendedContentBlock =
-	Anthropic.Messages.ContentBlockParam | ReasoningLikeBlock | ThinkingBlockShape | ThoughtSignatureBlockShape
+type ExtendedContentBlock = Anthropic.Messages.ContentBlockParam | ReasoningLikeBlock | ThoughtSignatureBlockShape
 
 type MessageWithTs = {
 	role: string
@@ -158,17 +155,6 @@ export class TaskMessageManager {
 			const reasoningDetails = handler.getReasoningDetails?.()
 			const thinkingBlocks = handler.getThinkingBlocks?.() ?? []
 
-			// Only Anthropic's API expects/validates the special `thinking` content block signature.
-			// Other providers (notably Gemini 3) use different signature semantics (e.g. `thoughtSignature`)
-			// and require round-tripping the signature in their own format.
-			const modelId = getModelId(this.ctx.apiConfiguration)
-			const apiProvider = this.ctx.apiConfiguration.apiProvider
-			const apiProtocol = getApiProtocol(
-				apiProvider && !isRetiredProvider(apiProvider) ? apiProvider : undefined,
-				modelId,
-			)
-			const isAnthropicProtocol = apiProtocol === "anthropic"
-
 			// Start from the original assistant message
 			const messageWithTs: MessageWithTs = {
 				...message,
@@ -189,28 +175,8 @@ export class TaskMessageManager {
 						? [{ type: "text", text: messageWithTs.content }]
 						: (messageWithTs.content ?? [])
 				messageWithTs.content = insertThinkingBlocks(content, thinkingBlocks)
-			} else if (isAnthropicProtocol && reasoning && thoughtSignature && !reasoningDetails) {
-				// Anthropic provider with extended thinking: Store as proper `thinking` block
-				// This format passes through anthropic-filter.ts and is properly round-tripped
-				// for interleaved thinking with tool use (required by Anthropic API)
-				const thinkingBlock: ThinkingBlockShape = {
-					type: "thinking",
-					thinking: reasoning,
-					signature: thoughtSignature,
-				}
-
-				if (typeof messageWithTs.content === "string") {
-					messageWithTs.content = [
-						thinkingBlock,
-						{ type: "text", text: messageWithTs.content } satisfies Anthropic.Messages.TextBlockParam,
-					]
-				} else if (Array.isArray(messageWithTs.content)) {
-					messageWithTs.content = [thinkingBlock, ...messageWithTs.content]
-				} else if (!messageWithTs.content) {
-					messageWithTs.content = [thinkingBlock]
-				}
 			} else if (reasoning && !reasoningDetails) {
-				// Other providers (non-Anthropic): Store as generic reasoning block
+				// Other providers: Store as generic reasoning block
 				const reasoningBlock: ReasoningLikeBlock = {
 					type: "reasoning",
 					text: reasoning,
@@ -254,10 +220,9 @@ export class TaskMessageManager {
 				}
 			}
 
-			// For non-Anthropic providers (e.g., Gemini 3), persist the thought signature as its own
+			// Only Gemini reports a thought signature, possibly as the fallback of another provider. Persist it as its own
 			// content block so converters can attach it back to the correct provider-specific fields.
-			// Note: For Anthropic extended thinking, the signature is already included in the thinking block above.
-			if (thoughtSignature && !isAnthropicProtocol) {
+			if (thoughtSignature) {
 				const thoughtSignatureBlock: ThoughtSignatureBlockShape = {
 					type: "thoughtSignature",
 					thoughtSignature,

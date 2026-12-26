@@ -160,6 +160,21 @@ describe("TaskMessageManager", () => {
 		])
 	})
 
+	it("keeps the thought signature of a Gemini fallback behind an Anthropic model", async () => {
+		const ctx = createContext({
+			api: { getThoughtSignature: () => "sig-1" } as any,
+			apiConfiguration: { apiProvider: "anthropic", apiModelId: "claude-opus-4-6" },
+		})
+
+		await new TaskMessageManager(ctx).addToApiConversationHistory({ role: "assistant", content: "answer" }, "Think")
+
+		expect(ctx.apiConversationHistory[0]?.content).toEqual([
+			expect.objectContaining({ type: "reasoning", text: "Think" }),
+			{ type: "text", text: "answer" },
+			{ type: "thoughtSignature", thoughtSignature: "sig-1" },
+		])
+	})
+
 	it("stores signed thinking blocks where the model produced them", async () => {
 		const first = { type: "thinking", thinking: "Look first", signature: "sig-1" }
 		const second = { type: "thinking", thinking: "Now edit", signature: "sig-2" }

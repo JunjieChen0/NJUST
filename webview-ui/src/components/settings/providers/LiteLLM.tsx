@@ -9,8 +9,6 @@ import {
 } from "@njust-ai/types"
 import { litellmDefaultModelId } from "@njust-ai/core/providers"
 
-import { RouterName } from "@shared/api"
-
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { Button } from "@src/components/ui"
 
@@ -21,7 +19,7 @@ type LiteLLMProps = {
 	apiConfiguration: ProviderSettings
 	setApiConfigurationField: (field: keyof ProviderSettings, value: ProviderSettings[keyof ProviderSettings]) => void
 	routerModels?: RouterModels
-	refetchRouterModels: () => void
+	refetchRouterModels: () => Promise<{ isError: boolean }>
 	organizationAllowList: OrganizationAllowList
 	modelValidationError?: string
 	simplifySettings?: boolean
@@ -42,24 +40,13 @@ export const LiteLLM = ({
 	const litellmErrorJustReceived = useRef(false)
 
 	useEffect(() => {
+		// The reason of a failure; the models themselves come with `routerModels`.
 		const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
 			const message = event.data
-			if (message.type === "singleRouterModelFetchResponse" && !message.success) {
-				const providerName = message.values?.provider as RouterName
-				if (providerName === "litellm") {
-					litellmErrorJustReceived.current = true
-					setRefreshStatus("error")
-					setRefreshError(message.error)
-				}
-			} else if (message.type === "routerModels") {
-				// If we were loading and no specific error for litellm was just received, mark as success.
-				// The ModelPicker will show available models or "no models found".
-				if (refreshStatus === "loading") {
-					if (!litellmErrorJustReceived.current) {
-						setRefreshStatus("success")
-					}
-					// If litellmErrorJustReceived.current is true, status is already (or will be) "error".
-				}
+			if (message.type === "singleRouterModelFetchResponse" && message.values?.provider === "litellm") {
+				litellmErrorJustReceived.current = true
+				setRefreshStatus("error")
+				setRefreshError(message.error)
 			}
 		}
 
@@ -67,7 +54,7 @@ export const LiteLLM = ({
 		return () => {
 			window.removeEventListener("message", handleMessage)
 		}
-	}, [refreshStatus, refreshError, setRefreshStatus, setRefreshError])
+	}, [])
 
 	const handleInputChange = useCallback(
 		<K extends keyof ProviderSettings, E>(
@@ -80,7 +67,7 @@ export const LiteLLM = ({
 		[setApiConfigurationField],
 	)
 
-	const handleRefreshModels = useCallback(() => {
+	const handleRefreshModels = useCallback(async () => {
 		litellmErrorJustReceived.current = false // Reset flag on new refresh action
 		setRefreshStatus("loading")
 		setRefreshError(undefined)
@@ -94,7 +81,8 @@ export const LiteLLM = ({
 			return
 		}
 
-		refetchRouterModels()
+		const { isError } = await refetchRouterModels()
+		setRefreshStatus(isError || litellmErrorJustReceived.current ? "error" : "success")
 	}, [apiConfiguration, refetchRouterModels, setRefreshStatus, setRefreshError, t])
 
 	return (

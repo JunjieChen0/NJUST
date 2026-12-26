@@ -493,6 +493,22 @@ describe("TaskHistoryStore", () => {
 			expect(restarted.get("task-1")).toMatchObject({ ts: 2, task: "fresh" })
 			await restarted.disposeAsync()
 		})
+
+		it("does not bring back a deleted task whose directory was left behind", async () => {
+			await store.upsert(makeHistoryItem({ id: "deleted", ts: 1 }))
+			await store.upsert(makeHistoryItem({ id: "damaged", ts: 2 }))
+			await store.flushIndex()
+			const tasksDir = path.join(tmpDir, "tasks")
+			await fs.unlink(path.join(tasksDir, "deleted", GlobalFileNames.historyItem))
+			await fs.writeFile(path.join(tasksDir, "damaged", GlobalFileNames.historyItem), "{")
+			await fs.writeFile(path.join(tasksDir, "_index.wal"), "1")
+
+			const restarted = new TaskHistoryStore(tmpDir)
+			await restarted.initialize()
+
+			expect(restarted.getAll().map(({ id }) => id)).toEqual(["damaged"])
+			await restarted.disposeAsync()
+		})
 	})
 
 	describe("invalidate()", () => {

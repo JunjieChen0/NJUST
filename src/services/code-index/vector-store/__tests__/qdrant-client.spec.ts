@@ -527,8 +527,8 @@ describe("QdrantVectorStore", () => {
 	})
 
 	describe("embedding model", () => {
-		const initialize = async (indexedModel?: string) => {
-			const existing = { config: { params: { vectors: { size: mockVectorSize } } } }
+		const initialize = async (indexedModel?: string, points_count = 1) => {
+			const existing = { points_count, config: { params: { vectors: { size: mockVectorSize } } } }
 			mockQdrantClientInstance.getCollection.mockReset().mockResolvedValueOnce(existing).mockResolvedValue(null)
 			mockQdrantClientInstance.retrieve.mockResolvedValue([{ payload: { embedding_model: indexedModel } }])
 			const store = new QdrantVectorStore(
@@ -549,6 +549,10 @@ describe("QdrantVectorStore", () => {
 		it.each(["openai:new", undefined])("keeps an index created by %s", async (indexedModel) => {
 			await expect(initialize(indexedModel)).resolves.toMatchObject({ created: false })
 			expect(mockQdrantClientInstance.deleteCollection).not.toHaveBeenCalled()
+		})
+
+		it("treats an empty index as new, since its run was stopped before the first point", async () => {
+			await expect(initialize(undefined, 0)).resolves.toMatchObject({ created: true })
 		})
 
 		it("records the model in the index", async () => {

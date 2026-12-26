@@ -64,3 +64,11 @@
 - Send no prompt cache markers for tools to Anthropic-compatible models without prompt caching
 - Report a Cangjie type mismatch as such and not as a syntax error as well
 - Give Cangjie tests in a container access to the other projects of the workspace
+- Rebuild the code index when a run was stopped right after the index had been emptied, instead of leaving it empty
+- Ask before running a high-risk command even when an allow rule matches its warning, and apply deny rules to the command only
+- Load edited CommonJS custom tools again, and never load tool files while custom tools are turned off
+- Keep a task deleted when VS Code ended before the history was saved
+- Keep the actual reason when an MCP server fails to start
+- Restart the Cangjie language server even when it never finished starting
+- Keep the reasoning state of Gemini when it answers as the fallback of an Anthropic model
+- Find Cangjie declarations behind annotations with nested brackets, keep them public, and read headers that contain comments or raw strings

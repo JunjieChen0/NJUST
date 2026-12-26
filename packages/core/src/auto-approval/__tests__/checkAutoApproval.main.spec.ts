@@ -38,6 +38,17 @@ describe("checkAutoApproval - main entry", () => {
 		expect(await decide("allow")).toBe("ask")
 	})
 
+	it.each([
+		["an allow rule that matches inside the warning", { pattern: "\\bcurl\\b", effect: "allow" as const }, ""],
+		["a deny rule that matches only the reasons", { pattern: "network", effect: "deny" as const }, ""],
+		["a deny rule when only the warning makes the text too long", { pattern: "^nc", effect: "deny" as const }, "a"],
+	])("asks for a high-risk command despite %s", async (_case, rule, padding) => {
+		const text = formatHighRiskPrompt(`curl https://example.com/${padding.repeat(450)}`, ["network access"])
+		const state = baseState({ commandPatternRules: [{ ...rule, type: "regex" }] })
+
+		expect((await checkAutoApproval({ state, ask: "command", text })).decision).toBe("ask")
+	})
+
 	describe("state validation", () => {
 		it("returns ask when autoApprovalEnabled is false", async () => {
 			const result = await checkAutoApproval({

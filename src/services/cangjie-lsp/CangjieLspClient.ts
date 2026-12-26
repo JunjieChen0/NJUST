@@ -217,6 +217,8 @@ const MAX_AUTO_RESTARTS = 3
 const RESTART_DELAYS_MS = [2_000, 5_000, 10_000]
 /** A server that ran this long before crashing gets a fresh set of restart attempts. */
 const STABLE_RUN_MS = 60_000
+/** Leaves time for the other cleanup before VS Code ends the extension host. */
+const STOP_TIMEOUT_MS = 3_000
 
 function normalizeCwdKey(cwd: string): string {
 	return path.normalize(cwd)
@@ -538,7 +540,8 @@ export class CangjieLspClient {
 			},
 		}
 
-		this.client = new LanguageClient("cangjieLsp", LSP_SERVER_NAME, serverOptions, clientOptions)
+		const client = new LanguageClient("cangjieLsp", LSP_SERVER_NAME, serverOptions, clientOptions)
+		this.client = client
 
 		// Register before start() so a crash/stop between start resolving and this listener cannot be missed.
 		this.clientStateDisposable?.dispose()
@@ -555,8 +558,8 @@ export class CangjieLspClient {
 
 		const startTime = Date.now()
 		try {
-			await this.client.start()
-			if (this.isDisposed) return // dispose() stops it
+			await client.start()
+			if (this.isDisposed || this.client !== client) return // stopClient() stops it
 			const elapsed = Date.now() - startTime
 			this.extensionOutputChannel.appendLine(`[Perf] LSP server started in ${elapsed}ms`)
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Server started successfully.")
@@ -566,7 +569,7 @@ export class CangjieLspClient {
 		} catch (error) {
 			const message = getErrorMessage(error)
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Failed to start server: ${message}`)
-			if (this.isDisposed) return
+			if (this.isDisposed || this.client !== client) return
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
 			this.client = undefined
 			this.setState("error", message)
@@ -656,10 +659,22 @@ export class CangjieLspClient {
 		this.setState("stopped")
 	}
 
+	/** Waits a limited time: a server that never finishes starting must not block a restart or the shutdown. */
 	private async stopClient(client: LanguageClient): Promise<void> {
-		// A server that is still starting cannot be stopped; start() returns the attempt in progress.
-		if (client.state === State.Starting) await client.start()
-		if (client.isRunning()) await client.stop()
+		const stopping = (async () => {
+			// A server that is still starting cannot be stopped; start() returns the attempt in progress.
+			if (client.state === State.Starting) await client.start()
+			if (client.isRunning()) await client.stop()
+		})()
+		let timer: NodeJS.Timeout | undefined
+		const timeout = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(new Error("LSP stop timeout")), STOP_TIMEOUT_MS)
+		})
+		try {
+			await Promise.race([stopping, timeout])
+		} finally {
+			clearTimeout(timer)
+		}
 	}
 
 	async restart(): Promise<void> {
@@ -684,10 +699,7 @@ export class CangjieLspClient {
 
 		if (this.client) {
 			try {
-				await Promise.race([
-					this.stopClient(this.client),
-					new Promise((_, reject) => setTimeout(() => reject(new Error("LSP stop timeout")), 5_000)),
-				])
+				await this.stopClient(this.client)
 			} catch {
 				// intentionally ignored: LSP stop timeout, process cleaned up by VS Code
 			}

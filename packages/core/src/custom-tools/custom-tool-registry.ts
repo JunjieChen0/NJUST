@@ -12,6 +12,7 @@
 import fs from "fs"
 import path from "path"
 import { createHash } from "crypto"
+import { createRequire } from "module"
 import os from "os"
 import { pathToFileURL } from "url"
 
@@ -283,8 +284,13 @@ export class CustomToolRegistry {
 		const stat = fs.statSync(absolutePath)
 
 		if (ext === ".js" || ext === ".mjs") {
-			// Node caches modules by URL, so an edited file needs a new one.
-			return import(`${pathToFileURL(absolutePath).href}?modified=${stat.mtimeMs}`)
+			// Node caches modules by URL, so an edited file needs a new one. CommonJS files are cached
+			// by their path as well.
+			const fileUrl = pathToFileURL(absolutePath).href
+			const { cache } = createRequire(fileUrl)
+			delete cache[absolutePath]
+			delete cache[fs.realpathSync(absolutePath)]
+			return import(`${fileUrl}?modified=${stat.mtimeMs}`)
 		}
 
 		const cacheKey = `${absolutePath}:${stat.mtimeMs}`

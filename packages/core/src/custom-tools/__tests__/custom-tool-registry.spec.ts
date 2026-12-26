@@ -1,6 +1,7 @@
 // pnpm --filter @njust-ai/core test src/custom-tools/__tests__/custom-tool-registry.spec.ts
 
 import fs from "fs"
+import { createRequire } from "module"
 import os from "os"
 import path from "path"
 import { fileURLToPath } from "url"
@@ -375,6 +376,24 @@ describe("CustomToolRegistry", () => {
 			// Override directory tools should be loaded (it's stale/new).
 			expect(result.loaded).toContain("simple") // From override (stale).
 			expect(result.loaded).toContain("unique_override") // From override (stale).
+		}, 60000)
+
+		it("drops a CommonJS tool from the cache of Node, which would keep an edited file as it was", async () => {
+			const directory = fs.mkdtempSync(path.join(os.tmpdir(), "custom-tools-"))
+			const file = path.join(directory, "tool.js")
+			const require = createRequire(file)
+			try {
+				fs.writeFileSync(file, `module.exports = { name: "cjs", description: "d", execute: async () => "" }`)
+				require(file)
+				expect(require.cache[file]).toBeDefined()
+
+				await registry.loadFromDirectoriesIfStale([directory])
+
+				expect(registry.has("cjs")).toBe(true)
+				expect(require.cache[file]).toBeUndefined()
+			} finally {
+				fs.rmSync(directory, { recursive: true, force: true })
+			}
 		}, 60000)
 
 		it("keeps the order of the directories when one of them changes", async () => {

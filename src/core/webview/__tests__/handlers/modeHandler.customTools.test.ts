@@ -33,6 +33,11 @@ describe("refreshCustomTools", () => {
 	it.each([
 		["of an untrusted workspace, even while the setting is still off", { customTools: false }, false],
 		["before custom tools are turned on", undefined, true],
+		[
+			"while they are off, although trusted earlier",
+			{ customTools: false, customToolsWorkspaceTrusted: true },
+			true,
+		],
 		["while the trust setting is off", { customTools: true, customToolsWorkspaceTrusted: false }, true],
 	])("runs no tool file %s", async (_case, experiments, isWorkspaceTrusted) => {
 		const { load, context } = await refresh(experiments, isWorkspaceTrusted)

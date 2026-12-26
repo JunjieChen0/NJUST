@@ -369,10 +369,12 @@ describe("empty cache protection", () => {
 			mockGetOpenRouterModels.mockRejectedValue(new Error("API error"))
 
 			const { refreshModels } = await import("../modelCache")
-			const result = await refreshModels({ provider: "openrouter" })
+			const onError = vi.fn()
+			const result = await refreshModels({ provider: "openrouter" }, onError)
 
 			// Should return existing cache on error
 			expect(result).toEqual(existingModels)
+			expect(onError).toHaveBeenCalledWith(new Error("API error"))
 		})
 
 		it("returns empty object when API errors and no cache exists", async () => {

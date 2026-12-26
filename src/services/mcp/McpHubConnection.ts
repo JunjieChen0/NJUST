@@ -61,6 +61,9 @@ export async function connectToServerWithHub(
 	// The hub drops a connection before closing it, so events of a connection that is
 	// no longer listed come from a deliberate close or restart.
 	const isListed = () => hub.connections.some((connection) => connection.server === server)
+	// After a failed start the server stays listed; closing it must not replace the reason of the failure.
+	const isOpen = () =>
+		hub.connections.some((connection) => connection.type === "connected" && connection.server === server)
 	let wasListed = false
 	let hasConnected = false
 
@@ -85,13 +88,13 @@ export async function connectToServerWithHub(
 
 		const callbacks: TransportCallbacks = {
 			onError: async (error) => {
-				if (!isListed()) return
+				if (!isOpen()) return
 				server.status = "disconnected"
 				appendErrorMessageToServer(server, error instanceof Error ? error.message : `${error}`)
 				await hub.notifyWebviewOfServerChanges()
 			},
 			onClose: async () => {
-				if (!isListed()) return
+				if (!isOpen()) return
 				server.status = "disconnected"
 				await hub.notifyWebviewOfServerChanges()
 			},

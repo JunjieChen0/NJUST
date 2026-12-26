@@ -487,6 +487,15 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 				"njust-ai": {},
 			}
 
+	const reportFetchError = (routerName: string, error: unknown): void => {
+		void provider.postMessageToWebview({
+			type: "singleRouterModelFetchResponse",
+			success: false,
+			error: error instanceof Error ? error.message : String(error),
+			values: { provider: routerName },
+		})
+	}
+
 	const getProviderModels = async (options: GetModelsOptions): Promise<ModelRecord> => {
 		const oldProviders = [
 			"openrouter",
@@ -504,7 +513,9 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 				source: "legacy-cache",
 				stale: true,
 			}
-			return shouldRefresh ? refreshModels(options) : getModels(options)
+			return shouldRefresh
+				? refreshModels(options, (error) => reportFetchError(options.provider, error))
+				: getModels(options)
 		}
 
 		const catalog = await resolveProviderCatalog(options.provider, {
@@ -703,15 +714,9 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 		if (result.status === "fulfilled") {
 			routerModels[routerName] = result.value.models
 		} else {
-			const errorMessage = result.reason instanceof Error ? result.reason.message : String(result.reason)
 			logger.error("SettingsMessageHandler", `Error fetching models for ${routerName}:`, result.reason)
 			routerModels[routerName] = {}
-			void provider.postMessageToWebview({
-				type: "singleRouterModelFetchResponse",
-				success: false,
-				error: errorMessage,
-				values: { provider: routerName },
-			})
+			reportFetchError(routerName, result.reason)
 		}
 	})
 

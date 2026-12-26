@@ -235,6 +235,8 @@ describe("CangjieCodeActionProvider", () => {
 			["ArrayList<String>", "ArrayList<String>()"],
 			["Rune", "r' '"],
 			["ArrayList<T> where T <: ToString", "ArrayList<T>()"],
+			["std.collection.ArrayList<T>", "std.collection.ArrayList<T>()"],
+			["(Int64) -> std.core.String", 'throw Exception("Not implemented")'],
 		])("infers a value for %s from the outer type", (type, value) => {
 			const text = getReturnValue("missing return", [`func foo(): ${type} {`, "}"])
 			expect(text).toContain(`return ${value}\n`)

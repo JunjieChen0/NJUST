@@ -184,6 +184,7 @@ vi.mock("../../../shared/error-utils", () => ({
 }))
 
 import * as vscode from "vscode"
+import { LanguageClient } from "vscode-languageclient/node"
 import {
 	CangjieLspClient,
 	detectCangjieHome,
@@ -587,7 +588,7 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		expect(instance.stop).toHaveBeenCalled()
 	})
 
-	it("dispose forces stop after 5s timeout when client.stop() hangs", async () => {
+	it("dispose forces stop after 3s timeout when client.stop() hangs", async () => {
 		mockExistsSync.mockReturnValue(true)
 		mockTextDocuments.push({
 			languageId: "cangjie",
@@ -603,7 +604,7 @@ describe("CangjieLspClient stop() / dispose()", () => {
 
 		const disposePromise = client.dispose()
 		// Should not resolve before timeout
-		vi.advanceTimersByTime(4999)
+		vi.advanceTimersByTime(2999)
 		await Promise.resolve()
 		let resolved = false
 		void disposePromise.then(() => {
@@ -612,10 +613,47 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		await Promise.resolve()
 		expect(resolved).toBe(false)
 
-		// After 5s timeout, should resolve
+		// After 3s timeout, should resolve
 		vi.advanceTimersByTime(2)
 		await disposePromise
 		expect(resolved).toBe(true)
+		vi.useRealTimers()
+	})
+
+	it("restarts although the server never finished starting, and stops it when it does", async () => {
+		mockExistsSync.mockReturnValue(true)
+		vi.useFakeTimers()
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		await client.start()
+		let finishStarting = () => {}
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			const starting = new Promise<void>((resolve) => (finishStarting = resolve))
+			const instance = {
+				state: 3 /* Starting */,
+				start: vi.fn(() => starting),
+				stop: vi.fn().mockResolvedValue(undefined),
+				isRunning: vi.fn().mockReturnValue(true),
+				onDidChangeState: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+			}
+			mockClientInstances.push(instance)
+			return asMock<LanguageClient>(instance)
+		})
+		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })
+		void client.start()
+		await vi.advanceTimersByTimeAsync(0)
+		const stuck = mockClientInstances.at(-1)
+
+		const restarting = client.restart()
+		await vi.advanceTimersByTimeAsync(3000)
+		await restarting
+		expect(mockClientInstances.at(-1)).not.toBe(stuck)
+		const state = client.state
+
+		finishStarting()
+		await vi.advanceTimersByTimeAsync(0)
+		expect(stuck.stop).toHaveBeenCalledTimes(1)
+		expect(client.state).toBe(state)
+		await client.dispose()
 		vi.useRealTimers()
 	})
 

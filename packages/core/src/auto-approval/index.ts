@@ -154,11 +154,12 @@ export async function checkAutoApproval({
 		if (risk === "dangerous") return { decision: "deny" }
 
 		const patternRules = state.commandPatternRules ?? []
-		// A warning in front of the command must not hide it from a deny rule.
-		if (matchPatternRules(getPromptedCommand(text), patternRules) === "deny") return { decision: "deny" }
-		const patternDecision = matchPatternRules(text, patternRules)
-		if (patternDecision === "allow") return { decision: "approve" }
+		// The rules are about the command, not about the warning around a high-risk one. Such a
+		// command can be denied by them, but the user still has to confirm it.
+		const command = getPromptedCommand(text)
+		const patternDecision = matchPatternRules(command, patternRules)
 		if (patternDecision === "deny") return { decision: "deny" }
+		if (patternDecision === "allow" && command === text) return { decision: "approve" }
 
 		if (risk === "medium" && state.alwaysAllowExecute !== true) return { decision: "ask" }
 

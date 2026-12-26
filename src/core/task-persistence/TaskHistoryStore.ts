@@ -332,6 +332,9 @@ export class TaskHistoryStore {
 							this.cache.set(taskId, item)
 							this.evictedIds.delete(taskId)
 							changed = true
+						} else if (!(await this.hasTaskFile(taskId)) && this.cache.delete(taskId)) {
+							// Deleted right before a crash: only its directory and the old index are left
+							changed = true
 						}
 					} catch (error) {
 						logger.debug("TaskHistoryStore", "corrupted task file skipped", error)
@@ -348,7 +351,8 @@ export class TaskHistoryStore {
 				}
 			}
 
-			if (changed) {
+			// Writing the index also clears the marker that asked for reading everything again
+			if (changed || rereadCached) {
 				this.trimCacheToMaxSize()
 				this.scheduleIndexWrite()
 			}
@@ -558,6 +562,17 @@ export class TaskHistoryStore {
 	private async writeTaskFile(item: HistoryItem): Promise<void> {
 		const filePath = await this.getTaskFilePath(item.id)
 		await safeWriteJson(filePath, item)
+	}
+
+	/** False only when the file is known to be missing, not when it cannot be read. */
+	private async hasTaskFile(taskId: string): Promise<boolean> {
+		try {
+			await fs.access(await this.getTaskFilePath(taskId))
+			return true
+		} catch (error) {
+			logger.debug("TaskHistoryStore", "task file check failed", error)
+			return (error as NodeJS.ErrnoException).code !== "ENOENT"
+		}
 	}
 
 	/**

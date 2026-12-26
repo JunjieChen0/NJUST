@@ -90,6 +90,11 @@ describe("cjcDiagnostics", () => {
 		expect(extractFirstCompilerErrorLocation(`\u001b[1msrc/main.cj:12:5: parse error`)).toBe("src/main.cj:12:5")
 	})
 
+	it("does not count the source line of a warning as an error", () => {
+		const warning = "warning: unused variable:'error'\n ==> a.cj:4:9:\n4 |     let error = 1\n"
+		expect(countCompilerErrors(`${warning}Error: can not find package 'demo'`)).toBe(1)
+	})
+
 	it("classifies a cjpm error, not the warning before it", () => {
 		const warning = "warning: unused variable:'b'\n ==> src/main.cj:2:5:\n1 warning generated, 1 warning printed.\n"
 		expect(matchCjcErrorPattern(warning)?.category).toBe("未使用符号")

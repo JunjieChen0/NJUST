@@ -4,8 +4,9 @@
  *
  * Covers line comments, nested block comments, `"…"`, `'…'`, multi-line `"""…"""` and raw `#"…"#`
  * literals. The expression in a `${…}` interpolation is code and stays visible.
+ * With `keepLiterals`, only the comments are blanked out.
  */
-export function maskCangjieSource(content: string): string {
+export function maskCangjieSource(content: string, { keepLiterals = false } = {}): string {
 	const out = content.split("")
 
 	const blank = (from: number, to: number): number => {
@@ -15,6 +16,9 @@ export function maskCangjieSource(content: string): string {
 		}
 		return end
 	}
+
+	const blankLiteral = (from: number, to: number): number =>
+		keepLiterals ? Math.min(to, content.length) : blank(from, to)
 
 	const maskBlockComment = (start: number): number => {
 		let depth = 0
@@ -35,23 +39,23 @@ export function maskCangjieSource(content: string): string {
 
 	const maskRawString = (start: number, quoteIndex: number): number => {
 		const close = content.indexOf(content[quoteIndex]! + "#".repeat(quoteIndex - start), quoteIndex + 1)
-		return blank(start, close === -1 ? content.length : close + 1 + quoteIndex - start)
+		return blankLiteral(start, close === -1 ? content.length : close + 1 + quoteIndex - start)
 	}
 
 	const maskString = (start: number): number => {
 		const quote = content[start]!
 		const isMultiline = content.startsWith(quote.repeat(3), start)
 		const close = isMultiline ? quote.repeat(3) : quote
-		let i = blank(start, start + close.length)
+		let i = blankLiteral(start, start + close.length)
 		while (i < content.length) {
-			if (content.startsWith(close, i)) return blank(i, i + close.length)
+			if (content.startsWith(close, i)) return blankLiteral(i, i + close.length)
 			// An unterminated literal ends with its line.
 			if (!isMultiline && content[i] === "\n") return i
-			if (content[i] === "\\") i = blank(i, i + 2)
+			if (content[i] === "\\") i = blankLiteral(i, content[i + 1] === "\n" ? i + 1 : i + 2)
 			else if (content.startsWith("${", i)) {
-				const end = maskCode(blank(i, i + 2), true)
-				i = blank(end, end + 1)
-			} else i = blank(i, i + 1)
+				const end = maskCode(blankLiteral(i, i + 2), true)
+				i = blankLiteral(end, end + 1)
+			} else i = blankLiteral(i, i + 1)
 		}
 		return i
 	}

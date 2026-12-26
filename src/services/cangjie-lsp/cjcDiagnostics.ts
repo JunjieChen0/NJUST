@@ -91,9 +91,9 @@ export function parseCjcErrors(output: string): CjcErrorBlock[] {
 export function countCompilerErrors(output: string): number {
 	const located = parseCjcErrors(output).length
 	if (located > 0) return located
-	const errorLines = normalizeCjcOutput(output)
-		.split("\n")
-		.filter((line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:/i.test(line))
+	const errorLines = getErrorLines(output).filter(
+		(line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:/i.test(line),
+	)
 	return errorLines.length > 0 ? errorLines.length : output.trim() ? 1 : 0
 }
 

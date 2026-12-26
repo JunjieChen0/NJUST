@@ -41,7 +41,12 @@ vi.mock("../transport/TransportFactory", () => ({
 	}),
 }))
 
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
+
+import { asMock } from "../../../__tests__/helpers/asMock"
 import type { McpConnection } from "../McpHub"
+import { TransportFactory } from "../transport/TransportFactory"
+import type { TransportCallbacks } from "../transport/TransportFactory"
 import { connectToServerWithHub, appendErrorMessageToConnection } from "../McpHubConnection"
 
 function createMockHub() {
@@ -192,6 +197,30 @@ describe("McpHubConnection", () => {
 
 			const connection = hub.connections[0]
 			expect(connection.server.status).toBe("disconnected")
+		})
+
+		it("keeps the reason of a failed connection when closing it reports an error too", async () => {
+			const { Client } = await import("@modelcontextprotocol/sdk/client/index.js")
+			vi.mocked(Client).mockImplementationOnce(function () {
+				return asMock<Client>({
+					connect: vi.fn().mockRejectedValue(new Error("invalid token")),
+					close: vi.fn(),
+				})
+			})
+			vi.mocked(TransportFactory).mockImplementationOnce(function () {
+				return asMock<TransportFactory>({
+					create: async (_name: string, _type: string, _config: unknown, callbacks: TransportCallbacks) => ({
+						close: async () => {
+							await callbacks.onError?.(new Error("SSE stream disconnected"))
+							await callbacks.onClose?.()
+						},
+					}),
+				})
+			})
+
+			await expect(connectToServerWithHub(hub, "testServer", stdioConfig)).rejects.toThrow("invalid token")
+
+			expect(hub.connections[0].server.error).toBe("invalid token")
 		})
 
 		it("should set project path when source is project", async () => {

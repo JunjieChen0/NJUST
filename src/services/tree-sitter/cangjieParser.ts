@@ -19,6 +19,7 @@ import * as path from "path"
 import * as fs from "fs"
 import { QueryCapture } from "web-tree-sitter"
 import { Package } from "../../shared/package"
+import { findNameColumn } from "../cangjie-lsp/nameColumn"
 import { maskCangjieSource } from "./cangjieSourceScanner"
 
 const execFileAsync = promisify(execFile)
@@ -78,17 +79,6 @@ export interface CangjieDeclarationMeta {
 
 const LEADING_DECL_MODIFIER_RE =
 	/^(public|protected|private|internal|open|abstract|sealed|override|redef|static|mut|const|unsafe|foreign|operator)\s+/
-
-function findNameIndexInDeclarationLine(line: string, name: string): number {
-	if (!name) return -1
-	try {
-		const re = new RegExp(`\\b${name.replace(/[.+*?^${}()|[\]\\]/g, "\\$&")}\\b`)
-		const m2 = line.match(re)
-		return m2?.index ?? line.indexOf(name)
-	} catch {
-		return line.indexOf(name)
-	}
-}
 
 function scanCangjieTextStateUpTo(
 	s: string,
@@ -261,6 +251,24 @@ export function findClosingAngleBracketIndex(s: string, openIdx: number): number
 	return -1
 }
 
+/** Remove annotations before a declaration on the same line, such as `@Test` or `@TestCase[x in [1, 2]]`. */
+function withoutAnnotations(maskedLine: string): string {
+	let rest = maskedLine
+	for (;;) {
+		let end = rest.match(/^\s*@!?\w+/)?.[0].length
+		if (end === undefined) return rest
+		if (rest[end] === "[") {
+			let depth = 0
+			do {
+				if (rest[end] === "[") depth++
+				else if (rest[end] === "]") depth--
+				end++
+			} while (depth > 0 && end < rest.length)
+		}
+		rest = rest.slice(end)
+	}
+}
+
 /**
  * Parse leading visibility / modifiers on the declaration start line, and `<...>` after `name`
  * using up to {@link SIGNATURE_SCAN_MAX_LINES_TYPE} lines (multi-line generic bounds; string/comment-safe).
@@ -273,7 +281,7 @@ export function extractCangjieDeclarationMeta(
 	const line = lines[startLine] ?? ""
 	const modifiers: string[] = []
 	let visibility: CangjieSymbolVisibility = "internal"
-	let s = line.replace(/^\s*/, "")
+	let s = withoutAnnotations(maskCangjieSource(line)).trimStart()
 	for (;;) {
 		const m = s.match(LEADING_DECL_MODIFIER_RE)
 		if (!m) break
@@ -287,7 +295,7 @@ export function extractCangjieDeclarationMeta(
 	}
 
 	let typeParams: string | undefined
-	const nameIdx = findNameIndexInDeclarationLine(line, name)
+	const nameIdx = findNameColumn(line, name)
 	if (nameIdx >= 0) {
 		const lastLine = Math.min(startLine + SIGNATURE_SCAN_MAX_LINES_TYPE - 1, lines.length - 1)
 		const buffer = lines.slice(startLine, lastLine + 1).join("\n")
@@ -306,9 +314,6 @@ export function extractCangjieDeclarationMeta(
 
 const MODIFIERS = `(?:(?:public|protected|private|internal|open|abstract|sealed|override|redef|static|mut|const|unsafe|foreign|operator)\\s+)*`
 const NAME = "`?(\\w+)`?"
-/** Annotations written before a declaration on the same line, such as `@Test` or `@When[os == "Linux"]`. */
-const LEADING_ANNOTATIONS_RE = /^(\s*)(?:@!?\w+(?:\[[^\]]*\])?\s*)+/
-
 const declaration = (rest: string) => new RegExp(`^\\s*${MODIFIERS}${rest}`)
 
 const DEF_PATTERNS: { kind: CangjieDefKind; re: RegExp }[] = [
@@ -346,7 +351,7 @@ const BLOCK_KINDS: ReadonlySet<CangjieDefKind> = new Set([
 ])
 
 function matchDefinition(maskedLine: string): { kind: CangjieDefKind; name: string } | undefined {
-	const line = maskedLine.replace(LEADING_ANNOTATIONS_RE, "$1")
+	const line = withoutAnnotations(maskedLine)
 	for (const { kind, re } of DEF_PATTERNS) {
 		const match = line.match(re)
 		if (match) return { kind, name: match[1] ?? kind }
@@ -442,58 +447,6 @@ export const SIGNATURE_SCAN_MAX_LINES_FUNC = 12
 export const SIGNATURE_SCAN_MAX_LINES_TYPE = 8
 
 /**
- * Find the first `{` in a line that is NOT inside a string or character literal.
- * Returns -1 when no such brace exists.
- */
-function findFirstBraceOutsideString(line: string): number {
-	let inString = false
-	let inChar = false
-	for (let i = 0; i < line.length; i++) {
-		const ch = line[i]
-		if (inString) {
-			if (ch === "\\") {
-				i++
-				continue
-			}
-			if (ch === '"') {
-				inString = false
-				continue
-			}
-			continue
-		}
-		if (inChar) {
-			if (ch === "\\") {
-				i++
-				continue
-			}
-			if (ch === "'") {
-				inChar = false
-				continue
-			}
-			continue
-		}
-		if (ch === '"') {
-			inString = true
-			continue
-		}
-		if (ch === "'") {
-			inChar = true
-			continue
-		}
-		if (ch === "{") return i
-	}
-	return -1
-}
-
-/** Remove the comments of one line, but not `//` inside a string such as a default value. */
-function withoutComments(line: string): string {
-	return line.replace(
-		/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\/.*$|\/\*.*?\*\//g,
-		(_match, literal?: string) => literal ?? "",
-	)
-}
-
-/**
  * Build a display signature from source lines: for declarations that may span lines,
  * concatenate from startLine until the opening `{` of the body (exclusive), capped by maxLines.
  * Falls back to the first line only for import/package and simple top-level var/let.
@@ -518,24 +471,20 @@ export function computeCangjieSignature(
 	}
 
 	const lastLine = Math.min(def.startLine + maxScan - 1, def.endLine, lines.length - 1)
-	const parts: string[] = []
+	const source = lines.slice(def.startLine, lastLine + 1).join("\n")
+	const header = maskCangjieSource(source, { keepLiterals: true }).slice(0, findBodyStart(maskCangjieSource(source)))
+	return header.replace(/\s+/g, " ").trim() || first
+}
 
-	for (let i = def.startLine; i <= lastLine; i++) {
-		if (lines[i] === undefined) break
-		const raw = withoutComments(lines[i]!)
-		const braceIdx = findFirstBraceOutsideString(raw)
-		if (braceIdx !== -1) {
-			const before = raw.slice(0, braceIdx).trim()
-			if (before.length > 0) {
-				parts.push(before)
-			}
-			break
-		}
-		parts.push(raw.trim())
+/** Offset of the `{` that opens the body, not one of a lambda among the parameters; undefined without a body. */
+function findBodyStart(maskedSource: string): number | undefined {
+	let parenDepth = 0
+	for (let i = 0; i < maskedSource.length; i++) {
+		if (maskedSource[i] === "(") parenDepth++
+		else if (maskedSource[i] === ")") parenDepth--
+		else if (maskedSource[i] === "{" && parenDepth <= 0) return i
 	}
-
-	if (parts.length === 0) return first
-	return parts.join(" ").replace(/\s+/g, " ").trim() || first
+	return undefined
 }
 
 /** Lines inside class/struct/interface bodies that look like members (heuristic). */

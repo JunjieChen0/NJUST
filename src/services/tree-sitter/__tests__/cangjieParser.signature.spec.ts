@@ -35,6 +35,18 @@ func longName(
 		expect(computeCangjieSignature(src.split("\n"), one)).toBe("func one(): Int64")
 	})
 
+	it.each([
+		["class Child\n/*\n * e.g. Child { <: Old }\n */\n<: Base {\n}", "class Child <: Base"],
+		["class Foo<T> <: Base/*note*/where T <: Bound {\n}", "class Foo<T> <: Base where T <: Bound"],
+		['func f(sep: String = #"\\"#) {\n    let x = 1\n}', 'func f(sep: String = #"\\"#)'],
+		[
+			'func g(url: String = "a//b", run: () -> Unit = { => }): Unit {\n}',
+			'func g(url: String = "a//b", run: () -> Unit = { => }): Unit',
+		],
+	])("takes only the header of %j", (src, signature) => {
+		expect(computeCangjieSignature(src.split("\n"), parseCangjieDefinitions(src)[0]!)).toBe(signature)
+	})
+
 	it("uses single line for var", () => {
 		const src = `package demo
 var x: Int64 = 0
@@ -71,6 +83,15 @@ class Foo<T> { var x = "oops<a>b" }
 		expect(c).toBeDefined()
 		const meta = extractCangjieDeclarationMeta(lines, c!.startLine, "Foo")
 		expect(meta.typeParams).toBe("<T>")
+	})
+
+	it.each([
+		['@When[os == "Linux"] public static func init2(): Unit {}', "init2", ["static"], undefined],
+		["/* n */ @Test public func Test<T>(): Unit {}", "Test", [], "<T>"],
+		["@TestCase[x in [1, 2]] public func testSum(x: Int64) {}", "testSum", [], undefined],
+	])("reads %s behind its annotations", (line, name, modifiers, typeParams) => {
+		expect(parseCangjieDefinitions(line)).toMatchObject([{ kind: "func", name }])
+		expect(extractCangjieDeclarationMeta([line], 0, name)).toEqual({ visibility: "public", modifiers, typeParams })
 	})
 
 	it("joins multi-line type parameter lists after the name", () => {
@@ -169,6 +190,11 @@ func b(): Unit { return }
 		expect(commented).toBeUndefined()
 		expect(defs.find((d) => d.name === "a")).toBeDefined()
 		expect(defs.find((d) => d.name === "b")).toBeDefined()
+	})
+
+	it("finds the function after an unfinished string that ends with a backslash", () => {
+		const src = 'let p = "C:\\\nfunc helper(): Unit {\n}'
+		expect(parseCangjieDefinitions(src).map(({ name }) => name)).toEqual(["p", "helper"])
 	})
 
 	it("ignores keywords after // on the same line as real declarations", () => {

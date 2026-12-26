@@ -33,8 +33,11 @@ describe("LiteLLM", () => {
 		expect(screen.getByTestId("models")).toHaveTextContent("model-a")
 	})
 
-	it("refreshes the models of the edited address and reports the result", () => {
-		const refetch = vi.fn()
+	const refresh = async (isError: boolean, whileLoading = () => {}) => {
+		const refetch = vi.fn(async () => {
+			whileLoading()
+			return { isError }
+		})
 		render(
 			<LiteLLM
 				apiConfiguration={apiConfiguration}
@@ -44,11 +47,30 @@ describe("LiteLLM", () => {
 				organizationAllowList={{ allowAll: true, providers: {} }}
 			/>,
 		)
-
-		fireEvent.click(screen.getByText("settings:providers.refreshModels.label"))
+		await act(async () => void fireEvent.click(screen.getByText("settings:providers.refreshModels.label")))
 		expect(refetch).toHaveBeenCalledTimes(1)
+	}
 
-		receive({ type: "routerModels", routerModels: models })
+	it("refreshes the models of the edited address", async () => {
+		await refresh(false)
 		expect(screen.getByText("settings:providers.refreshModels.success")).toBeInTheDocument()
+	})
+
+	it("reports a refresh that got no answer", async () => {
+		await refresh(true)
+		expect(screen.getByText("settings:providers.refreshModels.error")).toBeInTheDocument()
+	})
+
+	it("shows why the server refused, even though the last known models came back", async () => {
+		await refresh(false, () =>
+			receive({
+				type: "singleRouterModelFetchResponse",
+				success: false,
+				error: "401 Unauthorized",
+				values: { provider: "litellm" },
+			}),
+		)
+		expect(screen.getByText("401 Unauthorized")).toBeInTheDocument()
+		expect(screen.queryByText("settings:providers.refreshModels.success")).not.toBeInTheDocument()
 	})
 })
