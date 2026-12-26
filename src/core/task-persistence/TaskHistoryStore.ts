@@ -62,6 +62,7 @@ export class TaskHistoryStore {
 	/** Tasks read from their own files, which can be newer than an index entry with the same time */
 	private rereadIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
+	private indexWrites: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
 	private reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -474,9 +475,18 @@ export class TaskHistoryStore {
 	}
 
 	/**
-	 * Write the full index to disk.
+	 * Write the full index to disk, one write after another: a write that starts before
+	 * the previous one has finished would read the old entries and restore them.
 	 */
-	private async writeIndex(): Promise<void> {
+	private writeIndex(): Promise<void> {
+		const write = this.indexWrites.then(() => this.mergeAndWriteIndex())
+		this.indexWrites = write.catch((error) =>
+			logger.debug("TaskHistoryStore", "index write failed, the next one goes on", error),
+		)
+		return write
+	}
+
+	private async mergeAndWriteIndex(): Promise<void> {
 		const indexPath = await this.getIndexPath()
 		for (const entry of await this.readIndexEntries()) {
 			const cached = this.cache.get(entry.id)

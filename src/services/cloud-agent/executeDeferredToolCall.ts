@@ -58,8 +58,6 @@ export interface DeferredToolExecutionOptions {
 	resourceScopeId?: string
 	allowedCommands?: string[]
 	deniedCommands?: string[]
-	/** The user has just approved this call */
-	isApprovedByUser?: boolean
 	pathValidator?: IPathValidator
 	writeProtector?: IWriteProtector
 }
@@ -265,7 +263,6 @@ export async function executeDeferredToolCall(
 						source: "cloud-agent",
 						taskId: options.taskId,
 						resourceScopeId: options.resourceScopeId,
-						isApprovedByUser: options.isApprovedByUser,
 					},
 					allowedCommands,
 					deniedCommands,

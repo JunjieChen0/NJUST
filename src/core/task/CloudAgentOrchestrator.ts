@@ -15,7 +15,7 @@ import type { CloudAgentProfile } from "../../services/cloud-agent/types/profile
 import type { ICloudAgentClient, ICloudAgentService } from "../../services/cloud-agent/interfaces/ICloudAgentService"
 import { CloudAgentService } from "../../services/cloud-agent/CloudAgentService"
 import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
-import { isIrreversibleCommand } from "../auto-approval"
+import { getCommandDecision, isIrreversibleCommand } from "../auto-approval"
 import { checkCommandSafety } from "../tools/helpers/commandSafety"
 import { AskIgnoredError } from "./AskIgnoredError"
 import { NJUST_AIEventName } from "@njust-ai/types"
@@ -81,7 +81,8 @@ function readBehaviorConfig(): BehaviorConfig {
 		compileLoopEnabled: getExtensionSetting(config, "cloudAgent.compileLoop.enabled"),
 		compileMaxRetries: getExtensionSetting(config, "cloudAgent.compileLoop.maxRetries"),
 		requestTimeoutMs: getExtensionSetting(config, "cloudAgent.requestTimeoutMs"),
-		allowedCommands: getExtensionSetting(config, "allowedCommands"),
+		// The user is asked about every command, so only the denied ones are left to check.
+		allowedCommands: [...(getExtensionSetting(config, "allowedCommands") ?? []), "*"],
 		deniedCommands: getExtensionSetting(config, "deniedCommands"),
 	}
 }
@@ -493,7 +494,6 @@ export class CloudAgentOrchestrator {
 					resourceScopeId: createTaskResourceScopeId(this.host.taskId, this.host.instanceId),
 					allowedCommands: behavior.allowedCommands,
 					deniedCommands: behavior.deniedCommands,
-					isApprovedByUser: call.tool === "execute_command", // Always asked about above
 					pathValidator: this.host.rooIgnoreController,
 					writeProtector: this.host.rooProtectedController,
 				})
@@ -837,6 +837,10 @@ export class CloudAgentOrchestrator {
 			if (safety.requiresConfirmation || isIrreversibleCommand(command)) {
 				const reasons = safety.reasons.join("; ") || "bulk deletion or lost history"
 				return refuse(`Command blocked for safety: ${reasons}`)
+			}
+			// Also refused when it cannot be told whether the shell would run a denied command
+			if (getCommandDecision(command, behavior.allowedCommands, behavior.deniedCommands) !== "auto_approve") {
+				return refuse(`Command denied by policy: ${command}`)
 			}
 			const askResult = await this.askUser("command", command, false)
 			if (askResult.response !== "yesButtonClicked") {

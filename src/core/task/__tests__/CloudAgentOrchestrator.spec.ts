@@ -854,7 +854,7 @@ describe("CloudAgentOrchestrator", () => {
 				expect.objectContaining({
 					taskId: "test-task-id",
 					resourceScopeId: "task:test-task-id:test-instance-id",
-					allowedCommands: [],
+					allowedCommands: ["*"],
 					deniedCommands: [],
 				}),
 			)
@@ -875,7 +875,26 @@ describe("CloudAgentOrchestrator", () => {
 			await new CloudAgentOrchestrator(host).run("hello")
 
 			expect(vi.mocked(host.ask).mock.calls[0]?.[0]).toBe("command")
-			expect(vi.mocked(executeDeferredToolCall).mock.calls[0]?.[3]).toMatchObject({ isApprovedByUser: true })
+			expect(vi.mocked(executeDeferredToolCall).mock.calls[0]?.[3]).toMatchObject({ allowedCommands: ["*"] })
+		})
+
+		it.each(["npm test", "(npm test)"])("refuses the denied command %s without asking", async (command) => {
+			mockVscodeConfig({ deniedCommands: ["npm"] })
+			mockClientInstance.deferredStart.mockResolvedValueOnce({
+				run_id: "run-1",
+				status: "pending",
+				pending_tools: [{ call_id: "c1", tool: "execute_command", arguments: { command } }],
+			})
+			mockClientInstance.deferredResume.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
+			const host = createMockHost({ ask: vi.fn().mockResolvedValue({ response: "yesButtonClicked" }) })
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(vi.mocked(host.ask).mock.calls.map(([type]) => type)).not.toContain("command")
+			expect(executeDeferredToolCall).not.toHaveBeenCalled()
+			expect(mockClientInstance.deferredResume).toHaveBeenCalledWith("run-1", "test-task-id", [
+				{ call_id: "c1", content: `Command denied by policy: ${command}`, is_error: true },
+			])
 		})
 
 		it("asks for approval before executing deferred write_file", async () => {
@@ -907,7 +926,7 @@ describe("CloudAgentOrchestrator", () => {
 				expect.objectContaining({
 					taskId: "test-task-id",
 					resourceScopeId: "task:test-task-id:test-instance-id",
-					allowedCommands: [],
+					allowedCommands: ["*"],
 					deniedCommands: [],
 				}),
 			)

@@ -66,6 +66,22 @@ describe("model catalog request correlation", () => {
 		expect(remove).toHaveBeenCalledWith("message", expect.any(Function))
 		remove.mockRestore()
 	})
+	it("does not show the error of another request while a new one is being prepared", async () => {
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		await client
+			.fetchQuery({
+				queryKey: ["routerModels", "qwen", "pending"],
+				queryFn: () => Promise.reject(new Error("timed out")),
+			})
+			.catch(() => {})
+
+		const { result } = renderHook(
+			() => useRouterModels({ provider: "qwen", configuration: configuration("next") }),
+			{ wrapper: wrapperFor(client) },
+		)
+
+		expect(result.current).toMatchObject({ isLoading: true, isError: false })
+	})
 	it("queries unsaved connection settings without saving or exposing secrets in query keys", async () => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 		const { result } = renderHook(

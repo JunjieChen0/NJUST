@@ -8,6 +8,7 @@ import * as os from "os"
 
 import type { HistoryItem } from "@njust-ai/types"
 
+import { asMock } from "../../../__tests__/helpers/asMock"
 import { safeWriteJson } from "../../../utils/safeWriteJson"
 import { TaskHistoryStore } from "../TaskHistoryStore"
 
@@ -100,6 +101,35 @@ describe("TaskHistoryStore cross-instance safety", () => {
 
 		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
 		expect(index.entries[0].ts).toBe(200)
+	})
+
+	it("keeps a change with the same time when two index writes overlap", async () => {
+		await storeA.initialize()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "code" }))
+		await storeA.flushIndex()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "architect" }))
+		const write = vi.mocked(safeWriteJson).getMockImplementation()!
+		let isWriting = () => {}
+		const started = new Promise<void>((resolve) => (isWriting = resolve))
+		let finishWriting = () => {}
+		vi.mocked(safeWriteJson).mockImplementationOnce(async (...args) => {
+			isWriting()
+			await new Promise<void>((resolve) => (finishWriting = resolve))
+			await write(...args)
+		})
+
+		const first = storeA.flushIndex()
+		await started
+		// The second write has read the old index by the time the first one is done, unless it waits.
+		const readFile = vi.spyOn(asMock<{ readIndexEntries: () => Promise<unknown> }>(storeA), "readIndexEntries")
+		const second = storeA.flushIndex()
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		expect(readFile).not.toHaveBeenCalled()
+		finishWriting()
+		await Promise.all([first, second])
+
+		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+		expect(index.entries[0].mode).toBe("architect")
 	})
 
 	it("prefers the file of a task to an older index entry with the same time", async () => {

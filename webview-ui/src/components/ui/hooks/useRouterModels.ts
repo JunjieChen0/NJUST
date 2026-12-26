@@ -122,8 +122,8 @@ export const useRouterModels = (opts: UseRouterModelsOptions = {}) => {
 		data: ready ? query.data?.models : undefined,
 		catalog: ready ? query.data?.catalog : undefined,
 		refreshError: ready ? query.data?.refreshError : undefined,
-		isLoading: opts.enabled !== false && (!ready || query.isLoading),
-		isError: Boolean(identityError) || query.isError,
+		isLoading: opts.enabled !== false && !identityError && (!ready || query.isLoading),
+		isError: Boolean(identityError) || (ready && query.isError),
 		error: identityError ?? query.error,
 	}
 }
