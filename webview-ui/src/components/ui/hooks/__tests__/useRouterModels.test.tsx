@@ -137,4 +137,17 @@ describe("model catalog request correlation", () => {
 		})
 		await waitFor(() => expect(result.current.data?.qwen).toHaveProperty("second"))
 	})
+	it("returns why the server refused its own request, not another one", async () => {
+		const response = getRouterModels("qwen")
+		const requestId = sent(0).values?.requestId
+		for (const [id, error] of [
+			[requestId, "401 Unauthorized"],
+			["another", "timeout"],
+		]) {
+			const data = { type: "singleRouterModelFetchResponse", error, values: { provider: "qwen", requestId: id } }
+			window.dispatchEvent(new MessageEvent("message", { data }))
+		}
+		reply(requestId, "last-known")
+		expect(await response).toMatchObject({ refreshError: "401 Unauthorized", models: { qwen: {} } })
+	})
 })

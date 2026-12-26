@@ -190,7 +190,8 @@ export class CodeIndexManager {
 		}
 
 		// 6. Determine if Core Services Need Recreation
-		const needsServiceRecreation = !this._serviceFactory || requiresRestart
+		// Creating them can have failed half-way
+		const needsServiceRecreation = !this.isInitialized || requiresRestart
 
 		if (needsServiceRecreation) {
 			await this._recreateServices()

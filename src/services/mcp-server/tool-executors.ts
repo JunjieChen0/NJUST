@@ -870,6 +870,12 @@ export async function execApplyDiff(
 		throw new Error(`Failed to apply diff to ${params.path}: ${errorMsg}`)
 	}
 
+	// The caller only learns success or failure, so a file must not be left half changed
+	if (result.failParts?.length) {
+		const errors = result.failParts.map((part) => ("error" in part && part.error) || "Block could not be applied")
+		throw new Error(`Failed to apply diff to ${params.path}, nothing was changed: ${errors.join("\n\n")}`)
+	}
+
 	const resultContent = result.content
 	if (resourceLimits) {
 		const writeBytes = Buffer.byteLength(resultContent, "utf-8")

@@ -78,3 +78,11 @@
 - Ask before a high-risk command, such as deleting a file or connecting to a server, when only the `*` entry allows it
 - Ask before a cloud agent runs a high-risk command or changes a protected file, even with automatic approval
 - Read the modifiers and type parameters of Cangjie declarations that follow a multi-line comment or use a quoted name
+- Leave other MCP servers alone when one is deleted, and start a project server only with the configuration that was approved
+- Do not restart an MCP server that was disabled or deleted in the meantime, retry failed ones when the settings change, and give up on SSE servers that never finish connecting
+- Keep a running update of the code index from writing to a new index, and allow indexing to start again after a wrong setting
+- Reject a remote multi-block diff completely when one of its blocks does not match
+- Close a waiting parent task together with its deleted or closed subtask, so that it can be resumed from the history
+- Keep code index settings that were edited while saving, and show the latest file contents in the file changes panel
+- Send an edited message that contains only images
+- Open files whose names contain percent-encoded characters

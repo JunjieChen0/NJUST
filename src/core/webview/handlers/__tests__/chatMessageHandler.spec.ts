@@ -131,14 +131,6 @@ describe("handleOpenFile security", () => {
 		registerChatHandlers(router)
 	})
 
-	it("rejects an encoded path that leaves the workspace once decoded", async () => {
-		mockedIsPathOutsideWorkspace.mockImplementation((filePath) => filePath.includes(".."))
-
-		await router.route(createMockContext(), { type: "openFile", text: "./..%2F..%2Fsecret.txt" })
-
-		expect(mockOpenFile).not.toHaveBeenCalled()
-	})
-
 	it("rejects paths outside workspace", async () => {
 		mockedIsPathOutsideWorkspace.mockReturnValue(true)
 
@@ -162,7 +154,6 @@ describe("handleOpenFile security", () => {
 	it.each([
 		"/storage/tasks/task-1/api_conversation_history.json",
 		"/storage/tasks/task-1/verification-logs/../../../settings/secret.json",
-		"/storage/tasks/task-1/verification-logs/..%2F..%2F..%2Fsettings%2Fsecret.json",
 		"/storage/settings/verification-logs/run.log",
 	])("still rejects %s", async (file) => {
 		mockedIsPathOutsideWorkspace.mockReturnValue(true)

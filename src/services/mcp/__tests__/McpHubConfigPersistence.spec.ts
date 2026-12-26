@@ -365,6 +365,33 @@ describe("McpHubConfigPersistence", () => {
 			expect(hub.notifyWebviewOfServerChanges).toHaveBeenCalled()
 		})
 
+		it.each([true, false])(
+			"keeps the approved configuration of a project server (disabled: %s)",
+			async (disabled) => {
+				vi.mocked(hub.validateServerConfig).mockImplementation((config) => config as any)
+				vi.mocked(hub.findConnection).mockReturnValue({
+					type: "disconnected",
+					server: {
+						name: "testServer",
+						config: JSON.stringify({ command: "approved" }),
+						status: "disconnected",
+						source: "project",
+						errorHistory: [],
+					},
+					client: null,
+					transport: null,
+				})
+
+				await toggleServerDisabledWithHub(hub, "testServer", disabled)
+
+				expect(hub.connectToServer).toHaveBeenCalledWith(
+					"testServer",
+					{ command: "approved", disabled },
+					"project",
+				)
+			},
+		)
+
 		it("should refresh capabilities when connected server stays enabled", async () => {
 			const connection = {
 				type: "connected" as const,
@@ -456,7 +483,8 @@ describe("McpHubConfigPersistence", () => {
 			await deleteServerWithHub(hub, "testServer")
 
 			expect(safeWriteJson).toHaveBeenCalled()
-			expect(hub.updateServerConnections).toHaveBeenCalled()
+			expect(vi.mocked(hub.deleteConnection).mock.calls).toEqual([["testServer", "global"]])
+			expect(hub.connectToServer).not.toHaveBeenCalled()
 		})
 
 		it("should delete a project server from project config", async () => {

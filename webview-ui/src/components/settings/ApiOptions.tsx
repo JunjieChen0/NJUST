@@ -205,6 +205,7 @@ const ApiOptions = ({
 	const {
 		data: routerModels,
 		refetch: refetchRouterModels,
+		refreshError: routerModelsError,
 		catalog,
 		isFetching: isCatalogFetching,
 		isLoading: isCatalogLoading,
@@ -710,6 +711,7 @@ const ApiOptions = ({
 							apiConfiguration={apiConfiguration}
 							routerModels={routerModels}
 							refetchRouterModels={refetchRouterModels}
+							routerModelsError={routerModelsError}
 							setApiConfigurationField={setApiConfigurationField}
 							organizationAllowList={organizationAllowList}
 							modelValidationError={modelValidationError}

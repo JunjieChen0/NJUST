@@ -492,7 +492,7 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 			type: "singleRouterModelFetchResponse",
 			success: false,
 			error: error instanceof Error ? error.message : String(error),
-			values: { provider: routerName },
+			values: { provider: routerName, requestId },
 		})
 	}
 

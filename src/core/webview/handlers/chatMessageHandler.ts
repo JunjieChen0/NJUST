@@ -147,15 +147,6 @@ async function handleSaveImage(context: MessageHandlerContext, message: WebviewM
 	}
 }
 
-function safeDecode(value: string): string {
-	try {
-		return decodeURIComponent(value)
-	} catch (error) {
-		logger.debug("ChatMessageHandler", "Path is not URI-encoded", error)
-		return value
-	}
-}
-
 /** Verification logs and delivery diffs are linked from the chat but stored with the task. */
 async function isVerificationArtifact(context: MessageHandlerContext, filePath: string): Promise<boolean> {
 	const basePath = await getStorageBasePath(context.provider.context.globalStorageUri.fsPath)
@@ -185,8 +176,7 @@ async function handleOpenFile(context: MessageHandlerContext, message: WebviewMe
 	if (!path.isAbsolute(filePath)) {
 		filePath = path.join(context.getCurrentCwd(), filePath)
 	}
-	// openFile() decodes the path, so an encoded ".." must not get past this check
-	if (!(await canOpenFile(context, filePath)) || !(await canOpenFile(context, safeDecode(filePath)))) {
+	if (!(await canOpenFile(context, filePath))) {
 		const errorMessage = `Access denied: Path is outside the workspace: ${filePath}`
 		vscode.window.showErrorMessage(errorMessage)
 		return

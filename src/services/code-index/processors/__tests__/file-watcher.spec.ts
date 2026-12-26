@@ -489,6 +489,28 @@ describe("FileWatcher", () => {
 		}
 	})
 
+	it("writes nothing more to the index after it was disposed", async () => {
+		vi.useFakeTimers()
+		try {
+			let finishParsing = (_blocks: never) => {}
+			vi.mocked(codeParser.parseFile).mockImplementationOnce(() => new Promise((r) => (finishParsing = r)))
+			await fileWatcher.initialize()
+			mockOnDidChange({ fsPath: "/mock/workspace/src/a.ts" })
+			await vi.advanceTimersByTimeAsync(600)
+			expect(codeParser.parseFile).toHaveBeenCalled()
+
+			fileWatcher.dispose()
+			finishParsing([makeBlock({ segmentHash: "a" })] as never)
+			await vi.advanceTimersByTimeAsync(100)
+
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).not.toHaveBeenCalled()
+			expect(mockVectorStore.upsertPoints).not.toHaveBeenCalled()
+			expect(mockCacheManager.updateHash).not.toHaveBeenCalled()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	describe("dispose", () => {
 		it("should dispose of the watcher when disposed", async () => {
 			await fileWatcher.initialize()

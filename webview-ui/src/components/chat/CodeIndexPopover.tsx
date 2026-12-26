@@ -38,6 +38,7 @@ import {
 	Button,
 } from "@src/components/ui"
 import { useRooPortal } from "@src/components/ui/hooks/useRooPortal"
+import { keepEditedFields } from "./utils/keepEditedFields"
 import { useEscapeKey } from "@src/hooks/useEscapeKey"
 import {
 	useOpenRouterModelProviders,
@@ -302,9 +303,8 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 		return () => window.removeEventListener("message", handleMessage)
 	}, [open])
 
-	// Use a ref to capture current settings for the save handler
-	const currentSettingsRef = useRef(currentSettings)
-	currentSettingsRef.current = currentSettings
+	// The settings of the last save; the fields can change again before it is confirmed
+	const submittedSettingsRef = useRef(currentSettings)
 
 	// Listen for indexing status updates and save responses
 	useEffect(() => {
@@ -323,12 +323,13 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				if (event.data.success) {
 					// Update initial settings to match current settings, so that hasUnsavedChanges becomes false
 					// Saved keys are only marked from now on: sent again, they could replace newer ones.
-					const savedSettings = { ...currentSettingsRef.current }
+					const submitted = submittedSettingsRef.current
+					const savedSettings = { ...submitted }
 					for (const [field] of SECRET_FIELDS) {
 						if (savedSettings[field]) savedSettings[field] = SECRET_PLACEHOLDER
 					}
 					setInitialSettings(savedSettings)
-					setCurrentSettings(savedSettings)
+					setCurrentSettings((current) => keepEditedFields(current, submitted, savedSettings))
 					// The latest secret status keeps the placeholders displayed after the save
 					vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
 					setSaveStatus("idle")
@@ -511,6 +512,7 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 			return
 		}
 
+		submittedSettingsRef.current = currentSettings
 		setSaveStatus("saving")
 		setSaveError(null)
 

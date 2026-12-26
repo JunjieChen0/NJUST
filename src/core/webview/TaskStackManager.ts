@@ -162,10 +162,23 @@ export class TaskStackManager {
 	/**
 	 * Remove and destroy the top task from the stack.
 	 * Repairs parent delegation metadata if needed.
+	 * `keepPausedParent` is for a finished subtask, whose parent goes on.
 	 */
-	async pop(options?: { skipDelegationRepair?: boolean }): Promise<void> {
+	async pop(options?: { skipDelegationRepair?: boolean; keepPausedParent?: boolean }): Promise<void> {
 		const task = this.stack.pop()
 		if (task) await this.destroy(task, options)
+		if (!options?.keepPausedParent) await this.closePausedParents()
+	}
+
+	/**
+	 * A parent that waits for a closed subtask has no loop that reads messages. It is closed as well,
+	 * and continues when it is opened from the history.
+	 */
+	private async closePausedParents(): Promise<void> {
+		while (this.stack.at(-1)?.isPaused) {
+			// Its own parent keeps waiting for it
+			await this.destroy(this.stack.pop()!, { skipDelegationRepair: true })
+		}
 	}
 
 	/** Remove and destroy the tasks with these IDs wherever they are in the stack, from the top down. */
@@ -175,6 +188,7 @@ export class TaskStackManager {
 			this.stack = this.stack.filter((other) => other !== task)
 			await this.destroy(task)
 		}
+		await this.closePausedParents()
 	}
 
 	private async destroy(task: Task, options?: { skipDelegationRepair?: boolean }): Promise<void> {

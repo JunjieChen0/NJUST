@@ -124,6 +124,20 @@ describe("updateServerConnectionsWithHub", () => {
 		expect(host.connectToServer).not.toHaveBeenCalled()
 	})
 
+	it("tries a server again that failed to start, but not one that is disabled", async () => {
+		const failed = { ...makeConnection("failed"), type: "disconnected" as const }
+		const disabled = { ...makeConnection("off"), type: "disconnected" as const }
+		disabled.server.disabled = true
+		const { host } = makeHost(
+			{ connections: [failed, disabled] },
+			{ findConnection: vi.fn((name) => (name === "failed" ? failed : disabled)) },
+		)
+
+		await updateServerConnectionsWithHub(host, { failed: { command: "failed" }, off: { command: "off" } })
+
+		expect(vi.mocked(host.connectToServer).mock.calls.map(([name]) => name)).toEqual(["failed"])
+	})
+
 	it("reports invalid configs without connecting", async () => {
 		const { host } = makeHost(
 			{},
@@ -241,6 +255,19 @@ describe("restartConnectionWithHub", () => {
 
 		expect(host.deleteConnection).toHaveBeenCalledWith("srv", "global")
 		expect(host.connectToServer).toHaveBeenCalledWith("srv", expect.anything(), "global")
+	})
+
+	it("does not restart a server that was disabled or deleted while it waited", async () => {
+		const connection = makeConnection("srv")
+		for (const later of [undefined, makeConnection("srv")]) {
+			const findConnection = vi.fn<McpConnectionLifecycleHost["findConnection"]>(() => later)
+			const { host } = makeHost({}, { findConnection: findConnection.mockReturnValueOnce(connection) })
+
+			await restartConnectionWithHub(host, "srv")
+
+			expect(host.deleteConnection).not.toHaveBeenCalled()
+			expect(host.connectToServer).not.toHaveBeenCalled()
+		}
 	})
 
 	it("reports validation failures during restart", async () => {

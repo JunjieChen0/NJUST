@@ -10,7 +10,9 @@ vi.mock("@src/i18n/TranslationContext", () => ({ useAppTranslation: () => ({ t: 
 vi.mock("@src/context/ExtensionStateContext", () => ({
 	useExtensionState: () => ({
 		// A new object each time, like every state update of the extension
-		codebaseIndexConfig: state.qdrantUrl ? { codebaseIndexQdrantUrl: state.qdrantUrl } : undefined,
+		codebaseIndexConfig: state.qdrantUrl
+			? { codebaseIndexQdrantUrl: state.qdrantUrl, codebaseIndexEmbedderModelId: "model" }
+			: undefined,
 		codebaseIndexModels: {},
 		cwd: "/w",
 	}),
@@ -63,17 +65,24 @@ describe("CodeIndexPopover", () => {
 		expect(screen.getByPlaceholderText("settings:codeIndex.qdrantApiKeyPlaceholder")).not.toHaveValue("")
 	})
 
-	it("marks a key as stored once it has been saved", () => {
+	it("marks a key as stored once it has been saved, unless it was changed again meanwhile", () => {
+		state.qdrantUrl = "http://saved:6333"
 		render(popover())
 		fireEvent.click(screen.getByText("open"))
 		fireEvent.click(screen.getByText("settings:codeIndex.setupConfigLabel"))
-		const field = screen.getByPlaceholderText("settings:codeIndex.qdrantApiKeyPlaceholder")
+		const field = screen.getByPlaceholderText("settings:codeIndex.openAiKeyPlaceholder")
+		const changedField = screen.getByPlaceholderText("settings:codeIndex.qdrantApiKeyPlaceholder")
 		fireEvent.change(field, { target: { value: "fake" } })
+		fireEvent.change(changedField, { target: { value: "fake" } })
+		fireEvent.click(screen.getByText("settings:codeIndex.saveSettings"))
+		fireEvent.change(changedField, { target: { value: "newer" } })
 
 		receive({ type: "codeIndexSettingsSaved", success: true })
-		receive({ type: "codeIndexSecretStatus", values: { hasQdrantApiKey: true } })
+		receive({ type: "codeIndexSecretStatus", values: { hasOpenAiKey: true, hasQdrantApiKey: true } })
 
 		expect(field).toHaveValue("••••••••••••••••")
+		expect(changedField).toHaveValue("newer")
+		expect(screen.getByText("settings:codeIndex.saveSettings").closest("button")).toBeEnabled()
 	})
 
 	it("keeps an unsaved change when the extension sends its state again", () => {

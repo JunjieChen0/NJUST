@@ -115,7 +115,6 @@ export interface McpHubInternal {
 	validateServerConfig(config: unknown, serverName?: string): z.infer<typeof ServerConfigSchema>
 	setProgrammaticUpdateFlag(): void
 	scheduleProgrammaticUpdateFlagReset(): void
-	updateServerConnections(servers: Record<string, unknown>, source: "global" | "project"): Promise<void>
 }
 
 // Enum for disable reasons

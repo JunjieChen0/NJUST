@@ -406,6 +406,18 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			;(manager as any)._configManager = mockConfigManager
 		})
 
+		it("tries again after creating the services has failed", async () => {
+			;(manager as any)._configManager = { loadConfiguration: async () => ({ requiresRestart: false }) }
+			;(manager as any)._cacheManager = {}
+			;(manager as any)._serviceFactory = {} // left behind by the failure
+			vi.spyOn(manager, "isFeatureEnabled", "get").mockReturnValue(true)
+			vi.spyOn(manager, "isWorkspaceEnabled", "get").mockReturnValue(true)
+			const recreate = vi.spyOn(manager as any, "_recreateServices").mockRejectedValue(new Error("no dimension"))
+
+			await expect(manager.initialize({} as any)).rejects.toThrow("no dimension")
+			expect(recreate).toHaveBeenCalledTimes(1)
+		})
+
 		it("should validate embedder during _recreateServices when validation succeeds", async () => {
 			// Arrange
 			mockServiceFactoryInstance.validateEmbedder.mockResolvedValue({ valid: true })

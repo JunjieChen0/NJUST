@@ -54,7 +54,7 @@ const answerRead = (requestId = lastRequestId()) =>
 describe("FileChangesPanel", () => {
 	beforeEach(() => vi.clearAllMocks())
 
-	it("keeps a file open during a task, reads it again after an edit, and closes it with the task", () => {
+	it("keeps a file open during a task, reads it again after each message, and closes it with the task", () => {
 		const { rerender } = render(<FileChangesPanel clineMessages={[task(1), edit(2)]} />)
 		fireEvent.click(screen.getByText("chat:fileChangesInConversation.header"))
 		fireEvent.click(screen.getByTestId("file-row"))
@@ -63,11 +63,12 @@ describe("FileChangesPanel", () => {
 
 		rerender(<FileChangesPanel clineMessages={[task(1), edit(2), task(3)]} />)
 		expect(screen.getByTestId("file-row")).toHaveAttribute("data-expanded", "true")
-		expect(reads()).toBe(1)
+		// An edit is listed before the file is written; the next message comes after that
+		expect(reads()).toBe(2)
 
 		rerender(<FileChangesPanel clineMessages={[task(1), edit(2), task(3), edit(4)]} />)
 		expect(screen.getByTestId("file-row")).toHaveAttribute("data-expanded", "true")
-		expect(reads()).toBe(2)
+		expect(reads()).toBe(3)
 
 		rerender(<FileChangesPanel clineMessages={[task(9), edit(10)]} />)
 		expect(screen.getByTestId("file-row")).toHaveAttribute("data-expanded", "false")

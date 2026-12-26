@@ -6,6 +6,7 @@ vi.mock("@modelcontextprotocol/sdk/client/sse.js", () => ({
 		this.options = options
 		this.onerror = null
 		this.onclose = null
+		this.start = vi.fn(() => new Promise(() => {}))
 	}),
 }))
 
@@ -102,6 +103,16 @@ describe("SseTransportStrategy", () => {
 
 		await vi.advanceTimersByTimeAsync(1)
 		expect(captured?.signal?.aborted).toBe(true)
+	})
+
+	it("gives up on a server that never sends its endpoint", async () => {
+		const transport = await strategy.createTransport("testServer", { url: "https://example.test/sse" }, callbacks)
+		vi.useFakeTimers()
+
+		const result = expect(transport.start()).rejects.toThrow("testServer")
+
+		await vi.advanceTimersByTimeAsync(15_000)
+		await result
 	})
 
 	it("reports transport errors through the callback", async () => {

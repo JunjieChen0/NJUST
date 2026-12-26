@@ -1,12 +1,7 @@
-import { useCallback, useState, useEffect, useRef } from "react"
+import { useCallback, useState } from "react"
 import { VSCodeTextField, VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 
-import {
-	type ProviderSettings,
-	type OrganizationAllowList,
-	type ExtensionMessage,
-	type RouterModels,
-} from "@njust-ai/types"
+import { type ProviderSettings, type OrganizationAllowList, type RouterModels } from "@njust-ai/types"
 import { litellmDefaultModelId } from "@njust-ai/core/providers"
 
 import { useAppTranslation } from "@src/i18n/TranslationContext"
@@ -19,7 +14,9 @@ type LiteLLMProps = {
 	apiConfiguration: ProviderSettings
 	setApiConfigurationField: (field: keyof ProviderSettings, value: ProviderSettings[keyof ProviderSettings]) => void
 	routerModels?: RouterModels
-	refetchRouterModels: () => Promise<{ isError: boolean }>
+	refetchRouterModels: () => Promise<{ isError: boolean; data?: { refreshError?: string } }>
+	/** Why the last request for the models of this address failed */
+	routerModelsError?: string
 	organizationAllowList: OrganizationAllowList
 	modelValidationError?: string
 	simplifySettings?: boolean
@@ -30,6 +27,7 @@ export const LiteLLM = ({
 	setApiConfigurationField,
 	routerModels,
 	refetchRouterModels,
+	routerModelsError,
 	organizationAllowList,
 	modelValidationError,
 	simplifySettings,
@@ -37,24 +35,8 @@ export const LiteLLM = ({
 	const { t } = useAppTranslation()
 	const [refreshStatus, setRefreshStatus] = useState<"idle" | "loading" | "success" | "error">("idle")
 	const [refreshError, setRefreshError] = useState<string | undefined>()
-	const litellmErrorJustReceived = useRef(false)
-
-	useEffect(() => {
-		// The reason of a failure; the models themselves come with `routerModels`.
-		const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
-			const message = event.data
-			if (message.type === "singleRouterModelFetchResponse" && message.values?.provider === "litellm") {
-				litellmErrorJustReceived.current = true
-				setRefreshStatus("error")
-				setRefreshError(message.error)
-			}
-		}
-
-		window.addEventListener("message", handleMessage)
-		return () => {
-			window.removeEventListener("message", handleMessage)
-		}
-	}, [])
+	// The first load has no refresh status, but can fail as well
+	const status = refreshStatus === "idle" && routerModelsError ? "error" : refreshStatus
 
 	const handleInputChange = useCallback(
 		<K extends keyof ProviderSettings, E>(
@@ -68,7 +50,6 @@ export const LiteLLM = ({
 	)
 
 	const handleRefreshModels = useCallback(async () => {
-		litellmErrorJustReceived.current = false // Reset flag on new refresh action
 		setRefreshStatus("loading")
 		setRefreshError(undefined)
 
@@ -81,8 +62,8 @@ export const LiteLLM = ({
 			return
 		}
 
-		const { isError } = await refetchRouterModels()
-		setRefreshStatus(isError || litellmErrorJustReceived.current ? "error" : "success")
+		const { isError, data } = await refetchRouterModels()
+		setRefreshStatus(isError || data?.refreshError ? "error" : "success")
 	}, [apiConfiguration, refetchRouterModels, setRefreshStatus, setRefreshError, t])
 
 	return (
@@ -132,9 +113,9 @@ export const LiteLLM = ({
 			{refreshStatus === "success" && (
 				<div className="text-sm text-vscode-foreground">{t("settings:providers.refreshModels.success")}</div>
 			)}
-			{refreshStatus === "error" && (
+			{status === "error" && (
 				<div className="text-sm text-vscode-errorForeground">
-					{refreshError || t("settings:providers.refreshModels.error")}
+					{refreshError || routerModelsError || t("settings:providers.refreshModels.error")}
 				</div>
 			)}
 			<ModelPicker

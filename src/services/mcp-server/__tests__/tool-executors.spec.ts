@@ -344,6 +344,22 @@ describe("symlink escape prevention", () => {
 		)
 	})
 
+	it("changes nothing when one block of a diff does not match", async () => {
+		await setupDirs()
+		const file = path.join(workspaceCwd, "a.txt")
+		await fs.writeFile(file, "first\nsecond\n", "utf-8")
+		const block = (search: string, replace: string) =>
+			`<<<<<<< SEARCH\n${search}\n=======\n${replace}\n>>>>>>> REPLACE\n`
+
+		await expect(
+			execApplyDiff(workspaceCwd, {
+				path: "a.txt",
+				diff: block("first", "changed") + block("missing text", "x"),
+			}),
+		).rejects.toThrow("nothing was changed")
+		expect(await fs.readFile(file, "utf-8")).toBe("first\nsecond\n")
+	})
+
 	it("rejects apply_diff through symlink to outside directory", async () => {
 		await setupDirs()
 		const outsideDir = path.join(tempDir, "outside")

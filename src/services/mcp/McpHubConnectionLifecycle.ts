@@ -72,6 +72,11 @@ function isSameConfig(storedConfig: string, config: McpServerConfig): boolean {
 	return deepEqual(JSON.parse(storedConfig), JSON.parse(JSON.stringify(config)))
 }
 
+/** A server that did not start gets another chance when the settings are loaded again. */
+function hasFailed(connection: McpLifecycleConnection): boolean {
+	return connection.type === "disconnected" && !connection.server.disabled
+}
+
 async function reconcileConnections(
 	hub: McpConnectionLifecycleHost,
 	newServers: Record<string, unknown>,
@@ -109,7 +114,7 @@ async function reconcileConnections(
 			} catch (error) {
 				hub.showErrorMessage(`Failed to connect to new MCP server ${name}`, error)
 			}
-		} else if (!isSameConfig(currentConnection.server.config, validatedConfig)) {
+		} else if (hasFailed(currentConnection) || !isSameConfig(currentConnection.server.config, validatedConfig)) {
 			try {
 				await hub.deleteConnection(name, source)
 				await hub.connectToServer(name, validatedConfig, source)
@@ -144,6 +149,9 @@ export async function restartConnectionWithHub(
 			connection.server.error = ""
 			await hub.notifyWebviewOfServerChanges()
 			await delay(500) // artificial delay to show user that server is restarting
+
+			// Disabled, changed or deleted in the meantime
+			if (hub.findConnection(serverName, connection.server.source)?.server !== connection.server) return
 
 			try {
 				await hub.deleteConnection(serverName, connection.server.source)

@@ -11,7 +11,12 @@ import {
 import { vscode } from "@src/utils/vscode"
 
 type UseRouterModelsOptions = { provider?: string; enabled?: boolean; configuration?: ProviderSettings }
-type CatalogResponse = { models: RouterModels; catalog?: ModelCatalogStatus }
+type CatalogResponse = {
+	models: RouterModels
+	catalog?: ModelCatalogStatus
+	/** Why the server refused, when `models` are only the last known ones */
+	refreshError?: string
+}
 let requestSequence = 0
 
 export function getRouterModels(
@@ -21,6 +26,7 @@ export function getRouterModels(
 ): Promise<CatalogResponse> {
 	return new Promise((resolve, reject) => {
 		const requestId = "models-" + ++requestSequence
+		let refreshError: string | undefined
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
 			signal?.removeEventListener("abort", aborted)
@@ -37,6 +43,10 @@ export function getRouterModels(
 		}, 15000)
 		const handler = (event: MessageEvent<ExtensionMessage>) => {
 			const message = event.data
+			if (message.type === "singleRouterModelFetchResponse" && message.values?.requestId === requestId) {
+				refreshError = message.error
+				return
+			}
 			if (
 				message.type !== "routerModels" ||
 				message.values?.provider !== provider ||
@@ -51,6 +61,7 @@ export function getRouterModels(
 			resolve({
 				models: message.routerModels,
 				catalog: provider ? message.routerModelCatalogs?.[provider as RouterProvider] : undefined,
+				refreshError,
 			})
 		}
 		window.addEventListener("message", handler)
@@ -110,6 +121,7 @@ export const useRouterModels = (opts: UseRouterModelsOptions = {}) => {
 		...query,
 		data: ready ? query.data?.models : undefined,
 		catalog: ready ? query.data?.catalog : undefined,
+		refreshError: ready ? query.data?.refreshError : undefined,
 		isLoading: opts.enabled !== false && (!ready || query.isLoading),
 		isError: Boolean(identityError) || query.isError,
 		error: identityError ?? query.error,

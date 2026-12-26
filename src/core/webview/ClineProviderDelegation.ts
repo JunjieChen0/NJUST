@@ -20,7 +20,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 export interface IDelegationHost {
 	getCurrentTask(): Task | undefined
 	log(message: string): void
-	stack: { pop(options?: { skipDelegationRepair?: boolean }): Promise<void> }
+	stack: { pop(options?: { skipDelegationRepair?: boolean; keepPausedParent?: boolean }): Promise<void> }
 	handleModeSwitch(mode: string): Promise<void>
 	restoreTaskModeAndProfile(historyItem: Pick<HistoryItem, "id" | "mode" | "apiConfigName">): Promise<void>
 	createTask(text: string, images?: string[], parentTask?: Task, options?: unknown): Promise<Task>
@@ -390,7 +390,7 @@ export async function reopenParentFromDelegationWithProvider(
 	const completedChildRuntimeSnapshot = completedChildPolicy?.getEvalRuntimeSnapshot()
 	const completedChildBuildOutput = completedChildPolicy?.getRecentBuildFailureOutput()
 	if (current?.taskId === childTaskId) {
-		await provider.stack.pop()
+		await provider.stack.pop({ keepPausedParent: true })
 	}
 
 	// 4) Update child metadata to "completed" status.
