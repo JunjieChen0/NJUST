@@ -89,9 +89,21 @@ class Foo<T> { var x = "oops<a>b" }
 		['@When[os == "Linux"] public static func init2(): Unit {}', "init2", ["static"], undefined],
 		["/* n */ @Test public func Test<T>(): Unit {}", "Test", [], "<T>"],
 		["@TestCase[x in [1, 2]] public func testSum(x: Int64) {}", "testSum", [], undefined],
-	])("reads %s behind its annotations", (line, name, modifiers, typeParams) => {
-		expect(parseCangjieDefinitions(line)).toMatchObject([{ kind: "func", name }])
+		["public class `type`<T> {}", "type", [], "<T>"],
+	])("reads %s", (line, name, modifiers, typeParams) => {
+		expect(parseCangjieDefinitions(line)).toMatchObject([{ name }])
 		expect(extractCangjieDeclarationMeta([line], 0, name)).toEqual({ visibility: "public", modifiers, typeParams })
+	})
+
+	it("reads a declaration behind the end of a comment that starts on another line", () => {
+		const lines = ["/*", " * don't wrap {T}", " * isn't { */ public class Foo<T> <: Bar {", "}"]
+		const [foo] = parseCangjieDefinitions(lines.join("\n"))
+		expect(extractCangjieDeclarationMeta(lines, foo!.startLine, "Foo")).toEqual({
+			visibility: "public",
+			modifiers: [],
+			typeParams: "<T>",
+		})
+		expect(computeCangjieSignature(lines, foo!)).toBe("public class Foo<T> <: Bar")
 	})
 
 	it("joins multi-line type parameter lists after the name", () => {

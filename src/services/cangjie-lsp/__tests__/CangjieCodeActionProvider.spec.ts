@@ -103,11 +103,25 @@ describe("CangjieCodeActionProvider", () => {
 		})
 
 		it("does not create import when package already imported", () => {
-			for (const line of ["import std.collection.*", "import std.collection.{HashMap, ArrayList}"]) {
+			for (const line of [
+				"import std.collection.*",
+				"import std.collection.{HashMap, ArrayList}",
+				"public import std.collection.ArrayList",
+				"import {std.fs.File, std.collection.ArrayList}",
+			]) {
 				const doc = makeDoc([line, "ArrayList"])
 				const diag = makeDiagnostic(1, "cannot find `ArrayList`")
 				const result = provider.provideCodeActions(doc, diag.range, { diagnostics: [diag] } as any, {} as any)
 				expect(result.filter((a: any) => a.title?.includes("std.collection"))).toEqual([])
+			}
+		})
+
+		it("creates import when the symbol is imported under another name only", () => {
+			for (const line of ["import std.collection.ArrayList as L", "import std.collection.{ArrayList as L}"]) {
+				const doc = makeDoc([line, "ArrayList"])
+				const diag = makeDiagnostic(1, "cannot find `ArrayList`")
+				const result = provider.provideCodeActions(doc, diag.range, { diagnostics: [diag] } as any, {} as any)
+				expect(result.filter((a: any) => a.title?.includes("std.collection"))).toHaveLength(1)
 			}
 		})
 

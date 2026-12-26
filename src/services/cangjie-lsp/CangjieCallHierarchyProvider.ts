@@ -46,7 +46,8 @@ export class CangjieCallHierarchyProvider implements vscode.CallHierarchyProvide
 		)
 		const byCaller = new Map<SymbolEntry, vscode.Range[]>()
 		for (const ref of this.index.findReferences(item.name, item.uri)) {
-			if (declarations.has(`${ref.filePath}:${ref.line}`)) continue
+			// Only the first one in its line is the declaration; a short recursive function follows with calls.
+			if (declarations.delete(`${ref.filePath}:${ref.line}`)) continue
 			const caller = this.findEnclosingCallable(ref.filePath, ref.line)
 			if (!caller) continue
 			const range = new vscode.Range(ref.line, ref.column, ref.line, ref.column + item.name.length)
@@ -72,10 +73,17 @@ export class CangjieCallHierarchyProvider implements vscode.CallHierarchyProvide
 		const rangesByName = new Map<string, vscode.Range[]>()
 		const endLine = Math.min(item.range.end.line, document.lineCount)
 		const lines = maskCangjieSource(document.getText()).split("\n")
-		for (let line = item.range.start.line; line < endLine; line++) {
+		const startLine = item.range.start.line
+		let isDeclarationSeen = false
+		for (let line = startLine; line < endLine; line++) {
+			// A nested function has calls of its own
+			if ((this.findEnclosingCallable(item.uri.fsPath, line)?.startLine ?? startLine) !== startLine) continue
 			for (const match of (lines[line] ?? "").matchAll(CALL_RE)) {
 				const name = match[1]!
-				if (line === item.range.start.line && name === item.name) continue
+				if (line === startLine && name === item.name && !isDeclarationSeen) {
+					isDeclarationSeen = true
+					continue
+				}
 				const range = new vscode.Range(line, match.index, line, match.index + name.length)
 				rangesByName.set(name, [...(rangesByName.get(name) ?? []), range])
 			}

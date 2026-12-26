@@ -1,5 +1,6 @@
 import * as vscode from "vscode"
 import { parseCangjieDefinitions } from "../../services/tree-sitter/cangjieParser"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import { findNameColumn } from "./nameColumn"
 
 /** Types the compiler gives a declaration whose whole initializer is one literal. */
@@ -30,10 +31,12 @@ export class CangjieInlayHintsProvider implements vscode.InlayHintsProvider {
 		if (token.isCancellationRequested) return []
 
 		const hints: vscode.InlayHint[] = []
-		for (const def of parseCangjieDefinitions(document.getText())) {
+		const content = document.getText()
+		const codeLines = maskCangjieSource(content).split("\n")
+		for (const def of parseCangjieDefinitions(content)) {
 			if (def.kind !== "var" && def.kind !== "let") continue
 			const lineText = document.lineAt(def.startLine).text
-			const column = findNameColumn(lineText, def.name)
+			const column = findNameColumn(codeLines[def.startLine] ?? "", def.name)
 			if (column === -1) continue
 			const isQuoted = lineText[column - 1] === "`"
 			const nameEnd = column + def.name.length + (isQuoted ? 1 : 0)

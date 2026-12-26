@@ -657,6 +657,34 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		vi.useRealTimers()
 	})
 
+	it("reports nothing about a start that fails while it is being stopped", async () => {
+		mockExistsSync.mockReturnValue(true)
+		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })
+		let failStarting = (_error: Error) => {}
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			const starting = new Promise<void>((_, reject) => (failStarting = reject))
+			return asMock<LanguageClient>({
+				state: 3 /* Starting */,
+				start: vi.fn(() => starting),
+				isRunning: vi.fn().mockReturnValue(false),
+				onDidChangeState: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+			})
+		})
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		const states: string[] = []
+		client.onStateChange((state) => states.push(state))
+		vi.mocked(vscode.window.showErrorMessage).mockClear()
+		const starting = client.start()
+		await Promise.resolve()
+
+		const stopping = client.stop()
+		failStarting(new Error("wrong executable"))
+		await Promise.all([starting, stopping])
+
+		expect(states).toEqual(["starting", "stopped"])
+		expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
+	})
+
 	it("leaves one server behind when restarts overlap, and none after dispose", async () => {
 		mockExistsSync.mockReturnValue(true)
 		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })

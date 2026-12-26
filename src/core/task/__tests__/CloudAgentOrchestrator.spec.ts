@@ -884,7 +884,12 @@ describe("CloudAgentOrchestrator", () => {
 
 			await orch.run("hello")
 
-			expect(host.ask).toHaveBeenCalledWith("tool", '{"tool":"write_file","path":"a.ts","content":"x"}', false)
+			expect(host.ask).toHaveBeenCalledWith(
+				"tool",
+				'{"tool":"write_file","path":"a.ts","content":"x"}',
+				false,
+				false,
+			)
 			expect(executeDeferredToolCall).toHaveBeenCalledWith(
 				"/test/workspace",
 				{ call_id: "c1", tool: "write_file", arguments: { path: "a.ts", content: "x" } },
@@ -953,6 +958,30 @@ describe("CloudAgentOrchestrator", () => {
 					is_error: true,
 				},
 			])
+		})
+
+		it("marks high-risk commands and writes to protected files, so that they are not approved automatically", async () => {
+			mockClientInstance.deferredStart.mockResolvedValueOnce({
+				run_id: "run-1",
+				status: "pending",
+				pending_tools: [
+					{ call_id: "c1", tool: "execute_command", arguments: { command: "rm a.txt" } },
+					{ call_id: "c2", tool: "write_file", arguments: { path: ".rooignore", content: "" } },
+				],
+			})
+			mockClientInstance.deferredResume.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
+			const host = createMockHost({
+				ask: vi.fn().mockResolvedValue({ response: "noButtonClicked" }),
+				rooProtectedController: asMock<ICloudAgentHost["rooProtectedController"]>({
+					isWriteProtected: () => true,
+				}),
+			})
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			const [command, write] = vi.mocked(host.ask).mock.calls
+			expect(command).toEqual(["command", expect.stringMatching(/^\[High risk\][^]*\nrm a\.txt\n/), false, true])
+			expect(write).toEqual(["tool", expect.any(String), false, true])
 		})
 
 		it("rejects deferred execute_command when .rooignore blocks it", async () => {
@@ -1670,7 +1699,7 @@ describe("CloudAgentOrchestrator", () => {
 
 			await orch.run("hello")
 
-			expect(host.ask).toHaveBeenCalledWith("tool", expect.any(String), false)
+			expect(host.ask).toHaveBeenCalledWith("tool", expect.any(String), false, false)
 		})
 
 		it("skips op when user rejects", async () => {
@@ -1852,8 +1881,9 @@ describe("CloudAgentOrchestrator", () => {
 				"tool",
 				expect.stringContaining('"tool":"workspace_ops_batch"'),
 				false,
+				false,
 			)
-			expect(host.ask).toHaveBeenCalledWith("tool", expect.stringContaining('"a.ts"'), false)
+			expect(host.ask).toHaveBeenCalledWith("tool", expect.stringContaining('"a.ts"'), false, false)
 			expect(applyCloudWorkspaceOps).not.toHaveBeenCalled()
 		})
 

@@ -305,7 +305,7 @@
 			"label": "執行命令",
 			"description": "無需核准即可自動執行允許的終端機命令",
 			"allowedCommands": "允許自動執行的命令",
-			"allowedCommandsDescription": "啟用「始終核准執行」時，可自動執行的命令前綴。新增 * 可允許所有命令（請謹慎使用）。",
+			"allowedCommandsDescription": "啟用「始終核准執行」時，可自動執行的命令前綴。新增 * 可允許所有命令（請謹慎使用）；刪除檔案、網路連線等高風險命令仍會詢問，除非單獨列出。",
 			"deniedCommands": "拒絕的命令",
 			"deniedCommandsDescription": "將自動拒絕且不詢問核准的命令前綴。若與允許的命令衝突，將以最長前綴比對優先。新增 * 可拒絕所有命令。",
 			"commandPlaceholder": "輸入命令前綴（例如 'git '）",

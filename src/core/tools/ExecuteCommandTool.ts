@@ -258,13 +258,15 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 			}
 
 			await reportProgress?.({ icon: "terminal", text: "Waiting for command approval" })
-			const approvalMessage =
-				safetyCheck.requiresConfirmation && (!isBypassMode || requiresConfirmationEvenInBypass)
-					? formatHighRiskPrompt(canonicalCommand, safetyCheck.reasons)
-					: canonicalCommand
-
 			if (!isBypassMode || requiresConfirmationEvenInBypass) {
-				const didApprove = await askApproval("command", approvalMessage)
+				const didApprove = safetyCheck.requiresConfirmation
+					? await askApproval(
+							"command",
+							formatHighRiskPrompt(canonicalCommand, safetyCheck.reasons),
+							undefined,
+							true,
+						)
+					: await askApproval("command", canonicalCommand)
 				if (!didApprove) {
 					return
 				}

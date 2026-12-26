@@ -244,6 +244,8 @@ function getLanguageClientDiagnostics(client: LanguageClient): vscode.Diagnostic
 
 export class CangjieLspClient {
 	private client: LanguageClient | undefined
+	/** Clients whose start, when it ends late, no longer matters */
+	private readonly stoppedClients = new WeakSet<LanguageClient>()
 	private readonly _lspOutputChannel: vscode.OutputChannel
 	private configChangeDisposable: vscode.Disposable | undefined
 	private lazyStartDisposable: vscode.Disposable | undefined
@@ -384,6 +386,9 @@ export class CangjieLspClient {
 			return
 		}
 
+		// Before starting, which a change of the settings or stop() can interrupt
+		this.attachCangjieLspConfigListener()
+
 		const hasOpenCangjieFile = vscode.workspace.textDocuments.some(
 			(doc) => doc.languageId === CANGJIE_LANGUAGE_ID || doc.fileName.endsWith(".cj"),
 		)
@@ -401,8 +406,6 @@ export class CangjieLspClient {
 				}
 			})
 		}
-
-		this.attachCangjieLspConfigListener()
 	}
 
 	private findCjpmRoot(): string | undefined {
@@ -559,7 +562,7 @@ export class CangjieLspClient {
 		const startTime = Date.now()
 		try {
 			await client.start()
-			if (this.isDisposed || this.client !== client) return // stopClient() stops it
+			if (this.isDisposed || this.stoppedClients.has(client)) return // stopClient() stops it
 			const elapsed = Date.now() - startTime
 			this.extensionOutputChannel.appendLine(`[Perf] LSP server started in ${elapsed}ms`)
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Server started successfully.")
@@ -569,7 +572,7 @@ export class CangjieLspClient {
 		} catch (error) {
 			const message = getErrorMessage(error)
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Failed to start server: ${message}`)
-			if (this.isDisposed || this.client !== client) return
+			if (this.isDisposed || this.stoppedClients.has(client)) return
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
 			this.client = undefined
 			this.setState("error", message)
@@ -661,9 +664,14 @@ export class CangjieLspClient {
 
 	/** Waits a limited time: a server that never finishes starting must not block a restart or the shutdown. */
 	private async stopClient(client: LanguageClient): Promise<void> {
+		this.stoppedClients.add(client)
 		const stopping = (async () => {
 			// A server that is still starting cannot be stopped; start() returns the attempt in progress.
-			if (client.state === State.Starting) await client.start()
+			if (client.state === State.Starting) {
+				await client.start().catch((error: unknown) => {
+					logger.debug("CangjieLspClient", "server failed to start while being stopped", error)
+				})
+			}
 			if (client.isRunning()) await client.stop()
 		})()
 		let timer: NodeJS.Timeout | undefined

@@ -269,6 +269,28 @@ function withoutAnnotations(maskedLine: string): string {
 	}
 }
 
+interface MaskedLines {
+	/** Without comments and literals */
+	code: string[]
+	/** Without comments only */
+	text: string[]
+}
+
+const maskedLinesCache = new WeakMap<string[], MaskedLines>()
+
+/** The lines of a whole file, as a comment or string can start long before the line of a declaration. */
+function getMaskedLines(lines: string[]): MaskedLines {
+	const cached = maskedLinesCache.get(lines)
+	if (cached) return cached
+	const source = lines.join("\n")
+	const masked = {
+		code: maskCangjieSource(source).split("\n"),
+		text: maskCangjieSource(source, { keepLiterals: true }).split("\n"),
+	}
+	maskedLinesCache.set(lines, masked)
+	return masked
+}
+
 /**
  * Parse leading visibility / modifiers on the declaration start line, and `<...>` after `name`
  * using up to {@link SIGNATURE_SCAN_MAX_LINES_TYPE} lines (multi-line generic bounds; string/comment-safe).
@@ -278,10 +300,11 @@ export function extractCangjieDeclarationMeta(
 	startLine: number,
 	name: string,
 ): CangjieDeclarationMeta {
-	const line = lines[startLine] ?? ""
+	const { code } = getMaskedLines(lines)
+	const line = code[startLine] ?? ""
 	const modifiers: string[] = []
 	let visibility: CangjieSymbolVisibility = "internal"
-	let s = withoutAnnotations(maskCangjieSource(line)).trimStart()
+	let s = withoutAnnotations(line).trimStart()
 	for (;;) {
 		const m = s.match(LEADING_DECL_MODIFIER_RE)
 		if (!m) break
@@ -298,8 +321,9 @@ export function extractCangjieDeclarationMeta(
 	const nameIdx = findNameColumn(line, name)
 	if (nameIdx >= 0) {
 		const lastLine = Math.min(startLine + SIGNATURE_SCAN_MAX_LINES_TYPE - 1, lines.length - 1)
-		const buffer = lines.slice(startLine, lastLine + 1).join("\n")
+		const buffer = code.slice(startLine, lastLine + 1).join("\n")
 		let pos = nameIdx + name.length
+		if (buffer[pos] === "`") pos++
 		while (pos < buffer.length && /\s/.test(buffer[pos]!)) pos++
 		if (pos < buffer.length && buffer[pos]! === "<") {
 			const close = findClosingAngleBracketIndex(buffer, pos)
@@ -455,7 +479,8 @@ export function computeCangjieSignature(
 	lines: string[],
 	def: Pick<CangjieDef, "kind" | "startLine" | "endLine">,
 ): string {
-	const first = lines[def.startLine]?.trim() ?? ""
+	const { code, text } = getMaskedLines(lines)
+	const first = text[def.startLine]?.trim() ?? ""
 	if (!first) return ""
 
 	const multilineFuncKinds: CangjieDefKind[] = ["func", "macro", "main"]
@@ -471,8 +496,11 @@ export function computeCangjieSignature(
 	}
 
 	const lastLine = Math.min(def.startLine + maxScan - 1, def.endLine, lines.length - 1)
-	const source = lines.slice(def.startLine, lastLine + 1).join("\n")
-	const header = maskCangjieSource(source, { keepLiterals: true }).slice(0, findBodyStart(maskCangjieSource(source)))
+	const bodyStart = findBodyStart(code.slice(def.startLine, lastLine + 1).join("\n"))
+	const header = text
+		.slice(def.startLine, lastLine + 1)
+		.join("\n")
+		.slice(0, bodyStart)
 	return header.replace(/\s+/g, " ").trim() || first
 }
 

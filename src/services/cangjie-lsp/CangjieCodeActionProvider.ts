@@ -1,7 +1,7 @@
 import * as vscode from "vscode"
 import { inferCangjiePackageFromSrcLayout } from "./cangjieSourceLayout"
 import { t } from "../../i18n"
-import { escapeRegExp } from "../../core/tools/editMatching"
+import { extractCangjieImports } from "./cangjieImportPaths"
 
 interface QuickFixPattern {
 	pattern: RegExp
@@ -73,10 +73,11 @@ function findLetDeclarationForSymbol(
 	return null
 }
 
-/** Whether the source already has `import pkg.*`, `import pkg.Symbol` or `import pkg.{..., Symbol}`. */
+/** Whether the source already imports the symbol under its own name. */
 function importsSymbol(source: string, pkg: string, symbolName: string): boolean {
-	const prefix = `^\\s*import\\s+${escapeRegExp(pkg)}\\.`
-	return new RegExp(`${prefix}(?:\\*|${symbolName}\\b|\\{[^}]*\\b${symbolName}\\b)`, "m").test(source)
+	return extractCangjieImports(source).some(
+		({ path, alias }) => !alias && (path === `${pkg}.*` || path === `${pkg}.${symbolName}`),
+	)
 }
 
 function inferReturnValue(returnType: string | null): string {

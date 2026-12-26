@@ -22,6 +22,7 @@ export interface ICloudAgentHost {
 		type: ClineAsk,
 		text?: string,
 		partial?: boolean,
+		isProtected?: boolean,
 	): Promise<{
 		response: ClineAskResponse
 		text?: string

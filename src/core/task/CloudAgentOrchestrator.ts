@@ -15,6 +15,8 @@ import type { CloudAgentProfile } from "../../services/cloud-agent/types/profile
 import type { ICloudAgentClient, ICloudAgentService } from "../../services/cloud-agent/interfaces/ICloudAgentService"
 import { CloudAgentService } from "../../services/cloud-agent/CloudAgentService"
 import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
+import { formatHighRiskPrompt } from "../auto-approval"
+import { checkCommandSafety } from "../tools/helpers/commandSafety"
 import { AskIgnoredError } from "./AskIgnoredError"
 import { NJUST_AIEventName } from "@njust-ai/types"
 import { getErrorMessage } from "../../shared/error-utils"
@@ -763,13 +765,17 @@ export class CloudAgentOrchestrator {
 		return undefined
 	}
 
+	/** Asks for an approval and shows what the user wrote with the answer. */
 	private async askUser(...args: Parameters<ICloudAgentHost["ask"]>): ReturnType<ICloudAgentHost["ask"]> {
 		const askedAt = Date.now()
+		let answer: Awaited<ReturnType<ICloudAgentHost["ask"]>>
 		try {
-			return await this.host.ask(...args)
+			answer = await this.host.ask(...args)
 		} finally {
 			this.lifecycleGuard?.excludeTime(Date.now() - askedAt)
 		}
+		if (answer.text) await this.host.say("user_feedback", answer.text, answer.images)
+		return answer
 	}
 
 	private async approveDeferredToolCall(
@@ -785,9 +791,6 @@ export class CloudAgentOrchestrator {
 		const readApproval = behavior.confirmDeferredReadTools ? buildDeferredReadApproval(call) : undefined
 		if (readApproval) {
 			const askResult = await this.askUser("tool", JSON.stringify(readApproval), false)
-			if (askResult.text) {
-				await this.host.say("user_feedback", askResult.text, askResult.images)
-			}
 			if (askResult.response !== "yesButtonClicked") {
 				return {
 					call_id: call.call_id,
@@ -811,10 +814,7 @@ export class CloudAgentOrchestrator {
 			const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
 				isWriteProtected,
 			})
-			const askResult = await this.askUser("tool", toolJson, false)
-			if (askResult.text) {
-				await this.host.say("user_feedback", askResult.text, askResult.images)
-			}
+			const askResult = await this.askUser("tool", toolJson, false, isWriteProtected)
 			if (askResult.response !== "yesButtonClicked") {
 				return {
 					call_id: call.call_id,
@@ -839,10 +839,10 @@ export class CloudAgentOrchestrator {
 				}
 			}
 
-			const askResult = await this.askUser("command", command, false)
-			if (askResult.text) {
-				await this.host.say("user_feedback", askResult.text, askResult.images)
-			}
+			const safety = checkCommandSafety(command)
+			const askResult = safety.requiresConfirmation
+				? await this.askUser("command", formatHighRiskPrompt(command, safety.reasons), false, true)
+				: await this.askUser("command", command, false)
 			if (askResult.response !== "yesButtonClicked") {
 				return {
 					call_id: call.call_id,
@@ -1020,11 +1020,8 @@ export class CloudAgentOrchestrator {
 
 				let response: ClineAskResponse
 				try {
-					const askResult = await this.askUser("tool", toolJson, false)
+					const askResult = await this.askUser("tool", toolJson, false, isWriteProtected)
 					response = askResult.response
-					if (askResult.text) {
-						await this.host.say("user_feedback", askResult.text, askResult.images)
-					}
 				} catch (err) {
 					logger.debug("CloudAgentOrchestrator", "Workspace op approval interrupted", err)
 					if (err instanceof AskIgnoredError) return failed
@@ -1066,13 +1063,13 @@ export class CloudAgentOrchestrator {
 				paths: ops.map((op) => op.path),
 				source: "cloud-agent",
 			})
+			const protections = await Promise.all(
+				ops.map((op) => this.host.rooProtectedController?.isWriteProtected(op.path)),
+			)
 			let batchApproved: ClineAskResponse
 			try {
-				const askResult = await this.askUser("tool", batchSummary, false)
+				const askResult = await this.askUser("tool", batchSummary, false, protections.includes(true))
 				batchApproved = askResult.response
-				if (askResult.text) {
-					await this.host.say("user_feedback", askResult.text, askResult.images)
-				}
 			} catch (err) {
 				logger.debug("CloudAgentOrchestrator", "Workspace batch approval interrupted", err)
 				if (err instanceof AskIgnoredError) return failed

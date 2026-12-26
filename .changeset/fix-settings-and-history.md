@@ -72,3 +72,9 @@
 - Restart the Cangjie language server even when it never finished starting
 - Keep the reasoning state of Gemini when it answers as the fallback of an Anthropic model
 - Find Cangjie declarations behind annotations with nested brackets, keep them public, and read headers that contain comments or raw strings
+- Apply deny rules to a whole command even when its text imitates the high-risk warning
+- List the outgoing calls of a Cangjie function without those of nested functions, and include recursion in one-line functions
+- Recognize re-exported, grouped and renamed Cangjie imports before offering to add an import
+- Ask before a high-risk command, such as deleting a file or connecting to a server, when only the `*` entry allows it
+- Ask before a cloud agent runs a high-risk command or changes a protected file, even with automatic approval
+- Read the modifiers and type parameters of Cangjie declarations that follow a multi-line comment or use a quoted name

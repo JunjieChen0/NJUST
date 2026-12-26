@@ -4,9 +4,9 @@
  */
 import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 
-/** `import a.b.*`, `import a.b.{C, d.*}`, `import {a.b.C, d.*}`, each with an optional access modifier. */
+/** `import a.b.*`, `import a.B as C`, `import a.b.{C, d.*}`, `import {a.b.C, d.*}`, each with an optional access modifier. */
 const IMPORT_RE =
-	/^[ \t]*(?:(?:public|protected|internal|private)[ \t]+)?import[ \t]+(?:([\w.]+(?:\*)?)[ \t]*)?(\{[^}]*\})?/gm
+	/^[ \t]*(?:(?:public|protected|internal|private)[ \t]+)?import[ \t]+(?:([\w.]+(?:\*)?)[ \t]*)?(\{[^}]*\}|as[ \t]+\w+)?/gm
 const FROM_IMPORT_RE = /^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+/gm
 
 const PACKAGE_RE = /^\s*(?:(?:public|protected|internal)\s+)?(?:macro\s+)?package\s+([\w.]+)/m
@@ -69,17 +69,18 @@ export function rewriteImportGroups(source: string, mapPath: (path: string) => s
 	return edits
 }
 
+/** Every imported path, such as `a.b.*` or `a.B`; `alias` is empty unless it is renamed. */
+export function extractCangjieImports(source: string): Array<{ path: string; alias: string }> {
+	return [...maskCangjieSource(source).matchAll(IMPORT_RE)].flatMap(([, importPath, rest = ""]) => {
+		if (!rest.startsWith("{")) return importPath ? [{ path: importPath, alias: rest }] : []
+		const prefix = importPath ? `${importPath.replace(/\.+$/, "")}.` : ""
+		return parseImportGroup(rest).map(({ path, alias }) => ({ path: prefix + path, alias }))
+	})
+}
+
 /** Package prefixes like `std.io`, `foo.bar` (no trailing dot). */
 export function extractCangjieImportPackagePrefixes(source: string): string[] {
-	const content = maskCangjieSource(source)
-	const packages = [...content.matchAll(IMPORT_RE)].flatMap(([, importPath, braces]) => {
-		if (!braces) return importPath ? packagesOfPath(importPath) : []
-		const prefix = importPath ? `${importPath.replace(/\.+$/, "")}.` : ""
-		return parseImportGroup(braces)
-			.map(({ path }) => prefix + path)
-			.filter((path) => path.includes("."))
-			.flatMap(packagesOfPath)
-	})
-	const legacy = [...content.matchAll(FROM_IMPORT_RE)].map((match) => match[1]!)
+	const packages = extractCangjieImports(source).flatMap(({ path }) => packagesOfPath(path))
+	const legacy = [...maskCangjieSource(source).matchAll(FROM_IMPORT_RE)].map((match) => match[1]!)
 	return [...new Set([...packages, ...legacy])]
 }

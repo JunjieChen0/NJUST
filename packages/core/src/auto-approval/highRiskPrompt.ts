@@ -6,7 +6,7 @@ export function formatHighRiskPrompt(command: string, reasons: string[]): string
 	return `${HEADER}${command}${REASONS}${reasons.join("; ")}`
 }
 
-/** The command in an approval text, which can be the command alone. */
+/** The command in a text made by `formatHighRiskPrompt`. Never use it on other text, which can imitate one. */
 export function getPromptedCommand(text: string): string {
 	if (!text.startsWith(HEADER)) return text
 	const reasonsStart = text.lastIndexOf(REASONS)

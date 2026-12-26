@@ -346,14 +346,13 @@ export class AskDispatcher {
 				defaultAnswer,
 			)
 
-			let responseText = result.value.trim()
-			responseText = this.resolveNumberedSuggestion(responseText, suggestions)
-
+			// The default is an answer, not a number to pick one, even if it looks like that.
 			if (result.timedOut || result.cancelled) {
 				this.outputManager.output(`[Using default: ${defaultAnswer || "(empty)"}]`)
+				this.sendFollowupResponse(defaultAnswer)
+			} else {
+				this.sendFollowupResponse(this.resolveNumberedSuggestion(result.value.trim(), suggestions))
 			}
-
-			this.sendFollowupResponse(responseText)
 			return { handled: true, response: "messageResponse" }
 		}
 

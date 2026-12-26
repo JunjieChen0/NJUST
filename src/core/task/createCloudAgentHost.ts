@@ -5,7 +5,13 @@
 import { EventEmitter } from "events"
 import type { ICloudAgentHost } from "./interfaces/ICloudAgentHost"
 import type { ITaskHost } from "./interfaces/ITaskHost"
-import { NJUST_AIEventName, type TokenUsage, type ToolUsage, type VerificationSummary } from "@njust-ai/types"
+import {
+	NJUST_AIEventName,
+	type ClineAsk,
+	type TokenUsage,
+	type ToolUsage,
+	type VerificationSummary,
+} from "@njust-ai/types"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { t } from "../../i18n"
 import type { CangjieTaskVerification } from "../verification/CangjieTaskVerification"
@@ -33,7 +39,13 @@ interface CloudAgentTaskRef {
 	cangjieVerification?: CangjieTaskVerification
 	cangjieRuntimePolicy?: { noteDelegatedWrites(paths: string[]): void }
 	permissionRuleEngine?: { getMode(): string; isUnattended(): boolean }
-	ask: ICloudAgentHost["ask"]
+	ask(
+		type: ClineAsk,
+		text?: string,
+		partial?: boolean,
+		progressStatus?: import("@njust-ai/types").ToolProgressStatus,
+		isProtected?: boolean,
+	): ReturnType<ICloudAgentHost["ask"]>
 	hostRef: { deref(): ITaskHost | undefined }
 	readonly parentTaskId?: string
 	toolUsage: ToolUsage
@@ -73,7 +85,7 @@ export function createCloudAgentHost(task: CloudAgentTaskRef & EventEmitter): IC
 			}
 			return outcome.action === "allow" ? outcome.summary : task.cangjieVerification.currentSummary()
 		},
-		ask: (type, text?, partial?) => task.ask(type, text, partial),
+		ask: (type, text?, partial?, isProtected?) => task.ask(type, text, partial, undefined, isProtected),
 		emit: (event, ...args) => EventEmitter.prototype.emit.call(task, event, ...args) as boolean,
 		setCurrentRequestAbortController: (ctrl) => {
 			task.currentRequestAbortController = ctrl

@@ -28,6 +28,12 @@ function makeTask() {
 }
 
 describe("createCloudAgentHost.markCompleted", () => {
+	it("passes on that a request must not be approved automatically", async () => {
+		const task = makeTask()
+		await createCloudAgentHost(task).ask("command", "rm a.txt", false, true)
+		expect(task.ask).toHaveBeenCalledWith("command", "rm a.txt", false, undefined, true)
+	})
+
 	it("starts each cloud submission separately from prior completed state", () => {
 		const task = Object.assign(makeTask(), { markCloudRunStarted: vi.fn() })
 		createCloudAgentHost(task).beginRun?.()

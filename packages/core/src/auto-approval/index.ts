@@ -60,6 +60,7 @@ export async function checkAutoApproval({
 	state?: Partial<ExtensionState> & { commandPatternRules?: PatternRule[]; unattendedMode?: boolean }
 	ask: ClineAsk
 	text?: string
+	/** A write to a protected file, or a command whose `text` comes from `formatHighRiskPrompt` */
 	isProtected?: boolean
 }): Promise<CheckAutoApprovalResult> {
 	// Recovery confirmations must not reset retry budgets through automatic approval.
@@ -156,10 +157,11 @@ export async function checkAutoApproval({
 		const patternRules = state.commandPatternRules ?? []
 		// The rules are about the command, not about the warning around a high-risk one. Such a
 		// command can be denied by them, but the user still has to confirm it.
-		const command = getPromptedCommand(text)
+		// The model controls the text, so the text itself cannot tell whether there is a warning.
+		const command = isProtected ? getPromptedCommand(text) : text
 		const patternDecision = matchPatternRules(command, patternRules)
 		if (patternDecision === "deny") return { decision: "deny" }
-		if (patternDecision === "allow" && command === text) return { decision: "approve" }
+		if (patternDecision === "allow" && !isProtected) return { decision: "approve" }
 
 		if (risk === "medium" && state.alwaysAllowExecute !== true) return { decision: "ask" }
 
@@ -167,12 +169,12 @@ export async function checkAutoApproval({
 			const decision = getCommandDecision(text, state.allowedCommands || [], state.deniedCommands || [])
 
 			if (decision === "auto_approve") {
-				// A bare "*" does not cover irreversible commands; an explicit entry does.
+				// A bare "*" does not cover high-risk and irreversible commands; an explicit entry does.
 				const explicitlyAllowed = (state.allowedCommands || []).filter((entry) => entry.trim() !== "*")
 				const needsConfirmation =
 					state.unattendedMode !== true &&
-					isIrreversibleCommand(text) &&
-					getCommandDecision(text, explicitlyAllowed, state.deniedCommands || []) !== "auto_approve"
+					(isProtected || isIrreversibleCommand(command)) &&
+					getCommandDecision(command, explicitlyAllowed, state.deniedCommands || []) !== "auto_approve"
 				return { decision: needsConfirmation ? "ask" : "approve" }
 			} else if (decision === "auto_deny") {
 				return { decision: "deny" }

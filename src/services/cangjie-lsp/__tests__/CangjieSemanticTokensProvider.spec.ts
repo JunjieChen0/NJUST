@@ -66,6 +66,14 @@ describe("CangjieSemanticTokensProvider", () => {
 		expect(pushedTokens).toHaveLength(0)
 	})
 
+	it("finds a name behind the end of a comment that starts on another line", async () => {
+		mockParseCangjieDefinitions.mockReturnValue([{ kind: "class", name: "Foo", startLine: 1 }])
+		await new CangjieSemanticTokensProvider().provideDocumentSemanticTokens(
+			createMockDocument(["/* note", "don't use */ class Foo {}"]),
+		)
+		expect(pushedTokens).toHaveLength(1)
+	})
+
 	it("generates type token for class definition", async () => {
 		mockParseCangjieDefinitions.mockReturnValue([{ kind: "class", name: "Foo", startLine: 0 }])
 		const provider = new CangjieSemanticTokensProvider()

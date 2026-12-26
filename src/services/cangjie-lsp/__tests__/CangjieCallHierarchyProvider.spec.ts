@@ -34,6 +34,17 @@ const FILES: Record<string, string[]> = {
 		"}",
 	],
 	"/ws/b.cj": ["package demo", "main(): Int64 {", "    return second()", "}"],
+	"/ws/c.cj": [
+		"package other",
+		"func outer(): Int64 {",
+		"    func inner(): Int64 {",
+		"        return leaf()",
+		"    }",
+		"    return leaf()",
+		"}",
+		"func leaf(): Int64 { 1 }",
+		"func fact(n: Int64): Int64 { if (n <= 1) { 1 } else { n * fact(n - 1) } }",
+	],
 }
 
 function documentFor(filePath: string) {
@@ -128,5 +139,21 @@ describe("CangjieCallHierarchyProvider", () => {
 			["helper", 1, 11],
 			["first", 4, 22],
 		])
+	})
+
+	it("leaves the declaration and the calls of a nested function to that function", async () => {
+		const [outer] = await prepare("/ws/c.cj", 1, 6)
+		const calls = await provider.provideCallHierarchyOutgoingCalls(outer!, token)
+		expect(calls.map((call) => [call.to.name, call.fromRanges.map(({ start }) => start.line)])).toEqual([
+			["leaf", [5]],
+		])
+	})
+
+	it("finds the recursive call of a function that fits in one line", async () => {
+		const [fact] = await prepare("/ws/c.cj", 8, 6)
+		const outgoing = await provider.provideCallHierarchyOutgoingCalls(fact!, token)
+		expect(outgoing.map((call) => [call.to.name, call.fromRanges[0]!.start.character])).toEqual([["fact", 58]])
+		const incoming = await provider.provideCallHierarchyIncomingCalls(fact!, token)
+		expect(incoming.map((call) => [call.from.name, call.fromRanges[0]!.start.character])).toEqual([["fact", 58]])
 	})
 })
