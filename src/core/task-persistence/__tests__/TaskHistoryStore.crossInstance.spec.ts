@@ -148,9 +148,28 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		await vi.waitFor(() => expect(asMock<{ pendingIndexWrites: number }>(storeA).pendingIndexWrites).toBe(0))
 		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 200 }))
 		await flushed
-		await new Promise((resolve) => setTimeout(resolve, 50))
+		await asMock<{ walMarkerWork: Promise<void> }>(storeA).walMarkerWork
 
 		await expect(fs.access(path.join(tmpDir, "tasks", "_index.wal"))).resolves.toBeUndefined()
+	})
+
+	it("clears the marker of a written change even if writing the marker takes longer", async () => {
+		await storeA.initialize()
+		const marker = path.join(tmpDir, "tasks", "_index.wal")
+		const internals = asMock<{ getWalPath: () => Promise<string>; walMarkerWork: Promise<void> }>(storeA)
+		let release = () => {}
+		const held = new Promise<void>((resolve) => (release = resolve))
+		vi.spyOn(internals, "getWalPath").mockImplementationOnce(() => held.then(() => marker))
+
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100 }))
+		const flushed = storeA.flushIndex()
+		await new Promise((resolve) => setTimeout(resolve, 200))
+		release()
+		await flushed
+		await internals.walMarkerWork
+		await new Promise((resolve) => setTimeout(resolve, 50))
+
+		await expect(fs.access(marker)).rejects.toThrow()
 	})
 
 	it("prefers the file of a task to an older index entry with the same time", async () => {

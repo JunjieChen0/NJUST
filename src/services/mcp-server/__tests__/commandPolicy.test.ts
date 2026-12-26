@@ -29,6 +29,16 @@ describe("getCommandPolicyError", () => {
 		expect(getCommandPolicyError(`"${cjpm}" build`, ["git log"])).toBeUndefined()
 	})
 
+	it("still allows other SDK programs when one is denied", () => {
+		expect(
+			getCommandPolicyError(
+				`${path.join(home, "bin", "cjc")} a.cj`,
+				["git log"],
+				["cjpm", "sdk", "cjcov", "gjie"],
+			),
+		).toBeUndefined()
+	})
+
 	it("finds the SDK when its folder is configured with a separator at the end", () => {
 		vi.mocked(detectCangjieHome).mockReturnValue(home + path.sep)
 		expect(getCommandPolicyError(`${cjpm} build --target-dir=out/a`, ["git log"])).toBeUndefined()
@@ -46,7 +56,13 @@ describe("getCommandPolicyError", () => {
 		[`"${cjpm}"  build`, `${cjpm} build`],
 		[`${cjpm}.exe build`, cjpm],
 		[`${cjpm} build`, "cjpm build"],
-		[`${home}/./bin//cjpm build`, cjpm],
+		[`"${cjpm}" build --target-dir=out/../build`, "cjpm"],
+		[`"${cjpm}" build --target-dir=out/../build`, cjpm],
+		[`${cjpm} build`, "cjpm.exe"],
+		[`${cjpm} build`, `"${cjpm}.exe" build`],
+		[`"${cjpm}" build`, home],
+		[`"${cjpm}" build`, "*"],
+		[`${path.join(home, "bin", "CJPM")} build`, "cjpm"],
 	])("does not run %s when %s is denied", (command, denied) => {
 		expect(getCommandPolicyError(command, ["git log"], [denied])).toBeDefined()
 	})
@@ -66,6 +82,13 @@ describe("getCommandPolicyError", () => {
 		`${home}/\\../\\../usr/bin/python3`,
 		`${home}/.\\./python3`,
 		`${home}2/bin/cjpm build`,
+		`${path.join(home, "bin")},x${path.sep}cjpm build`,
+		`${home}${path.sep}.${path.sep}bin${path.sep}cjpm build`,
+		`${home}${path.sep}${path.sep}bin${path.sep}cjpm build`,
+		`${home}\\\\.\\.\\\\Windows\\System32\\whoami.exe`,
+		`${home}\\_evil\\\\payload.exe`,
+		// Without a drive, Windows looks on the drive of the workspace.
+		...(process.platform === "win32" ? ["\\sdk\\cangjie\\bin\\cjpm build", "/sdk/cangjie/bin/cjpm build"] : []),
 		"cjpm build",
 		"python3 -c 1",
 	])("does not take %s for a plain SDK command", (command) => {

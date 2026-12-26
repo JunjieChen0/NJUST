@@ -3,43 +3,47 @@ import * as path from "path"
 import { getCommandDecision } from "../../core/auto-approval"
 import { detectCangjieHome } from "../cangjie-lsp/cangjieToolUtils"
 
+const PLAIN = String.raw`\p{L}\p{N}_+\-`
 // Only text that no shell changes or splits: a program, in double quotes if needed, and plain arguments.
-const PLAIN_PATH = String.raw`[\p{L}\p{N}_./\\:+-]`
 const PLAIN_COMMAND = new RegExp(
-	String.raw`^(?:"((?:${PLAIN_PATH}|[ ()])+)"|(${PLAIN_PATH}+))((?:[ \t]+(?:${PLAIN_PATH}|[=,])+)*)$`,
+	String.raw`^(?:"([${PLAIN}./\\: ()]+)"|([${PLAIN}./\\:]+))(?:[ \t]+[${PLAIN}./\\:=,]+)*[ \t]*$`,
 	"u",
 )
+/** Folders and a file without empty, `.` and `..` parts, which could lead out of the SDK */
+const PLAIN_RELATIVE_PATH = new RegExp(String.raw`^[${PLAIN}]+(?:[./][${PLAIN}]+)*$`, "u")
 
-/** The same text for all ways to write a path or the space between arguments */
-const toComparable = (command: string): string =>
-	path.normalize(command.replace(/"/g, "").replace(/\s+/g, " ").trim()).toLowerCase()
+const toComparable = (text: string): string =>
+	process.platform === "win32" ? text.replace(/\\/g, "/").toLowerCase() : text
 
 /**
- * A program of the installed Cangjie SDK, started by its full path, may run without being
- * in the allowed commands, unless the user denied it by its path or by its name.
+ * A program of the installed Cangjie SDK may run without being in the allowed commands. Its path is
+ * compared as text and never resolved, as the shell that runs the command could resolve it differently.
  */
 function isAllowedSdkCommand(command: string, deniedCommands: string[]): boolean {
 	const cangjieHome = detectCangjieHome()
-	const [, quotedProgram, plainProgram, args] = PLAIN_COMMAND.exec(command.trim()) ?? []
+	const [, quotedProgram, plainProgram] = PLAIN_COMMAND.exec(command) ?? []
 	const program = quotedProgram ?? plainProgram
-	if (!cangjieHome || !program || program.includes("..")) return false
-
-	// A POSIX shell, on Windows Git Bash, removes backslashes and could so build another path.
-	if (process.platform !== "win32" && command.includes("\\")) return false
+	if (!cangjieHome || !program) return false
+	// Git Bash removes backslashes without quotes: `C:/a\b/c` is `C:/ab/c` there.
 	if (plainProgram?.includes("\\") && plainProgram.includes("/")) return false
 
-	const programPath = path.resolve(program)
-	const relative = path.relative(path.resolve(cangjieHome), programPath)
-	if (!path.isAbsolute(program) || !relative || relative.startsWith("..") || path.isAbsolute(relative)) return false
+	const programPath = toComparable(program)
+	const home = `${toComparable(path.resolve(cangjieHome))}/`
+	const relativePath = programPath.slice(home.length)
+	if (!programPath.startsWith(home) || !PLAIN_RELATIVE_PATH.test(relativePath)) return false
 
-	const name = path.basename(programPath)
-	const spellings = [programPath, name]
-		.flatMap((text) => [text, text.replace(/\.(?:exe|cmd|bat)$/i, "")])
-		.map((text) => toComparable(text + args))
-	return !deniedCommands.some((entry) => {
-		const denied = toComparable(entry)
-		return denied === "*" || (denied !== "." && spellings.some((text) => text.startsWith(denied)))
-	})
+	// Whoever denied one use of a program decides about all of them in the allowed commands.
+	const name = path.posix.basename(relativePath).split(".")[0]!.toLowerCase()
+	return !deniedCommands
+		.map((entry) => toComparable(entry.replace(/["']/g, "").trim()).toLowerCase())
+		.filter(Boolean)
+		.some(
+			(entry) =>
+				entry === "*" ||
+				entry.split(/[^\p{L}\p{N}_+-]+/u).includes(name) ||
+				name.startsWith(entry) ||
+				programPath.toLowerCase().startsWith(entry),
+		)
 }
 
 /**
