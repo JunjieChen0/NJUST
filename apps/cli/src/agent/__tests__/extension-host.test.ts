@@ -537,6 +537,31 @@ describe("ExtensionHost", () => {
 			},
 		)
 
+		it.each([
+			{ output: {}, ends: true },
+			{ output: { disableOutput: true, answerAsksSilently: true }, ends: true },
+			// The terminal UI and the message stream can still give guidance
+			{ output: { disableOutput: true }, ends: false },
+		])("ends an unattended run at the mistake limit (%j)", async ({ output, ends }) => {
+			const host = createTestHost({ nonInteractive: true, ...output })
+			host.markWebviewReady()
+			const client = getPrivate<ExtensionClient>(host, "client")
+			const send = vi.spyOn(host, "sendToExtension")
+			const onFailure = vi.fn()
+			void host.runTask("test prompt").catch(onFailure)
+			client.handleMessage({
+				type: "state",
+				state: {
+					clineMessages: [
+						{ ts: 1, type: "ask", ask: "mistake_limit_reached", text: "Try again", partial: false },
+					],
+				},
+			} as ExtensionMessage)
+			await new Promise((resolve) => setImmediate(resolve))
+			expect(onFailure).toHaveBeenCalledTimes(ends ? 1 : 0)
+			expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "askResponse" }))
+		})
+
 		it("resumes a paused task in one-shot JSON runs, where nobody else can answer", () => {
 			const host = createTestHost({ nonInteractive: true, disableOutput: true, answerAsksSilently: true })
 			host.markWebviewReady()

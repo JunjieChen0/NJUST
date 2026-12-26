@@ -322,6 +322,20 @@ describe("RooToolsMcpServer access controllers", () => {
 		expect(executeCommand).not.toHaveBeenCalled()
 	})
 
+	it.each([{ allowedCommands: undefined }, { allowedCommands: [] }])(
+		"runs no command without allowed commands (%j)",
+		async ({ allowedCommands }) => {
+			const executeCommand = vi.spyOn(toolExecutors, "execCommand").mockResolvedValue("executed")
+			const client = await connectClient(createServer({ allowedCommands, deniedCommands: [] }))
+
+			const result = await client.callTool({ name: "execute_command", arguments: { command: "git log" } })
+
+			expect(result.isError).toBe(true)
+			expect(getText(result)).toContain("njust-ai.allowedCommands")
+			expect(executeCommand).not.toHaveBeenCalled()
+		},
+	)
+
 	it("initializes and disposes the default .rooignore controller", async () => {
 		const initialize = vi.spyOn(RooIgnoreController.prototype, "initialize").mockResolvedValue(undefined)
 		const dispose = vi.spyOn(RooIgnoreController.prototype, "dispose")
