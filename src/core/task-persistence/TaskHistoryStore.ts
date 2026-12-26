@@ -64,6 +64,7 @@ export class TaskHistoryStore {
 	private writeLock: Promise<void> = Promise.resolve()
 	private indexWrites: Promise<void> = Promise.resolve()
 	private pendingIndexWrites = 0
+	private walMarkerWork: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
 	private reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -724,22 +725,35 @@ export class TaskHistoryStore {
 	 * On startup, if this marker exists, full reconciliation is triggered
 	 * to rebuild the index from per-task files.
 	 */
-	private async writeWalMarker(): Promise<void> {
-		const walPath = await this.getWalPath()
-		await fs.mkdir(path.dirname(walPath), { recursive: true })
-		await fs.writeFile(walPath, String(Date.now()), "utf-8")
+	private writeWalMarker(): Promise<void> {
+		return this.queueWalMarkerWork(async () => {
+			const walPath = await this.getWalPath()
+			await fs.mkdir(path.dirname(walPath), { recursive: true })
+			await fs.writeFile(walPath, String(Date.now()), "utf-8")
+		})
 	}
 
-	private async clearWalMarker(): Promise<void> {
-		// A newer change is still waiting to be written.
-		if (this.indexWriteTimer || this.pendingIndexWrites > 0) return
-		try {
-			const walPath = await this.getWalPath()
-			await fs.unlink(walPath)
-		} catch (error) {
-			logger.debug("TaskHistoryStore", "WAL marker deletion failed", error)
-			// WAL already cleared or never existed
-		}
+	private clearWalMarker(): Promise<void> {
+		return this.queueWalMarkerWork(async () => {
+			try {
+				const walPath = await this.getWalPath()
+				// A newer change is still waiting to be written.
+				if (this.indexWriteTimer || this.pendingIndexWrites > 0) return
+				await fs.unlink(walPath)
+			} catch (error) {
+				logger.debug("TaskHistoryStore", "WAL marker deletion failed", error)
+				// WAL already cleared or never existed
+			}
+		})
+	}
+
+	/** One after another, so that clearing the marker never deletes the one of a newer change. */
+	private queueWalMarkerWork(work: () => Promise<void>): Promise<void> {
+		const result = this.walMarkerWork.then(work)
+		this.walMarkerWork = result.catch((error) =>
+			logger.debug("TaskHistoryStore", "WAL marker work failed, the next one goes on", error),
+		)
+		return result
 	}
 
 	/**

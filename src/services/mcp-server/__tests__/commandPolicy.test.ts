@@ -29,11 +29,46 @@ describe("getCommandPolicyError", () => {
 		expect(getCommandPolicyError(`"${cjpm}" build`, ["git log"])).toBeUndefined()
 	})
 
-	it.each([`${cjpm} build`, `"${cjpm}" build`])("does not run the denied SDK command %s", (command) => {
-		expect(getCommandPolicyError(command, ["git log"], [cjpm])).toBeDefined()
+	it("finds the SDK when its folder is configured with a separator at the end", () => {
+		vi.mocked(detectCangjieHome).mockReturnValue(home + path.sep)
+		expect(getCommandPolicyError(`${cjpm} build --target-dir=out/a`, ["git log"])).toBeUndefined()
 	})
 
-	it.each([";whoami", " && whoami", '\\";whoami;\\"'])("does not run an SDK program followed by %s", (rest) => {
-		expect(getCommandPolicyError(`${cjpm} build${rest}`, ["git log"])).toBeDefined()
+	it("allows an SDK in a folder with spaces, brackets and other letters", () => {
+		vi.mocked(detectCangjieHome).mockReturnValue(path.resolve("/Program Files (x86)/仓颉"))
+		const program = path.resolve("/Program Files (x86)/仓颉/bin/cjpm")
+		expect(getCommandPolicyError(`"${program}" build`, ["git log"])).toBeUndefined()
+		expect(getCommandPolicyError(`"${program}" build`, ["git log"], [program])).toBeDefined()
+	})
+
+	it.each([
+		[`${cjpm} build`, cjpm],
+		[`"${cjpm}"  build`, `${cjpm} build`],
+		[`${cjpm}.exe build`, cjpm],
+		[`${cjpm} build`, "cjpm build"],
+		[`${home}/./bin//cjpm build`, cjpm],
+	])("does not run %s when %s is denied", (command, denied) => {
+		expect(getCommandPolicyError(command, ["git log"], [denied])).toBeDefined()
+	})
+
+	it.each([
+		`${cjpm} build;whoami`,
+		`${cjpm} build && whoami`,
+		`${cjpm} (whoami)`,
+		`${cjpm} @(whoami)`,
+		`${cjpm} "a" $HOME`,
+		`${cjpm} %PATH%`,
+		`${cjpm}\nwhoami`,
+		`"${home}/bin"/../../../usr/bin/python3`,
+		`${home}/".."/".."/usr/bin/python3`,
+		`${home}/$_x/../../usr/bin/python3`,
+		`${home}/^.^./^.^./python3`,
+		`${home}/\\../\\../usr/bin/python3`,
+		`${home}/.\\./python3`,
+		`${home}2/bin/cjpm build`,
+		"cjpm build",
+		"python3 -c 1",
+	])("does not take %s for a plain SDK command", (command) => {
+		expect(getCommandPolicyError(command, ["git log"])).toBeDefined()
 	})
 })

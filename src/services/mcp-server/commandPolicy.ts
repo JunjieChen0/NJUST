@@ -1,34 +1,45 @@
 import * as path from "path"
 
 import { getCommandDecision } from "../../core/auto-approval"
-import { parseCommand } from "../../shared/parse-command"
 import { detectCangjieHome } from "../cangjie-lsp/cangjieToolUtils"
-import { SHELL_CHAINING } from "../sandbox/commandSecurity"
 
-function extractFirstCommandToken(command: string): string {
-	const trimmed = command.trim()
-	if (trimmed.startsWith('"')) {
-		const endQuote = trimmed.indexOf('"', 1)
-		return endQuote > 0 ? trimmed.slice(1, endQuote) : trimmed
-	}
-	if (trimmed.startsWith("'")) {
-		const endQuote = trimmed.indexOf("'", 1)
-		return endQuote > 0 ? trimmed.slice(1, endQuote) : trimmed
-	}
-	const spaceIdx = trimmed.search(/\s/)
-	return spaceIdx > 0 ? trimmed.slice(0, spaceIdx) : trimmed
-}
+// Only text that no shell changes or splits: a program, in double quotes if needed, and plain arguments.
+const PLAIN_PATH = String.raw`[\p{L}\p{N}_./\\:+-]`
+const PLAIN_COMMAND = new RegExp(
+	String.raw`^(?:"((?:${PLAIN_PATH}|[ ()])+)"|(${PLAIN_PATH}+))((?:[ \t]+(?:${PLAIN_PATH}|[=,])+)*)$`,
+	"u",
+)
 
-/** A single command that runs a program of the installed Cangjie SDK by its full path */
-function isCangjieSdkCommand(command: string): boolean {
+/** The same text for all ways to write a path or the space between arguments */
+const toComparable = (command: string): string =>
+	path.normalize(command.replace(/"/g, "").replace(/\s+/g, " ").trim()).toLowerCase()
+
+/**
+ * A program of the installed Cangjie SDK, started by its full path, may run without being
+ * in the allowed commands, unless the user denied it by its path or by its name.
+ */
+function isAllowedSdkCommand(command: string, deniedCommands: string[]): boolean {
 	const cangjieHome = detectCangjieHome()
-	if (!cangjieHome || SHELL_CHAINING.test(command.trim()) || parseCommand(command).length !== 1) return false
+	const [, quotedProgram, plainProgram, args] = PLAIN_COMMAND.exec(command.trim()) ?? []
+	const program = quotedProgram ?? plainProgram
+	if (!cangjieHome || !program || program.includes("..")) return false
 
-	const normalizedHome = path.normalize(cangjieHome) + path.sep
-	const normalizedToken = path.normalize(extractFirstCommandToken(command))
-	return process.platform === "win32"
-		? normalizedToken.toLowerCase().startsWith(normalizedHome.toLowerCase())
-		: normalizedToken.startsWith(normalizedHome)
+	// A POSIX shell, on Windows Git Bash, removes backslashes and could so build another path.
+	if (process.platform !== "win32" && command.includes("\\")) return false
+	if (plainProgram?.includes("\\") && plainProgram.includes("/")) return false
+
+	const programPath = path.resolve(program)
+	const relative = path.relative(path.resolve(cangjieHome), programPath)
+	if (!path.isAbsolute(program) || !relative || relative.startsWith("..") || path.isAbsolute(relative)) return false
+
+	const name = path.basename(programPath)
+	const spellings = [programPath, name]
+		.flatMap((text) => [text, text.replace(/\.(?:exe|cmd|bat)$/i, "")])
+		.map((text) => toComparable(text + args))
+	return !deniedCommands.some((entry) => {
+		const denied = toComparable(entry)
+		return denied === "*" || (denied !== "." && spellings.some((text) => text.startsWith(denied)))
+	})
 }
 
 /**
@@ -44,12 +55,7 @@ export function getCommandPolicyError(
 	if (allowedCommands.length === 0 && deniedCommands.length === 0) return undefined
 
 	const decision = getCommandDecision(command, allowedCommands, deniedCommands)
-	if (decision === "auto_approve") return undefined
 	if (decision === "auto_deny") return `Command denied by policy: ${command}`
-
-	const unquoted = command.replace(/["']/g, "")
-	if (isCangjieSdkCommand(command) && getCommandDecision(unquoted, ["*"], deniedCommands) === "auto_approve") {
-		return undefined
-	}
+	if (decision === "auto_approve" || isAllowedSdkCommand(command, deniedCommands)) return undefined
 	return `Command requires explicit approval in the setting njust-ai.allowedCommands: ${command}`
 }

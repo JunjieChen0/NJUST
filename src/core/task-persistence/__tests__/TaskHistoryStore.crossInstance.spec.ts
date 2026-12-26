@@ -141,6 +141,18 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		expect(index.entries[0].mode).toBe("architect")
 	})
 
+	it("keeps the marker of a change that arrives while the previous marker is being cleared", async () => {
+		await storeA.initialize()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100 }))
+		const flushed = storeA.flushIndex()
+		await vi.waitFor(() => expect(asMock<{ pendingIndexWrites: number }>(storeA).pendingIndexWrites).toBe(0))
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 200 }))
+		await flushed
+		await new Promise((resolve) => setTimeout(resolve, 50))
+
+		await expect(fs.access(path.join(tmpDir, "tasks", "_index.wal"))).resolves.toBeUndefined()
+	})
+
 	it("prefers the file of a task to an older index entry with the same time", async () => {
 		await storeA.initialize()
 		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "code" }))

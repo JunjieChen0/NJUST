@@ -44,6 +44,10 @@ describe("createCloudAgentHost.markCompleted", () => {
 		})
 		get.mockReturnValue(["npm"])
 		expect(host.getCommandLists().deniedCommands).toContain("npm")
+
+		// Without a valid setting (the CLI knows no defaults) the default list applies, not an empty one.
+		get.mockReturnValue(asMock(undefined))
+		expect(host.getCommandLists().allowedCommands).toEqual(["git log", "git diff", "git show"])
 	})
 
 	it("starts each cloud submission separately from prior completed state", () => {

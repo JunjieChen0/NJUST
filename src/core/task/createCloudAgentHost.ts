@@ -3,6 +3,9 @@
  * Extracted from Task.initiateCloudAgentLoop to reduce file size.
  */
 import { EventEmitter } from "events"
+import * as vscode from "vscode"
+import { getExtensionSetting } from "../../shared/extensionSettings"
+import { Package } from "../../shared/package"
 import type { ICloudAgentHost } from "./interfaces/ICloudAgentHost"
 import type { ITaskHost } from "./interfaces/ITaskHost"
 import { NJUST_AIEventName, type TokenUsage, type ToolUsage, type VerificationSummary } from "@njust-ai/types"
@@ -10,7 +13,7 @@ import { TelemetryService } from "@njust-ai/telemetry"
 import { t } from "../../i18n"
 import type { CangjieTaskVerification } from "../verification/CangjieTaskVerification"
 import { verificationApprovalFromResponse } from "../verification/verificationApproval"
-import { getMergedCommandLists } from "../webview/ClineProviderState"
+import { mergeDeniedCommands } from "../webview/commandListUtils"
 import { requestVerificationOverride } from "../verification/verificationOverride"
 
 /** Minimal shape of Task needed to build a cloud agent host. */
@@ -55,8 +58,16 @@ export function createCloudAgentHost(task: CloudAgentTaskRef & EventEmitter): IC
 		rooIgnoreController: task.rooIgnoreController,
 		rooProtectedController: task.rooProtectedController,
 		// Imported settings can deny commands, but only the VS Code setting allows them to a server.
-		getCommandLists: () =>
-			getMergedCommandLists(undefined, task.hostRef.deref()?.contextProxy.getValue("deniedCommands")),
+		getCommandLists: () => {
+			const config = vscode.workspace.getConfiguration(Package.name)
+			return {
+				allowedCommands: getExtensionSetting(config, "allowedCommands"),
+				deniedCommands: mergeDeniedCommands(
+					task.hostRef.deref()?.contextProxy.getValue("deniedCommands"),
+					getExtensionSetting(config, "deniedCommands"),
+				),
+			}
+		},
 		say: (type, text?, imgs?, verification?) =>
 			verification
 				? task.say(type, text, imgs, undefined, undefined, undefined, { verification })

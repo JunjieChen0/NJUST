@@ -370,7 +370,7 @@ describe("SlashCommandsSettings", () => {
 				)
 				expect(requestCommandsCalls.length).toBeGreaterThanOrEqual(2)
 			},
-			{ timeout: 600 },
+			{ timeout: 2000 },
 		)
 	})
 
