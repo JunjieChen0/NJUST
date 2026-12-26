@@ -109,6 +109,18 @@ describe("executeDeferredToolCall security", () => {
 			expect(result.content).toContain("Command not in allowed list")
 		})
 
+		it("passes on that the user approved the command", async () => {
+			const call: DeferredToolCall = {
+				call_id: "test-5",
+				tool: "execute_command",
+				arguments: { command: "echo test" },
+			}
+
+			await executeDeferredToolCall(cwd, call, authCtx, { taskId: "test-task", isApprovedByUser: true })
+
+			expect(vi.mocked(execCommand).mock.lastCall?.[2]).toMatchObject({ isApprovedByUser: true })
+		})
+
 		it("works without allowedCommands/deniedCommands", async () => {
 			const call: DeferredToolCall = {
 				call_id: "test-4",

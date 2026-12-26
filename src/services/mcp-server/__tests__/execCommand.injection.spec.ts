@@ -48,6 +48,23 @@ describe("execCommand injection — 实际函数调用 + 目标精确载荷", ()
 		).rejects.toThrow("Command injection detected in MCP context")
 	}, 10000)
 
+	it("runs a command that the user approved, unless it is denied", async () => {
+		await setup()
+		const run = (command: string, isApprovedByUser: boolean) =>
+			execCommand(
+				workspaceCwd,
+				{ command },
+				{ source: "cloud-agent", taskId: "test", isApprovedByUser },
+				["git"],
+				["npm"],
+			)
+
+		await expect(run("echo approved", false)).rejects.toThrow("Command requires explicit approval")
+		await expect(run("echo approved", true)).resolves.toContain("approved")
+		await expect(run("npm test", true)).rejects.toThrow("Command denied by policy")
+		await expect(run("echo a && echo b", true)).rejects.toThrow("shell chaining operators")
+	}, 10000)
+
 	it("反引号注入: echo `whoami` → 返回错误", async () => {
 		await setup()
 		await expect(

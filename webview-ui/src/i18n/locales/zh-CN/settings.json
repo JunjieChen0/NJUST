@@ -395,8 +395,7 @@
 			"hint": "请重新打开设置以查看最新模型。",
 			"loading": "正在刷新模型列表...",
 			"success": "模型列表刷新成功！",
-			"error": "刷新模型列表失败。请重试。",
-			"missingConfig": "请先填写接口地址和 API 密钥。"
+			"error": "刷新模型列表失败。请重试。"
 		},
 		"getRequestyApiKey": "获取 Requesty API 密钥",
 		"getRequestyBaseUrl": "基础 URL",

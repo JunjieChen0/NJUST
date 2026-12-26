@@ -489,7 +489,6 @@ export class TaskHistoryStore {
 				this.evictedIds.delete(entry.id)
 			}
 		}
-		this.rereadIds.clear()
 		this.trimCacheToMaxSize()
 		const index: HistoryIndex = {
 			version: 1,
@@ -501,12 +500,12 @@ export class TaskHistoryStore {
 
 		// Items that were changed again during the write are still missing in the file.
 		const written = new Set(index.entries)
-		this.changedIds = new Set(
-			[...this.changedIds].filter((id) => {
-				const cached = this.cache.get(id)
-				return cached !== undefined && !written.has(cached)
-			}),
-		)
+		const isUnwritten = (id: string) => {
+			const cached = this.cache.get(id)
+			return cached !== undefined && !written.has(cached)
+		}
+		this.changedIds = new Set([...this.changedIds].filter(isUnwritten))
+		this.rereadIds = new Set([...this.rereadIds].filter(isUnwritten))
 	}
 
 	/**

@@ -38,7 +38,13 @@ describe("deleteCommand", () => {
 
 	it("does not delete a file in a linked folder", async () => {
 		getCommands.mockResolvedValue([
-			{ name: "a", source: "project", filePath: "/shared/a.md", isInLinkedFolder: true },
+			{
+				name: "a",
+				source: "project",
+				filePath: "/other/a.md",
+				linkPath: "/shared/a.md",
+				isInLinkedFolder: true,
+			},
 		])
 		const showErrorMessage = vi.spyOn(vscode.window, "showErrorMessage")
 		const router = new MessageRouter()

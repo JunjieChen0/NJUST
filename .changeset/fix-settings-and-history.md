@@ -97,3 +97,6 @@
 - Never delete files in linked command folders from the settings, and delete only the first of several links
 - Do not ask again for refused project MCP servers after another one is deleted
 - Load custom tools in the settings as soon as the setting is saved
+- Never delete the files of a commands folder that is itself a link
+- Do not show the result of an earlier index run in the status of the next one
+- Show the state of the last LiteLLM model request, also when it was started elsewhere

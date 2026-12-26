@@ -112,7 +112,7 @@ description: Symlinked command
 			mockFs.lstat = vi.fn(function (filePath: string) {
 				const normalizedPath = filePath.replace(/\\/g, "/")
 				if (normalizedPath.includes("commands")) {
-					return Promise.resolve({ isDirectory: () => true })
+					return Promise.resolve({ isDirectory: () => true, isSymbolicLink: () => false })
 				}
 				// Return file stats for the resolved symlink target
 				return Promise.resolve({

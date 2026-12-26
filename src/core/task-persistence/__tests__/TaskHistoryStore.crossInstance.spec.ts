@@ -8,6 +8,7 @@ import * as os from "os"
 
 import type { HistoryItem } from "@njust-ai/types"
 
+import { safeWriteJson } from "../../../utils/safeWriteJson"
 import { TaskHistoryStore } from "../TaskHistoryStore"
 
 vi.mock("../../../utils/storage", () => ({
@@ -110,6 +111,9 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		await fs.writeFile(file, JSON.stringify({ ...item, mode: "debug" }))
 
 		await storeA.reconcile({ rereadCached: true })
+		// A write that fails must not make the older entry win the next time.
+		vi.mocked(safeWriteJson).mockRejectedValueOnce(new Error("locked"))
+		await storeA.flushIndex().catch(() => {})
 		await storeA.flushIndex()
 
 		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))

@@ -491,9 +491,9 @@ export class CloudAgentOrchestrator {
 				const result = await this.service.executeDeferredToolCall(this.host.cwd, call, authContext, {
 					taskId: this.host.taskId,
 					resourceScopeId: createTaskResourceScopeId(this.host.taskId, this.host.instanceId),
-					// The user has just approved this call, so only the denied commands are left to check.
-					allowedCommands: [...(behavior.allowedCommands ?? []), "*"],
+					allowedCommands: behavior.allowedCommands,
 					deniedCommands: behavior.deniedCommands,
+					isApprovedByUser: call.tool === "execute_command", // Always asked about above
 					pathValidator: this.host.rooIgnoreController,
 					writeProtector: this.host.rooProtectedController,
 				})

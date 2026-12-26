@@ -498,6 +498,8 @@ describe("FileWatcher", () => {
 			mockOnDidChange({ fsPath: "/mock/workspace/src/a.ts" })
 			await vi.advanceTimersByTimeAsync(600)
 			expect(codeParser.parseFile).toHaveBeenCalled()
+			const onProgress = vi.fn()
+			fileWatcher.onBatchProgressUpdate(onProgress)
 
 			fileWatcher.dispose()
 			finishParsing([makeBlock({ segmentHash: "a" })] as never)
@@ -506,6 +508,7 @@ describe("FileWatcher", () => {
 			expect(mockVectorStore.deletePointsByMultipleFilePaths).not.toHaveBeenCalled()
 			expect(mockVectorStore.upsertPoints).not.toHaveBeenCalled()
 			expect(mockCacheManager.updateHash).not.toHaveBeenCalled()
+			expect(onProgress).not.toHaveBeenCalled()
 		} finally {
 			vi.useRealTimers()
 		}

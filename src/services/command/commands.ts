@@ -20,7 +20,7 @@ export interface Command {
 	filePath: string
 	/** The link in the commands folder when `filePath` is the file it points to */
 	linkPath?: string
-	/** The commands folder contains a link to the folder of the file, but nothing for this command alone */
+	/** The commands folder is or contains a link to the folder of the file, so nothing belongs to this command alone */
 	isInLinkedFolder?: boolean
 	description?: string
 	argumentHint?: string
@@ -296,6 +296,7 @@ async function scanCommandDirectory(
 			return
 		}
 
+		const isLinkedFolder = (await fs.lstat(dirPath)).isSymbolicLink()
 		const entries = await fs.readdir(dirPath, { withFileTypes: true })
 
 		// Collect all command files, including those from symlinks
@@ -303,7 +304,7 @@ async function scanCommandDirectory(
 		const initialPromises: Promise<void>[] = []
 
 		for (const entry of entries) {
-			initialPromises.push(resolveCommandDirectoryEntry(entry, dirPath, fileInfo, 0, false))
+			initialPromises.push(resolveCommandDirectoryEntry(entry, dirPath, fileInfo, 0, isLinkedFolder))
 		}
 
 		// Wait for all files to be resolved

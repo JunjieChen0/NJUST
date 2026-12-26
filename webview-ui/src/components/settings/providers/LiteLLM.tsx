@@ -14,8 +14,11 @@ type LiteLLMProps = {
 	apiConfiguration: ProviderSettings
 	setApiConfigurationField: (field: keyof ProviderSettings, value: ProviderSettings[keyof ProviderSettings]) => void
 	routerModels?: RouterModels
-	refetchRouterModels: () => Promise<{ isError: boolean; data?: { refreshError?: string } }>
-	/** Why the last request for the models of this address failed */
+	refetchRouterModels: () => Promise<unknown>
+	isLoadingRouterModels: boolean
+	/** The last request for the models of this address got no answer */
+	hasRouterModelsFailed: boolean
+	/** Why the server refused the last request for the models of this address */
 	routerModelsError?: string
 	organizationAllowList: OrganizationAllowList
 	modelValidationError?: string
@@ -27,21 +30,19 @@ export const LiteLLM = ({
 	setApiConfigurationField,
 	routerModels,
 	refetchRouterModels,
+	isLoadingRouterModels,
+	hasRouterModelsFailed,
 	routerModelsError,
 	organizationAllowList,
 	modelValidationError,
 	simplifySettings,
 }: LiteLLMProps) => {
 	const { t } = useAppTranslation()
-	const [refreshStatus, setRefreshStatus] = useState<"idle" | "loading" | "success" | "error">("idle")
-	const [refreshError, setRefreshError] = useState<string | undefined>()
-	// The models are also loaded without the button here, which can fail as well
-	const status = refreshStatus !== "loading" && routerModelsError ? "error" : refreshStatus
+	// The models are also loaded without the button here, so the result comes from the request itself.
+	const [hasRefreshed, setHasRefreshed] = useState(false)
+	const hasError = !isLoadingRouterModels && (hasRouterModelsFailed || Boolean(routerModelsError))
 
-	useEffect(() => {
-		setRefreshStatus("idle")
-		setRefreshError(undefined)
-	}, [apiConfiguration.litellmApiKey, apiConfiguration.litellmBaseUrl])
+	useEffect(() => setHasRefreshed(false), [apiConfiguration.litellmApiKey, apiConfiguration.litellmBaseUrl])
 
 	const handleInputChange = useCallback(
 		<K extends keyof ProviderSettings, E>(
@@ -54,22 +55,10 @@ export const LiteLLM = ({
 		[setApiConfigurationField],
 	)
 
-	const handleRefreshModels = useCallback(async () => {
-		setRefreshStatus("loading")
-		setRefreshError(undefined)
-
-		const key = apiConfiguration.litellmApiKey
-		const url = apiConfiguration.litellmBaseUrl
-
-		if (!key || !url) {
-			setRefreshStatus("error")
-			setRefreshError(t("settings:providers.refreshModels.missingConfig"))
-			return
-		}
-
-		const { isError, data } = await refetchRouterModels()
-		setRefreshStatus(isError || data?.refreshError ? "error" : "success")
-	}, [apiConfiguration, refetchRouterModels, setRefreshStatus, setRefreshError, t])
+	const handleRefreshModels = useCallback(() => {
+		setHasRefreshed(true)
+		void refetchRouterModels()
+	}, [refetchRouterModels])
 
 	return (
 		<>
@@ -97,12 +86,10 @@ export const LiteLLM = ({
 			<Button
 				variant="outline"
 				onClick={handleRefreshModels}
-				disabled={
-					refreshStatus === "loading" || !apiConfiguration.litellmApiKey || !apiConfiguration.litellmBaseUrl
-				}
+				disabled={isLoadingRouterModels || !apiConfiguration.litellmApiKey || !apiConfiguration.litellmBaseUrl}
 				className="w-full">
 				<div className="flex items-center gap-2">
-					{refreshStatus === "loading" ? (
+					{isLoadingRouterModels ? (
 						<span className="codicon codicon-loading codicon-modifier-spin" />
 					) : (
 						<span className="codicon codicon-refresh" />
@@ -110,17 +97,17 @@ export const LiteLLM = ({
 					{t("settings:providers.refreshModels.label")}
 				</div>
 			</Button>
-			{refreshStatus === "loading" && (
+			{isLoadingRouterModels && (
 				<div className="text-sm text-vscode-descriptionForeground">
 					{t("settings:providers.refreshModels.loading")}
 				</div>
 			)}
-			{status === "success" && (
+			{hasRefreshed && !isLoadingRouterModels && !hasError && (
 				<div className="text-sm text-vscode-foreground">{t("settings:providers.refreshModels.success")}</div>
 			)}
-			{status === "error" && (
+			{hasError && (
 				<div className="text-sm text-vscode-errorForeground">
-					{refreshError || routerModelsError || t("settings:providers.refreshModels.error")}
+					{routerModelsError || t("settings:providers.refreshModels.error")}
 				</div>
 			)}
 			<ModelPicker

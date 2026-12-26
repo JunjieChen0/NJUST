@@ -648,6 +648,8 @@ export interface ExecutionScope {
 	source: "mcp" | "cloud-agent"
 	taskId: string
 	resourceScopeId?: string
+	/** The user has just approved this command, so that only the denied commands are left to check */
+	isApprovedByUser?: boolean
 }
 
 export async function execCommand(
@@ -720,7 +722,7 @@ export async function execCommand(
 			throw new Error(`Command denied by policy: ${params.command}`)
 		}
 
-		if (decision === "ask_user") {
+		if (decision === "ask_user" && !scope.isApprovedByUser) {
 			const cangjieHome = detectCangjieHome()
 			if (cangjieHome) {
 				// 逐命令验证：解析子命令，拒绝多命令链
