@@ -1,6 +1,6 @@
 {
 	"name": "njust-ai",
-	"version": "2026.12.2",
+	"version": "2026.12.3",
 	"description": "AI-powered coding assistant for NJUST",
 	"main": "./dist/extension.js",
 	"scripts": {
