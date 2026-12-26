@@ -86,3 +86,9 @@
 - Keep code index settings that were edited while saving, and show the latest file contents in the file changes panel
 - Send an edited message that contains only images
 - Open files whose names contain percent-encoded characters
+- Delete only the link when a linked command is deleted in the settings
+- Keep mode and subtask changes of a task in the history when another window saves its own list
+- Always clear stored API keys of the previous provider profile when switching to another one
+- Approve a high-risk command that has its own entry in the allowed commands
+- Cangjie: leave unrelated packages alone when a file moves, show a server that crashes right after its start as stopped, restart it when the connection keeps failing, and start the call hierarchy from the declaration under the cursor
+- Cangjie: read type parameters, error counts and the rule names P.01 to P.03 correctly, and skip learned fixes with an invalid diagnostic code

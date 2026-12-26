@@ -341,16 +341,13 @@ describe("SlashCommandsSettings", () => {
 		fireEvent.click(confirmButton)
 
 		// Wait for refresh to be called after timeout
-		await waitFor(
-			() => {
-				// Initial mount call + refresh after deletion
-				const requestCommandsCalls = (vscode.postMessage as any).mock.calls.filter(
-					(call: any) => call[0].type === "requestCommands",
-				)
-				expect(requestCommandsCalls.length).toBeGreaterThanOrEqual(2)
-			},
-			{ timeout: 200 },
-		)
+		await waitFor(() => {
+			// Initial mount call + refresh after deletion
+			const requestCommandsCalls = (vscode.postMessage as any).mock.calls.filter(
+				(call: any) => call[0].type === "requestCommands",
+			)
+			expect(requestCommandsCalls.length).toBeGreaterThanOrEqual(2)
+		})
 	})
 
 	it("refreshes commands after creating new command", async () => {

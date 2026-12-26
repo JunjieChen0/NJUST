@@ -235,6 +235,11 @@ export function findClosingAngleBracketIndex(s: string, openIdx: number): number
 			continue
 		}
 
+		// `->`, `=>` and `<:` are not brackets.
+		if (((ch === "-" || ch === "=") && next === ">") || (ch === "<" && next === ":")) {
+			i += 2
+			continue
+		}
 		if (ch === "<") {
 			depth++
 			i++
@@ -325,7 +330,7 @@ export function extractCangjieDeclarationMeta(
 		let pos = nameIdx + name.length
 		if (buffer[pos] === "`") pos++
 		while (pos < buffer.length && /\s/.test(buffer[pos]!)) pos++
-		if (pos < buffer.length && buffer[pos]! === "<") {
+		if (buffer[pos] === "<" && buffer[pos + 1] !== ":") {
 			const close = findClosingAngleBracketIndex(buffer, pos)
 			if (close >= 0) typeParams = buffer.slice(pos, close + 1)
 		}

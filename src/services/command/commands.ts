@@ -18,6 +18,8 @@ export interface Command {
 	content: string
 	source: "global" | "project" | "built-in"
 	filePath: string
+	/** The link in the commands folder when `filePath` is the file it points to */
+	linkPath?: string
 	description?: string
 	argumentHint?: string
 	mode?: string
@@ -340,6 +342,7 @@ async function scanCommandDirectory(
 					content: commandContent,
 					source,
 					filePath: resolvedPath,
+					...(originalPath !== resolvedPath && { linkPath: originalPath }),
 					description,
 					argumentHint,
 					mode,

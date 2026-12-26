@@ -374,6 +374,21 @@ describe("cangjieToolUtils", () => {
 			}
 		})
 
+		it("does not add the current folder when there is no search path", () => {
+			invalidateCangjieToolEnvCache()
+			mockExistsSync.mockReturnValue(true)
+			const originalEnv = process.env
+			const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+			Object.defineProperty(process, "platform", { value: "linux" })
+			process.env = {}
+			try {
+				expect(buildCangjieToolEnv("/opt/cangjie").PATH!.split(":")).not.toContain("")
+			} finally {
+				process.env = originalEnv
+				Object.defineProperty(process, "platform", platform)
+			}
+		})
+
 		it("sets LD_LIBRARY_PATH on non-win32 platform", () => {
 			invalidateCangjieToolEnvCache()
 			const origPlatform = Object.getOwnPropertyDescriptor(process, "platform")

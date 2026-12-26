@@ -82,8 +82,12 @@ vi.mock("vscode", () => ({
 
 vi.mock("fs", async () => {
 	const actual = await vi.importActual<typeof import("fs")>("fs")
+	const statSync = vi.fn()
 	return {
 		...actual,
+		openSync: (filePath: string) => filePath,
+		closeSync: () => {},
+		fstatSync: statSync,
 		default: {
 			...actual,
 			existsSync: vi.fn().mockReturnValue(false),
@@ -94,7 +98,7 @@ vi.mock("fs", async () => {
 		},
 		existsSync: vi.fn().mockReturnValue(false),
 		readFileSync: vi.fn(),
-		statSync: vi.fn(),
+		statSync,
 		mkdirSync: vi.fn(),
 		writeFileSync: vi.fn(),
 	}

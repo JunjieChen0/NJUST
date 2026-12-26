@@ -330,6 +330,7 @@ export class TaskHistoryStore {
 						const item = await this.readTaskFile(taskId)
 						if (item) {
 							this.cache.set(taskId, item)
+							this.changedIds.add(taskId) // The entry in the index can be older
 							this.evictedIds.delete(taskId)
 							changed = true
 						} else if (!(await this.hasTaskFile(taskId)) && this.cache.delete(taskId)) {
@@ -476,9 +477,10 @@ export class TaskHistoryStore {
 		const indexPath = await this.getIndexPath()
 		for (const entry of await this.readIndexEntries()) {
 			const cached = this.cache.get(entry.id)
-			const isNewer = cached ? entry.ts > cached.ts : this.evictedIds.has(entry.id)
+			// The same time does not mean the same entry: changing the mode, for example, keeps it.
+			const isNewer = cached ? entry.ts >= cached.ts : this.evictedIds.has(entry.id)
 			if (isNewer && !this.changedIds.has(entry.id)) {
-				this.cache.set(entry.id, entry) // Another window continued this task.
+				this.cache.set(entry.id, entry) // Another window may have continued or changed this task.
 				this.evictedIds.delete(entry.id)
 			}
 		}

@@ -3,6 +3,7 @@ import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import type { CangjieSymbolIndex, SymbolEntry } from "./CangjieSymbolIndex"
 import { type CangjieDefKind } from "../../services/tree-sitter/cangjieParser"
 import { logger } from "../../shared/logger"
+import { arePathsEqual } from "../../utils/path"
 
 const CALLABLE_KINDS: Set<CangjieDefKind> = new Set(["func", "main", "init", "macro", "operator"])
 const CALL_RE = /\b([A-Za-z_]\w*)\s*(?:<[\w\s,.<>?]*>\s*)?\(/g
@@ -30,7 +31,10 @@ export class CangjieCallHierarchyProvider implements vscode.CallHierarchyProvide
 	): Promise<vscode.CallHierarchyItem[]> {
 		const wordRange = document.getWordRangeAtPosition(position)
 		const named = wordRange ? this.findCallables(document.getText(wordRange), document.uri) : []
-		if (named.length > 0) return named.map(symbolToItem)
+		const declared = named.filter(
+			(def) => def.startLine === position.line && arePathsEqual(def.filePath, document.uri.fsPath),
+		)
+		if (named.length > 0) return (declared.length > 0 ? declared : named).map(symbolToItem)
 
 		const enclosing = this.findEnclosingCallable(document.uri.fsPath, position.line)
 		return enclosing ? [symbolToItem(enclosing)] : []

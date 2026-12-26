@@ -214,6 +214,8 @@ export type CangjieLspState = "idle" | "starting" | "running" | "warning" | "err
 export type CangjieLspStateListener = (state: CangjieLspState, message?: string) => void
 
 const MAX_AUTO_RESTARTS = 3
+/** Connection errors in a row, as in the default error handler of the language client */
+const MAX_CONNECTION_ERRORS = 3
 const RESTART_DELAYS_MS = [2_000, 5_000, 10_000]
 /** A server that ran this long before crashing gets a fresh set of restart attempts. */
 const STABLE_RUN_MS = 60_000
@@ -493,7 +495,10 @@ export class CangjieLspClient {
 			},
 			// The client would otherwise restart a crashed server too, next to the one scheduleAutoRestart() starts.
 			errorHandler: {
-				error: () => ({ action: ErrorAction.Continue }),
+				// A connection that keeps failing is closed, which counts as a crash.
+				error: (_error, _message, count) => ({
+					action: count && count <= MAX_CONNECTION_ERRORS ? ErrorAction.Continue : ErrorAction.Shutdown,
+				}),
 				closed: () => ({ action: CloseAction.DoNotRestart, handled: true }),
 			},
 			middleware: {
@@ -556,13 +561,15 @@ export class CangjieLspClient {
 				this.setState("error", "Server stopped unexpectedly")
 				this.client = undefined
 				this.scheduleAutoRestart()
+				this.fireOnCangjieActivatedOnce()
 			}
 		})
 
 		const startTime = Date.now()
 		try {
 			await client.start()
-			if (this.isDisposed || this.stoppedClients.has(client)) return // stopClient() stops it
+			// Stopped by stopClient(), or crashed right after it was initialized
+			if (this.isDisposed || this.stoppedClients.has(client) || this.client !== client) return
 			const elapsed = Date.now() - startTime
 			this.extensionOutputChannel.appendLine(`[Perf] LSP server started in ${elapsed}ms`)
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Server started successfully.")
@@ -572,7 +579,7 @@ export class CangjieLspClient {
 		} catch (error) {
 			const message = getErrorMessage(error)
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Failed to start server: ${message}`)
-			if (this.isDisposed || this.stoppedClients.has(client)) return
+			if (this.isDisposed || this.stoppedClients.has(client) || this.client !== client) return
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
 			this.client = undefined
 			this.setState("error", message)

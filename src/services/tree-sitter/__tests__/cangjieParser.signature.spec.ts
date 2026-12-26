@@ -95,6 +95,13 @@ class Foo<T> { var x = "oops<a>b" }
 		expect(extractCangjieDeclarationMeta([line], 0, name)).toEqual({ visibility: "public", modifiers, typeParams })
 	})
 
+	it.each([
+		["public enum Color <: ToString {\n    | Red\n    case Red => 1\n}", "Color", undefined],
+		["public class Box<T, (Int64) -> Unit> <: Foo {}", "Box", "<T, (Int64) -> Unit>"],
+	])("does not take '<:' and arrows for brackets in %s", (source, name, typeParams) => {
+		expect(extractCangjieDeclarationMeta(source.split("\n"), 0, name).typeParams).toBe(typeParams)
+	})
+
 	it("reads a declaration behind the end of a comment that starts on another line", () => {
 		const lines = ["/*", " * don't wrap {T}", " * isn't { */ public class Foo<T> <: Bar {", "}"]
 		const [foo] = parseCangjieDefinitions(lines.join("\n"))

@@ -92,7 +92,7 @@ export function countCompilerErrors(output: string): number {
 	const located = parseCjcErrors(output).length
 	if (located > 0) return located
 	const errorLines = getErrorLines(output).filter(
-		(line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:/i.test(line),
+		(line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:|^\s*\d+ errors? generated/i.test(line),
 	)
 	return errorLines.length > 0 ? errorLines.length : output.trim() ? 1 : 0
 }

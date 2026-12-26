@@ -368,6 +368,17 @@ describe("ContextProxy", () => {
 			expect(mockSecrets.delete).toHaveBeenCalledWith("openAiApiKey")
 		})
 
+		it("deletes a stored key of the previous profile that is missing in the cache", async () => {
+			mockSecrets.get.mockResolvedValue(undefined)
+			await proxy.refreshSecrets()
+			mockSecrets.delete.mockClear()
+			expect(proxy.getSecret("openAiApiKey")).toBeUndefined()
+
+			await proxy.setProviderSettings({ apiProvider: "openai", openAiBaseUrl: "https://second.example" })
+
+			expect(mockSecrets.delete).toHaveBeenCalledWith("openAiApiKey")
+		})
+
 		it("keeps the codebase index keys, which are not part of a profile", async () => {
 			await proxy.storeSecret("codeIndexQdrantApiKey", "test-index-key")
 

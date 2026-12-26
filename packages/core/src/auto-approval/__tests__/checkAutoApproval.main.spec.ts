@@ -169,6 +169,12 @@ describe("checkAutoApproval - main entry", () => {
 			expect((await decide({ unattendedMode: true })).decision).toBe("deny")
 		})
 
+		it("does not take the reasons of a warning for a part of the command", async () => {
+			const text = formatHighRiskPrompt("git push origin main --force-with-lease", ["git push --force"])
+			const result = await checkAutoApproval({ state: bypassState(), ask: "command", text, isProtected: true })
+			expect(result.decision).toBe("approve")
+		})
+
 		it("asks when only the '*' wildcard would allow a high-risk command", async () => {
 			const decide = async (patch: Record<string, unknown>) => {
 				const state = baseState({ alwaysAllowExecute: true, allowedCommands: ["*"], ...patch })
@@ -177,6 +183,8 @@ describe("checkAutoApproval - main entry", () => {
 			}
 			expect(await decide({})).toBe("ask")
 			expect(await decide({ allowedCommands: ["*", "rm"] })).toBe("approve")
+			expect(await decide({ allowedCommands: ["rm"] })).toBe("approve")
+			expect(await decide({ allowedCommands: ["ls"] })).toBe("ask")
 			expect(await decide({ deniedCommands: ["rm"] })).toBe("deny")
 			expect(await decide({ unattendedMode: true })).toBe("approve")
 		})

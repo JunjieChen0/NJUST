@@ -74,6 +74,10 @@ export async function checkAutoApproval({
 		return { decision: "ask" }
 	}
 
+	// The rules are about the command, not about the warning around a high-risk one. The model controls
+	// the text, so the text itself cannot tell whether there is a warning.
+	const command = ask === "command" && isProtected && text ? getPromptedCommand(text) : text
+
 	// Master "approve all" toggle: when enabled AND the current mode is in
 	// the allowed list, approve everything without checking individual toggles.
 	// In disallowed modes the toggle is silently ignored (falls through to
@@ -86,7 +90,7 @@ export async function checkAutoApproval({
 		state.mode &&
 		(ALWAYS_ALLOW_ALL_MODES as readonly string[]).includes(state.mode)
 	) {
-		if (ask === "command" && text && needsConfirmationInBypass(text)) {
+		if (ask === "command" && command && needsConfirmationInBypass(command)) {
 			return { decision: state.unattendedMode === true ? "deny" : "ask" }
 		}
 		if (ask === "tool" && isProtected && state.alwaysAllowWriteProtected !== true) {
@@ -146,19 +150,16 @@ export async function checkAutoApproval({
 	}
 
 	if (ask === "command") {
-		if (!text) {
+		if (!command) {
 			return { decision: "ask" }
 		}
 
 		// Always classify dangerous commands first - pattern rules cannot override this.
-		const risk = classifyBashCommand(text)
+		const risk = classifyBashCommand(command)
 		if (risk === "dangerous") return { decision: "deny" }
 
 		const patternRules = state.commandPatternRules ?? []
-		// The rules are about the command, not about the warning around a high-risk one. Such a
-		// command can be denied by them, but the user still has to confirm it.
-		// The model controls the text, so the text itself cannot tell whether there is a warning.
-		const command = isProtected ? getPromptedCommand(text) : text
+		// A high-risk command can be denied by the rules, but the user still has to confirm it.
 		const patternDecision = matchPatternRules(command, patternRules)
 		if (patternDecision === "deny") return { decision: "deny" }
 		if (patternDecision === "allow" && !isProtected) return { decision: "approve" }
@@ -166,7 +167,7 @@ export async function checkAutoApproval({
 		if (risk === "medium" && state.alwaysAllowExecute !== true) return { decision: "ask" }
 
 		if (state.alwaysAllowExecute === true) {
-			const decision = getCommandDecision(text, state.allowedCommands || [], state.deniedCommands || [])
+			const decision = getCommandDecision(command, state.allowedCommands || [], state.deniedCommands || [])
 
 			if (decision === "auto_approve") {
 				// A bare "*" does not cover high-risk and irreversible commands; an explicit entry does.

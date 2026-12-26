@@ -35,9 +35,9 @@ interface CjlintEntry {
 	defectType?: string
 }
 
-/** `G_NAM_04_function_naming_information` → `G.NAM.04`, the name used in the Cangjie coding rules. */
+/** The name in the Cangjie coding rules: `G_NAM_04_function_naming_information` → `G.NAM.04`, `P_01_…` → `P.01`. */
 function getRuleIdFromDefectType(defectType?: string): string {
-	return defectType?.match(/^[A-Z]+_[A-Z]+_\d+/)?.[0].replaceAll("_", ".") ?? ""
+	return defectType?.match(/^(?:[A-Z]+_)+\d+/)?.[0].replaceAll("_", ".") ?? ""
 }
 
 export class CjlintDiagnostics implements vscode.Disposable {

@@ -412,8 +412,10 @@ async function handleDeleteCommand(context: MessageHandlerContext, message: Webv
 		if (message.text && message.values?.source) {
 			const command = await findListedCommand(context, message)
 			if (command?.filePath) {
-				await fs.unlink(command.filePath)
-				provider.log(`Deleted command file: ${command.filePath}`)
+				// Of a linked command only the link is deleted, as the file can be used elsewhere.
+				const deletedPath = command.linkPath ?? command.filePath
+				await fs.unlink(deletedPath)
+				provider.log(`Deleted command file: ${deletedPath}`)
 			} else {
 				vscode.window.showErrorMessage(t("common:errors.command_not_found", { name: message.text }))
 			}

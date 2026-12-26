@@ -20,7 +20,11 @@ describe("learnedFixesStorage", () => {
 
 	it("skips entries without a usable pattern and fix", () => {
 		const valid = { errorPattern: "mismatched types", fix: "convert" }
-		write(JSON.stringify({ patterns: [null, { fix: "x" }, { errorPattern: " ", fix: "x" }, valid] }))
+		write(
+			JSON.stringify({
+				patterns: [null, { fix: "x" }, { errorPattern: " ", fix: "x" }, { ...valid, diagnosticCode: 1 }, valid],
+			}),
+		)
 
 		expect(loadLearnedFixes(cwd).patterns).toEqual([valid])
 	})

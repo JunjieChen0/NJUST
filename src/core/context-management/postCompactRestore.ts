@@ -1,4 +1,4 @@
-import * as fs from "fs"
+import { readFileWithStats } from "../../utils/readFileWithStats"
 import { ApiMessage } from "../task-persistence/apiMessages"
 
 /** Maximum number of files to restore after compaction */
@@ -129,10 +129,9 @@ export function postCompactRestore(messages: ApiMessage[], options?: RestoreOpti
 		for (const filePath of filesToRestore) {
 			if (fileTokensUsed >= fileBudget) break
 			try {
-				if (fs.statSync(filePath).size > POST_COMPACT_MAX_FILE_BYTES) continue
-				const content = fs.readFileSync(filePath, "utf-8")
-				// Images, PDF files and other binary content
-				if (/[\0\uFFFD]/.test(content)) continue
+				const { content } = readFileWithStats(filePath, POST_COMPACT_MAX_FILE_BYTES)
+				// Too large, or images, PDF files and other binary content
+				if (content === undefined || /[\0\uFFFD]/.test(content)) continue
 				const remainingBudget = Math.min(POST_COMPACT_MAX_TOKENS_PER_FILE, fileBudget - fileTokensUsed)
 				const truncated = truncateToTokenBudget(content, remainingBudget)
 				const tokens = estimateTokens(truncated)

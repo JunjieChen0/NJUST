@@ -569,10 +569,9 @@ export class ContextProxy {
 			...PROVIDER_SETTINGS_KEYS.filter((key) => !isSecretStateKey(key))
 				.filter((key) => this.stateCache[key] !== undefined)
 				.reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
-			// Otherwise the key of the previous profile would be sent to the server of the new one.
-			...Object.fromEntries(
-				PROFILE_SECRET_KEYS.filter((key) => this.secretCache[key] !== undefined).map((key) => [key, undefined]),
-			),
+			// Otherwise the key of the previous profile would be sent to the server of the new one. A stored
+			// key can be missing in the cache, when reading it failed or another window has just saved it.
+			...Object.fromEntries(PROFILE_SECRET_KEYS.map((key) => [key, undefined])),
 			...values,
 		})
 

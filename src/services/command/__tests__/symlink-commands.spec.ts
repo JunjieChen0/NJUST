@@ -156,6 +156,8 @@ description: Symlinked command
 
 			expect(regularCmd?.content).toContain("Regular Command")
 			expect(symlinkCmd?.content).toContain("Symlinked Command")
+			expect(regularCmd?.linkPath).toBeUndefined()
+			expect(_path.basename(symlinkCmd!.linkPath!)).toBe("symlink.md")
 		})
 
 		it.skipIf(process.platform === "win32")("should discover commands from symlinked directories", async () => {

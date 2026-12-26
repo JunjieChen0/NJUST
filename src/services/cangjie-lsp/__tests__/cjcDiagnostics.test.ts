@@ -90,6 +90,10 @@ describe("cjcDiagnostics", () => {
 		expect(extractFirstCompilerErrorLocation(`\u001b[1msrc/main.cj:12:5: parse error`)).toBe("src/main.cj:12:5")
 	})
 
+	it("does not count the summary as an error", () => {
+		expect(countCompilerErrors("error: invalid option '--unknown'\n1 error generated, 1 error printed.\n")).toBe(1)
+	})
+
 	it("does not count the source line of a warning as an error", () => {
 		const warning = "warning: unused variable:'error'\n ==> a.cj:4:9:\n4 |     let error = 1\n"
 		expect(countCompilerErrors(`${warning}Error: can not find package 'demo'`)).toBe(1)

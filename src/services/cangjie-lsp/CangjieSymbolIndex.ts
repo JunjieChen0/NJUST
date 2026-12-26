@@ -13,6 +13,7 @@ import {
 import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import { Package } from "../../shared/package"
 import { getErrorMessage } from "../../shared/error-utils"
+import { readFileWithStats } from "../../utils/readFileWithStats"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
@@ -466,8 +467,7 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		if (!filePath.endsWith(".cj")) return
 
 		try {
-			const stat = fs.statSync(filePath)
-			const content = fs.readFileSync(filePath, "utf-8")
+			const { stats, content = "" } = readFileWithStats(filePath)
 			const defs = this.useCjcAst
 				? await parseCangjieWithFallback(filePath, content)
 				: parseCangjieDefinitions(content)
@@ -509,7 +509,7 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			} else {
 				this._fileCount++
 			}
-			this.data.files[filePath] = { mtime: stat.mtimeMs, symbols, references }
+			this.data.files[filePath] = { mtime: stats.mtimeMs, symbols, references }
 			this.addFileToDirectoryIndex(filePath)
 			this.addToNameIndex(symbols)
 			this.addReferencesToIndex(filePath, references)

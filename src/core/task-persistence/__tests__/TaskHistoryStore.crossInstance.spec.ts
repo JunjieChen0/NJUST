@@ -69,6 +69,39 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		expect(index.entries.find((entry: HistoryItem) => entry.id === "shared").ts).toBe(200)
 	})
 
+	it("keeps a change by the other window that does not change the time of the task", async () => {
+		await storeA.initialize()
+		await storeB.initialize()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "code" }))
+		await storeA.flushIndex()
+		await storeB.reconcile()
+		await storeB.flushIndex()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "debug" }))
+		await storeA.flushIndex()
+
+		await storeB.upsert(makeHistoryItem({ id: "other", ts: 300 }))
+		await storeB.flushIndex()
+
+		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+		expect(index.entries.find((entry: HistoryItem) => entry.id === "shared").mode).toBe("debug")
+		expect(storeB.get("shared")!.mode).toBe("debug")
+	})
+
+	it("prefers the file of a task to an older index entry with the same time", async () => {
+		await storeA.initialize()
+		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "code" }))
+		await storeA.flushIndex()
+		const file = path.join(tmpDir, "tasks", "shared", "history_item.json")
+		const item = JSON.parse(await fs.readFile(file, "utf8"))
+		await fs.writeFile(file, JSON.stringify({ ...item, mode: "debug" }))
+
+		await storeA.reconcile({ rereadCached: true })
+		await storeA.flushIndex()
+
+		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+		expect(index.entries[0].mode).toBe("debug")
+	})
+
 	it("takes over an old task that the other window continued", async () => {
 		const limit = vi.spyOn(TaskHistoryStore, "MAX_CACHED_TASKS", "get").mockReturnValue(2)
 		try {

@@ -344,13 +344,20 @@ describe("CjlintDiagnostics", () => {
 					defectLevel: "SUGGESTIONS",
 					defectType: "G_NAM_04_function_naming_information",
 				},
+				{
+					file: path.resolve("/test/file.cj"),
+					line: 3,
+					description: "lock order",
+					defectType: "P_01_lock_order",
+				},
 				{ file: path.resolve("/test/other.cj"), line: 1, column: 1, description: "other" },
 			]),
 		)
 
 		expect(mockExecFile.mock.calls[0]![1].slice(0, 2)).toEqual(["-f", "/test"])
 		const found = mockCollection.set.mock.calls.at(-1)![1]
-		expect(found).toHaveLength(1)
+		expect(found).toHaveLength(2)
+		expect(found[1].message).toBe("[P.01] lock order")
 		expect(found[0].message).toMatch(/^\[G\.NAM\.04\]/)
 		expect(found[0].severity).toBe(vscode.DiagnosticSeverity.Information)
 	})

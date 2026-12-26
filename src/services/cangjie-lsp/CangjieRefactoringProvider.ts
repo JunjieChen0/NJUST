@@ -293,6 +293,7 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 
 		const isImportOfNewPackage = (importPath: string): boolean => {
 			const lastDot = importPath.lastIndexOf(".")
+			if (lastDot === -1) return false // `import {app, std.io.*}` also names whole packages
 			const imported = importPath.slice(lastDot + 1)
 			// A lower-case name can be a subpackage
 			const isDeclaration = /^(?:\*|[A-Z]\w*)$/.test(imported) || move.movedSymbols.has(imported)
@@ -300,7 +301,7 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 		}
 		const movePath = (importPath: string): string[] => {
 			const lastDot = importPath.lastIndexOf(".")
-			if (importPath.slice(0, lastDot) !== move.oldPackage) return [importPath]
+			if (lastDot === -1 || importPath.slice(0, lastDot) !== move.oldPackage) return [importPath]
 			const imported = importPath.slice(lastDot + 1)
 			const updated = `${move.newPackage}.${imported}`
 			const isLeft = move.oldPackageHasFiles || move.oldSubpackages.has(imported)

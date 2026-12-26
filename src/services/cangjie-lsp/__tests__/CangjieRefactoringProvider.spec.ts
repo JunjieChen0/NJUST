@@ -860,6 +860,12 @@ describe("CangjieRefactoringProvider", () => {
 			])
 		})
 
+		it("leaves whole packages in a group import alone", async () => {
+			const result = await movedImports("import {demo.fo, foo2, demo.foo.A}\n", [])
+
+			expect(result.replaced).toEqual([[0, "import {demo.fo, foo2, demo.bar.A}"]])
+		})
+
 		it("keeps imports of what stays in the old package", async () => {
 			const result = await movedImports("import demo.foo.*\nimport demo.foo.A\nimport demo.foo.Other", [
 				"Other.cj",

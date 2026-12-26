@@ -11,13 +11,15 @@ import type { ApiMessage } from "../../task-persistence/apiMessages"
 
 // Mock fs module
 vi.mock("fs", () => ({
+	openSync: (filePath: string) => filePath,
+	closeSync: () => {},
 	readFileSync: vi.fn(),
-	statSync: vi.fn(),
+	fstatSync: vi.fn(),
 }))
 
 import * as fs from "fs"
 const mockReadFileSync = vi.mocked(fs.readFileSync)
-const mockStatSync = vi.mocked(fs.statSync)
+const mockStatSync = vi.mocked(fs.fstatSync)
 
 describe("postCompactRestore", () => {
 	beforeEach(() => {

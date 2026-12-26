@@ -811,6 +811,33 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
 	})
 
+	it("is not shown as running when the server crashes right after it was initialized", async () => {
+		const client = await startRunningClient()
+		const { LanguageClient } = await import("vscode-languageclient/node")
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			return asMock<LanguageClient>({
+				start: () => Promise.resolve(crash()),
+				stop: vi.fn().mockResolvedValue(undefined),
+				onDidChangeState: (callback: (e: { oldState: number; newState: number }) => void) => {
+					mockStateChangeCallbacks.push(callback)
+					return { dispose: vi.fn() }
+				},
+			})
+		})
+
+		const restarting = client.restart()
+		await vi.advanceTimersByTimeAsync(0)
+		await restarting
+
+		expect(client.state).toBe("error")
+	})
+
+	it("closes a connection that keeps failing", async () => {
+		await startRunningClient()
+		const { error } = mockCapturedClientOptions.at(-1)!.errorHandler
+		expect([1, 3, 4].map((count) => error(new Error("write"), undefined, count).action)).toEqual([1, 1, 2])
+	})
+
 	it("stays silent when a start fails because of dispose", async () => {
 		const client = await startRunningClient()
 		const onActivated = vi.fn()

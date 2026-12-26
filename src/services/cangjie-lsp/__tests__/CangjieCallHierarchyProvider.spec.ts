@@ -33,6 +33,7 @@ const FILES: Record<string, string[]> = {
 		"    return helper() + first() // second()",
 		"}",
 	],
+	"/ws/d.cj": ["class A {", "    init() {}", "}", "class B {", "    init() {}", "}"],
 	"/ws/b.cj": ["package demo", "main(): Int64 {", "    return second()", "}"],
 	"/ws/c.cj": [
 		"package other",
@@ -110,6 +111,11 @@ describe("CangjieCallHierarchyProvider", () => {
 		const [item, ...rest] = await prepare("/ws/b.cj", 2, 13)
 		expect(rest).toEqual([])
 		expect([item!.name, item!.uri.fsPath, item!.range.start.line]).toEqual(["second", "/ws/a.cj", 8])
+	})
+
+	it("starts from the declaration under the cursor, not from others with its name", async () => {
+		const items = await prepare("/ws/d.cj", 4, 6)
+		expect(items.map((item) => item.range.start.line)).toEqual([4])
 	})
 
 	it("falls back to the enclosing function, not a local variable", async () => {

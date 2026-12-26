@@ -126,7 +126,8 @@ export function buildCangjieToolEnv(cangjieHome?: string): Record<string, string
 	const pathKeys =
 		process.platform === "win32" ? Object.keys(env).filter((key) => key.toLowerCase() === "path") : ["PATH"]
 	const existing = pathKeys.map((key) => env[key]).find(Boolean) ?? ""
-	const updatedPath = [...extraPaths, existing].join(sep)
+	// An empty entry would stand for the current folder.
+	const updatedPath = [...extraPaths, existing].filter(Boolean).join(sep)
 	if (process.platform === "win32") {
 		for (const key of new Set([...pathKeys, "Path"])) {
 			env[key] = updatedPath

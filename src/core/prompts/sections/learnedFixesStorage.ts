@@ -66,7 +66,11 @@ export function loadLearnedFixes(cwd: string): LearnedFixesFileData {
 		if (parsed && typeof parsed === "object" && Array.isArray((parsed as LearnedFixesFileData).patterns)) {
 			// The file is edited by hand: skip entries that cannot be matched or displayed.
 			const patterns = (parsed as LearnedFixesFileData).patterns.filter(
-				(p) => typeof p?.errorPattern === "string" && p.errorPattern.trim() !== "" && typeof p.fix === "string",
+				(p) =>
+					typeof p?.errorPattern === "string" &&
+					p.errorPattern.trim() !== "" &&
+					typeof p.fix === "string" &&
+					["string", "undefined"].includes(typeof p.diagnosticCode),
 			)
 			const data: LearnedFixesFileData = { patterns }
 			learnedFixesLoadCache.set(fp, { mtimeMs: st.mtimeMs, data })
