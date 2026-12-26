@@ -1109,7 +1109,7 @@ describe("DockerSandboxRunner", () => {
 				.mockRejectedValueOnce(new CommandTimeoutError(50))
 				.mockResolvedValueOnce(success("second"))
 
-			await expect(runner.run(makeRequest({ timeoutMs: 50 }))).rejects.toBeInstanceOf(CommandTimeoutError)
+			await expect(runner.run(makeRequest())).rejects.toBeInstanceOf(CommandTimeoutError)
 			expect(Array.from(internals.containers.values())).toEqual([
 				expect.objectContaining({ containerId: "container-1" }),
 			])
@@ -1135,7 +1135,7 @@ describe("DockerSandboxRunner", () => {
 				.mockRejectedValueOnce(new CommandTimeoutError(50))
 				.mockResolvedValueOnce(success("recovered"))
 
-			await expect(runner.run(makeRequest({ executionId: "first", timeoutMs: 50 }))).rejects.toBeInstanceOf(
+			await expect(runner.run(makeRequest({ executionId: "first" }))).rejects.toBeInstanceOf(
 				SandboxContainmentError,
 			)
 			expect(internals.containmentFailures.has("container-1")).toBe(true)
