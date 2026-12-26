@@ -38,7 +38,7 @@ import { normalizeDotSlashCommandForWindowsShell } from "../../utils/hostShellCo
 import { BaseTerminal } from "../../integrations/terminal/BaseTerminal"
 import { wrapAsError } from "../../shared/error-utils"
 import { BaseTool, ToolCallbacks, type ValidationResult } from "./BaseTool"
-import { needsConfirmationInBypass } from "../auto-approval"
+import { formatHighRiskPrompt, needsConfirmationInBypass } from "../auto-approval"
 import { recordSecurityMetric } from "../security/metrics"
 import { checkCommandSafety } from "./helpers/commandSafety"
 import { logger } from "../../shared/logger"
@@ -260,7 +260,7 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 			await reportProgress?.({ icon: "terminal", text: "Waiting for command approval" })
 			const approvalMessage =
 				safetyCheck.requiresConfirmation && (!isBypassMode || requiresConfirmationEvenInBypass)
-					? `[High risk] Confirm before running this command:\n${canonicalCommand}\n\nReasons: ${safetyCheck.reasons.join("; ")}`
+					? formatHighRiskPrompt(canonicalCommand, safetyCheck.reasons)
 					: canonicalCommand
 
 			if (!isBypassMode || requiresConfirmationEvenInBypass) {

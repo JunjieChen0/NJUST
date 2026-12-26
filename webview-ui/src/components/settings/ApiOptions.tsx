@@ -229,25 +229,12 @@ const ApiOptions = ({
 
 	useDebounce(
 		() => {
-			if (selectedProvider === "ollama") {
-				vscode.postMessage({ type: "requestOllamaModels", apiConfiguration })
-			} else if (selectedProvider === "lmstudio") {
-				vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration })
-			} else if (selectedProvider === "vscode-lm") {
+			if (selectedProvider === "vscode-lm") {
 				vscode.postMessage({ type: "requestVsCodeLmModels" })
 			}
 		},
 		250,
-		[
-			selectedProvider,
-			apiConfiguration?.requestyApiKey,
-			apiConfiguration?.openAiBaseUrl,
-			apiConfiguration?.openAiApiKey,
-			apiConfiguration?.ollamaBaseUrl,
-			apiConfiguration?.ollamaApiKey,
-			apiConfiguration?.lmStudioBaseUrl,
-			customHeaders,
-		],
+		[selectedProvider],
 	)
 
 	useEffect(() => {

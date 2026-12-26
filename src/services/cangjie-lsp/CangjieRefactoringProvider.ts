@@ -6,9 +6,8 @@ import { parseCangjieDefinitions, type CangjieDef } from "../tree-sitter/cangjie
 import { t } from "../../i18n"
 import { logger } from "../../shared/logger"
 import { inferCangjiePackageFromSrcLayout } from "./cangjieSourceLayout"
-import { rewriteImportGroups } from "./cangjieImportPaths"
+import { extractCangjiePackageName, rewriteImportGroups } from "./cangjieImportPaths"
 import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
-import { escapeRegexLiteral } from "../inline-completion/contextExtraction"
 
 const PACKAGE_DECL_RE = /^([ \t]*(?:(?:public|protected|internal)\s+)?(?:macro\s+)?package\s+)([\w.]+)/m
 /** Definitions that other files cannot import by their name. */
@@ -152,7 +151,7 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 				(d: CangjieDef) =>
 					d.startLine <= range.start.line &&
 					d.endLine >= range.end.line &&
-					["func", "main", "init", "operator", "macro"].includes(d.kind),
+					["func", "main", "init", "operator", "macro", "prop"].includes(d.kind),
 			)
 			.sort((a: CangjieDef, b: CangjieDef) => a.startLine - b.startLine)[0]
 		const indent = enclosing ? indentAt(enclosing.startLine) : selectionIndent
@@ -281,14 +280,20 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 	/**
 	 * Point imports at the package the file moved to. While the old package still has other files, its
 	 * wildcard imports stay and get a second line, and named imports change only for the moved symbols.
+	 * Files of the new package lose these imports instead, as a package cannot import itself.
 	 */
 	private async updateImportReferences(move: PackageMove): Promise<void> {
 		const files = await vscode.workspace.findFiles("**/*.cj", "**/target/**", MAX_FILES_TO_UPDATE)
 		const edit = new vscode.WorkspaceEdit()
-		const importPattern = new RegExp(
-			`^(\\s*)((?:\\w+\\s+)?import\\s+)${escapeRegexLiteral(move.oldPackage)}\\.(\\*|\\w+)(\\s+as\\s+\\w+)?\\s*$`,
-		)
+		const importPattern = /^(\s*)((?:\w+\s+)?import\s+)([\w.]+\.(?:\*|\w+))(\s+as\s+\w+)?\s*$/
 
+		const isImportOfNewPackage = (importPath: string): boolean => {
+			const lastDot = importPath.lastIndexOf(".")
+			const imported = importPath.slice(lastDot + 1)
+			// A lower-case name can be a subpackage
+			const isDeclaration = /^(?:\*|[A-Z]\w*)$/.test(imported) || move.movedSymbols.has(imported)
+			return importPath.slice(0, lastDot) === move.newPackage && isDeclaration
+		}
 		const movePath = (importPath: string): string[] => {
 			const lastDot = importPath.lastIndexOf(".")
 			if (importPath.slice(0, lastDot) !== move.oldPackage) return [importPath]
@@ -307,22 +312,27 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 					const before = text.slice(0, offset).split("\n")
 					return new vscode.Position(before.length - 1, before.at(-1)!.length)
 				}
-				for (const { start, end, text: updated } of rewriteImportGroups(text, movePath)) {
+				const isInNewPackage =
+					(extractCangjiePackageName(text) ?? inferCangjiePackageFromSrcLayout(uri)) === move.newPackage
+				const mapPath = (importPath: string) =>
+					movePath(importPath).filter((updated) => !isInNewPackage || !isImportOfNewPackage(updated))
+				for (const { start, end, text: updated } of rewriteImportGroups(text, mapPath)) {
 					edit.replace(uri, new vscode.Range(positionAt(start), positionAt(end)), updated)
 				}
-				if (!text.includes(move.oldPackage)) continue
 
 				// Without comments and strings, which can contain imports as well
 				const lines = maskCangjieSource(text).split(/\r?\n/)
 				lines.forEach((line, i) => {
 					const match = line.match(importPattern)
 					if (!match) return
-					const [whole, indent = "", keyword, imported, alias = ""] = match
-					const updated = `${keyword}${move.newPackage}.${imported}${alias}`
-					if (!move.oldPackageHasFiles || move.movedSymbols.has(imported!)) {
+					const [whole, indent = "", keyword, importPath = "", alias = ""] = match
+					const paths = mapPath(importPath)
+					const added = paths.find((updated) => updated !== importPath)
+					if (!paths.includes(importPath)) {
+						const updated = added ? `${keyword}${added}${alias}` : ""
 						edit.replace(uri, new vscode.Range(i, indent.length, i, whole.trimEnd().length), updated)
-					} else if (imported === "*") {
-						edit.insert(uri, new vscode.Position(i, indent.length), `${updated}\n${indent}`)
+					} else if (added) {
+						edit.insert(uri, new vscode.Position(i, indent.length), `${keyword}${added}\n${indent}`)
 					}
 				})
 			} catch (error) {

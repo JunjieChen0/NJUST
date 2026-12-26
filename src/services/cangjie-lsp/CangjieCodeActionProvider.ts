@@ -100,7 +100,7 @@ function extractFunctionReturnType(document: vscode.TextDocument, beforeBraceLin
 	for (let i = beforeBraceLine; i >= Math.max(0, beforeBraceLine - 5); i--) {
 		const line = document.lineAt(i).text
 		const m = line.match(/\)\s*:\s*(\S[\s\S]*?)\s*(?:\{|$)/)
-		if (m) return m[1]!.trim()
+		if (m) return m[1]!.replace(/(?:\/\/|\/\*|\bwhere\b).*$/, "").trim()
 	}
 	return null
 }

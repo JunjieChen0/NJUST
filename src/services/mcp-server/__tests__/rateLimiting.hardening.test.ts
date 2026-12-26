@@ -7,7 +7,7 @@
  * - Session TTL: idle and absolute expiration
  * - MAX_SESSIONS: connection limit enforcement
  */
-import { describe, it, expect } from "vitest"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { ResourceLimitsService } from "../ResourceLimitsService"
 
 // ─── ResourceLimitsService burst tests ──────────────────────────────────────
@@ -93,6 +93,10 @@ describe("ResourceLimitsService — burst exhaustion", () => {
 // ─── Token bucket refill pattern ─────────────────────────────────────────────
 
 describe("Token bucket pattern — refill after drain", () => {
+	// A slow machine would refill tokens between two calls
+	beforeEach(() => void vi.useFakeTimers())
+	afterEach(() => void vi.useRealTimers())
+
 	/**
 	 * Mirror the RateLimiter implementation from RooToolsMcpServer.
 	 * Used for unit-testing the refill logic without instantiating the server.

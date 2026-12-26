@@ -201,6 +201,12 @@ describe("search requests", () => {
 		expect(new URL(String(guarded.mock.calls[0]![0])).searchParams.get(param)).toBe("Cangjie")
 	})
 
+	it("keeps an apostrophe in a DuckDuckGo result address", async () => {
+		const url = "https://en.wikipedia.org/wiki/Dijkstra's_algorithm"
+		guarded.mockResolvedValue(new Response(`<a href="${url}" class="result-link">Dijkstra</a>`))
+		expect((await new DuckDuckGoSearchProvider().search("Cangjie", 1))[0]!.url).toBe(url)
+	})
+
 	it("returns the DuckDuckGo target page instead of its redirect link", async () => {
 		guarded.mockResolvedValue(
 			new Response(

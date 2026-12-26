@@ -44,3 +44,11 @@
 - Stop a cancelled Ollama request while the model is still loading
 - Show an indexing error instead of "Stopping" when the new embedding settings are incomplete
 - Give Cangjie builds that verify a task the libraries of the SDK on Linux and macOS
+- Refuse a patch that moves a file onto a name the same patch frees or fills, before anything is changed
+- Empty a file completely, and do not report an added line break at the end of a file as an edit by the user
+- Let the agent list and search the whole workspace when it has a .rooignore file
+- Leave images, PDF files and very large files out of the files that are restored after condensing
+- Apply deny rules for commands to commands that are shown with a warning as well
+- Open file links in chat whose path contains spaces or Chinese characters
+- Show the models of the Ollama or LM Studio server that is being edited, not those of the saved one
+- Remove imports of a Cangjie package by itself when a file is moved, and recognize the call operator

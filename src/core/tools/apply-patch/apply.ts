@@ -212,6 +212,21 @@ export async function processAllHunks(
 		)
 		const earlier = changes[earlierIndex]
 		if (hunk.type === "UpdateFile" && earlier && earlier.type !== "delete") {
+			// The changes are merged into the earlier one, so the new name must not depend on one in between.
+			const { movePath } = hunk
+			const isMoveTargetChanged =
+				movePath &&
+				changes
+					.slice(earlierIndex + 1)
+					.some(
+						({ path: p, movePath: moved }) =>
+							isSamePath(p, movePath) || (moved && isSamePath(moved, movePath)),
+					)
+			if (isMoveTargetChanged) {
+				throw new ApplyPatchError(
+					`Cannot move ${hunk.path} to ${movePath}: the same patch changes ${movePath} before. Use a separate patch for this move.`,
+				)
+			}
 			changes[earlierIndex] = {
 				...earlier,
 				...(earlier.type === "add"

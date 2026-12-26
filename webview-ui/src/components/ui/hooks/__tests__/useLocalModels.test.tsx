@@ -17,9 +17,9 @@ describe.each([
 	["Ollama", useOllamaModels, "ollamaModels", "ollamaBaseUrl"],
 	["LM Studio", useLmStudioModels, "lmStudioModels", "lmStudioBaseUrl"],
 ] as const)("%s models", (_name, useModels, type, urlField) => {
-	const renderModels = (modelId?: string) => {
+	const renderModels = (enabled: boolean) => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-		return renderHook(({ url }) => useModels(modelId, { [urlField]: url } as ProviderSettings), {
+		return renderHook(({ url }) => useModels(enabled, { [urlField]: url } as ProviderSettings), {
 			initialProps: { url: "http://a" },
 			wrapper: ({ children }: { children: ReactNode }) => (
 				<QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -35,7 +35,7 @@ describe.each([
 	beforeEach(() => vi.clearAllMocks())
 
 	it("asks again when the address is edited, and ignores answers to other requests", async () => {
-		const { result, rerender } = renderModels("m")
+		const { result, rerender } = renderModels(true)
 		await waitFor(() => expect(requests()).toHaveLength(1))
 		answer(0, "from-a")
 		await waitFor(() => expect(result.current.data).toEqual({ "from-a": {} }))
@@ -49,7 +49,7 @@ describe.each([
 	})
 
 	it("asks nothing for another provider", () => {
-		renderModels()
+		renderModels(false)
 		expect(requests()).toEqual([])
 	})
 })

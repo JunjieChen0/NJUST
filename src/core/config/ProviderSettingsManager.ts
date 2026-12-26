@@ -648,18 +648,25 @@ export class ProviderSettingsManager {
 					if (result.success) return { ...acc, [key]: result.data }
 
 					// Drop only the unreadable fields: losing the profile would lose its API key too.
+					if (
+						typeof sanitizedConfig !== "object" ||
+						sanitizedConfig === null ||
+						Array.isArray(sanitizedConfig)
+					) {
+						logger.warn("ProviderSettingsManager", `Profile "${key}" is not an object`)
+						return acc
+					}
 					const invalidFields = new Set(result.error.issues.map((issue) => String(issue.path[0])))
 					const salvaged = schema.safeParse(
 						Object.fromEntries(
-							Object.entries(Object(sanitizedConfig)).filter(([field]) => !invalidFields.has(field)),
+							Object.entries(sanitizedConfig).filter(([field]) => !invalidFields.has(field)),
 						),
 					)
-					const isObject = typeof sanitizedConfig === "object" && sanitizedConfig !== null
 					logger.warn(
 						"ProviderSettingsManager",
 						`Profile "${key}" has invalid fields: ${[...invalidFields].join(", ")}`,
 					)
-					return isObject && salvaged.success ? { ...acc, [key]: salvaged.data } : acc
+					return salvaged.success ? { ...acc, [key]: salvaged.data } : acc
 				},
 				{} as Record<string, ProviderSettingsWithId>,
 			)

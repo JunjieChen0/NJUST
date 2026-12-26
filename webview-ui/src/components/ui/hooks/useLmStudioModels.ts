@@ -38,13 +38,13 @@ const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
 	})
 
 /** Asks the server in `apiConfiguration`, which can be one that is still being edited in the settings. */
-export const useLmStudioModels = (modelId?: string, apiConfiguration?: ProviderSettings) => {
+export const useLmStudioModels = (enabled: boolean, apiConfiguration?: ProviderSettings) => {
 	const lmStudioBaseUrl = apiConfiguration?.lmStudioBaseUrl
 	const [connection, setConnection] = useState(lmStudioBaseUrl)
 	useDebounce(() => setConnection(lmStudioBaseUrl), 250, [lmStudioBaseUrl])
 	return useQuery({
 		queryKey: ["lmStudioModels", connection],
 		queryFn: () => getLmStudioModels({ lmStudioBaseUrl: connection }),
-		enabled: Boolean(modelId),
+		enabled,
 	})
 }

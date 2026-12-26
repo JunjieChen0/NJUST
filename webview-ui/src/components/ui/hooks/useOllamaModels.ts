@@ -38,7 +38,7 @@ const getOllamaModels = async (apiConfiguration?: ProviderSettings) =>
 	})
 
 /** Asks the server in `apiConfiguration`, which can be one that is still being edited in the settings. */
-export const useOllamaModels = (modelId?: string, apiConfiguration?: ProviderSettings) => {
+export const useOllamaModels = (enabled: boolean, apiConfiguration?: ProviderSettings) => {
 	const { ollamaBaseUrl, ollamaApiKey } = apiConfiguration ?? {}
 	const current = JSON.stringify({ ollamaBaseUrl, ollamaApiKey })
 	const [connection, setConnection] = useState(current)
@@ -46,6 +46,6 @@ export const useOllamaModels = (modelId?: string, apiConfiguration?: ProviderSet
 	return useQuery({
 		queryKey: ["ollamaModels", connection],
 		queryFn: () => getOllamaModels(JSON.parse(connection)),
-		enabled: Boolean(modelId),
+		enabled,
 	})
 }

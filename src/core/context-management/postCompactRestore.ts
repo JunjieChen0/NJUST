@@ -10,6 +10,9 @@ export const POST_COMPACT_TOKEN_BUDGET = 50_000
 /** Maximum tokens per individual restored file */
 export const POST_COMPACT_MAX_TOKENS_PER_FILE = 5_000
 
+/** Larger files are not read again: that would block the extension host */
+export const POST_COMPACT_MAX_FILE_BYTES = 2_000_000
+
 /** Maximum tokens per restored skill content */
 export const POST_COMPACT_MAX_TOKENS_PER_SKILL = 5_000
 
@@ -126,7 +129,10 @@ export function postCompactRestore(messages: ApiMessage[], options?: RestoreOpti
 		for (const filePath of filesToRestore) {
 			if (fileTokensUsed >= fileBudget) break
 			try {
+				if (fs.statSync(filePath).size > POST_COMPACT_MAX_FILE_BYTES) continue
 				const content = fs.readFileSync(filePath, "utf-8")
+				// Images, PDF files and other binary content
+				if (/[\0\uFFFD]/.test(content)) continue
 				const remainingBudget = Math.min(POST_COMPACT_MAX_TOKENS_PER_FILE, fileBudget - fileTokensUsed)
 				const truncated = truncateToTokenBudget(content, remainingBudget)
 				const tokens = estimateTokens(truncated)

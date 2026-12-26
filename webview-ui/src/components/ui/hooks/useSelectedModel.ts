@@ -83,8 +83,8 @@ export const useSelectedModel = (apiConfiguration?: ProviderSettings) => {
 	})
 
 	const openRouterModelProviders = useOpenRouterModelProviders(openRouterModelId)
-	const lmStudioModels = useLmStudioModels(lmStudioModelId, apiConfiguration)
-	const ollamaModels = useOllamaModels(ollamaModelId, apiConfiguration)
+	const lmStudioModels = useLmStudioModels(Boolean(lmStudioModelId), apiConfiguration)
+	const ollamaModels = useOllamaModels(Boolean(ollamaModelId), apiConfiguration)
 
 	// Compute readiness only for the data actually needed for the selected provider
 	const needRouterModels = shouldFetchRouterModels

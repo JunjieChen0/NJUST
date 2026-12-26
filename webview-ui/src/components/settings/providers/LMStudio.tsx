@@ -1,17 +1,18 @@
-import { useCallback, useState, useMemo, useEffect } from "react"
-import { useEvent } from "react-use"
+import { useCallback, useMemo } from "react"
 import { Trans } from "react-i18next"
 import { Checkbox } from "vscrui"
 import { VSCodeLink, VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
 
-import type { ProviderSettings, ExtensionMessage, ModelRecord } from "@njust-ai/types"
+import type { ProviderSettings, ModelRecord } from "@njust-ai/types"
 
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { useRouterModels } from "@src/components/ui/hooks/useRouterModels"
-import { vscode } from "@src/utils/vscode"
+import { useLmStudioModels } from "@src/components/ui/hooks/useLmStudioModels"
 
 import { inputEventTransform } from "../transforms"
 import { ModelPicker } from "../ModelPicker"
+
+const NO_MODELS: ModelRecord = {}
 
 type LMStudioProps = {
 	apiConfiguration: ProviderSettings
@@ -21,7 +22,7 @@ type LMStudioProps = {
 export const LMStudio = ({ apiConfiguration, setApiConfigurationField }: LMStudioProps) => {
 	const { t } = useAppTranslation()
 
-	const [lmStudioModels, setLmStudioModels] = useState<ModelRecord>({})
+	const { data: lmStudioModels = NO_MODELS } = useLmStudioModels(true, apiConfiguration)
 	const routerModels = useRouterModels()
 
 	const handleInputChange = useCallback(
@@ -34,29 +35,6 @@ export const LMStudio = ({ apiConfiguration, setApiConfigurationField }: LMStudi
 			},
 		[setApiConfigurationField],
 	)
-
-	const onMessage = useCallback((event: MessageEvent) => {
-		const message: ExtensionMessage = event.data
-
-		switch (message.type) {
-			case "lmStudioModels":
-				{
-					const newModels = message.lmStudioModels ?? {}
-					setLmStudioModels(newModels)
-				}
-				break
-		}
-	}, [])
-
-	useEvent("message", onMessage)
-
-	// Refresh models on mount
-	useEffect(() => {
-		// Request fresh models - the handler now flushes cache automatically
-		vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration })
-		// Later edits are requested by ApiOptions, which debounces them.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [])
 
 	// Check if the selected model exists in the fetched models
 	const modelNotAvailableError = useMemo(() => {

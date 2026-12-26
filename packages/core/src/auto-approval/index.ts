@@ -17,6 +17,7 @@ import { getCommandDecision } from "./commands.js"
 import { isIrreversibleCommand, needsConfirmationInBypass } from "./commandPolicy.js"
 import { classifyBashCommand } from "./bashClassifier.js"
 import { matchPatternRules, type PatternRule } from "./patternRules.js"
+import { getPromptedCommand } from "./highRiskPrompt.js"
 
 // We have auto-approval actions for different categories.
 export type AutoApprovalState =
@@ -153,6 +154,8 @@ export async function checkAutoApproval({
 		if (risk === "dangerous") return { decision: "deny" }
 
 		const patternRules = state.commandPatternRules ?? []
+		// A warning in front of the command must not hide it from a deny rule.
+		if (matchPatternRules(getPromptedCommand(text), patternRules) === "deny") return { decision: "deny" }
 		const patternDecision = matchPatternRules(text, patternRules)
 		if (patternDecision === "allow") return { decision: "approve" }
 		if (patternDecision === "deny") return { decision: "deny" }
@@ -241,4 +244,5 @@ export async function checkAutoApproval({
 
 export { AutoApprovalHandler } from "./AutoApprovalHandler.js"
 export { isIrreversibleCommand, needsConfirmationInBypass } from "./commandPolicy.js"
+export { formatHighRiskPrompt } from "./highRiskPrompt.js"
 export { containsDangerousSubstitution, getCommandDecision, getSingleCommandDecision } from "./commands.js"

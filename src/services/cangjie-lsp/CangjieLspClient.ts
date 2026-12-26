@@ -565,6 +565,7 @@ export class CangjieLspClient {
 		} catch (error) {
 			const message = getErrorMessage(error)
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Failed to start server: ${message}`)
+			if (this.isDisposed) return
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
 			this.client = undefined
 			this.setState("error", message)

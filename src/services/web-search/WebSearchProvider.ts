@@ -599,7 +599,7 @@ export class DuckDuckGoSearchProvider implements WebSearchProvider {
 
 			let m: RegExpExecArray | null
 			while ((m = linkRegex.exec(html)) !== null && links.length < 100) {
-				const href = m[1]!.match(/href=["']([^"']+)["']/i)?.[1] ?? ""
+				const href = m[1]!.match(/\bhref=(["'])(.+?)\1/i)?.[2] ?? ""
 				links.push({ url: resolveDuckDuckGoUrl(href), title: stripHtmlTags(m[2]!).trim() })
 			}
 			while ((m = snippetRegex.exec(html)) !== null && snippets.length < 100) {

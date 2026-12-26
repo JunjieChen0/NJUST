@@ -10,7 +10,7 @@ import { canonicalWindowsPathSegment } from "../../utils/windowsPathSegment"
 import { regexSearchFiles } from "../../services/ripgrep"
 import { listFiles } from "../../services/glob/list-files"
 import { checkCommandSafety } from "../../core/tools/helpers/commandSafety"
-import { getCommandDecision } from "../../core/auto-approval"
+import { getCommandDecision, isIrreversibleCommand } from "../../core/auto-approval"
 import { parseCommand } from "../../shared/parse-command"
 import { detectCangjieHome } from "../cangjie-lsp/cangjieToolUtils"
 import {
@@ -752,6 +752,16 @@ export async function execCommand(
 	// everything that `checkCommandSafety` marks as requiring confirmation
 	// (forbidden, dangerous, and medium network/privilege patterns) is rejected.
 	const safetyCheck = checkCommandSafety(params.command)
+	// The rules of auto-approval, which also know the Windows and PowerShell commands
+	if (isIrreversibleCommand(params.command)) {
+		logSecurityEvent({
+			action: "mcp.command.execute",
+			resource: params.command.slice(0, 200),
+			result: "denied",
+			reason: "irreversible_command",
+		})
+		throw new Error(`Command blocked for safety: bulk deletion or lost history: ${params.command}`)
+	}
 	if (safetyCheck.requiresConfirmation) {
 		logSecurityEvent({
 			action: "mcp.command.execute",

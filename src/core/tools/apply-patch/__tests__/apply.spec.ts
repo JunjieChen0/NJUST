@@ -41,6 +41,22 @@ describe("apply-patch apply", () => {
 			expect(changes[0]).toMatchObject({ ...expected, newContent: "1\n2\n" })
 		})
 
+		it.each([
+			["deletes the target in between", { type: "DeleteFile" as const, path: "b.txt" }],
+			["swaps two files", { type: "UpdateFile" as const, path: "b.txt", movePath: "a.txt", chunks: [] }],
+		])("rejects a patch that moves a file twice and %s", async (_case, between) => {
+			const move = (path: string, movePath: string) => ({
+				type: "UpdateFile" as const,
+				path,
+				movePath,
+				chunks: [],
+			})
+
+			await expect(
+				processAllHunks([move("a.txt", "tmp.txt"), between, move("tmp.txt", "b.txt")], async () => "x\n"),
+			).rejects.toThrow("Cannot move tmp.txt to b.txt")
+		})
+
 		it("updates a file that the same patch creates", async () => {
 			const changes = await processAllHunks(
 				[

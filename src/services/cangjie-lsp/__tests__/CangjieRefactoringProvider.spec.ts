@@ -365,6 +365,24 @@ describe("CangjieRefactoringProvider", () => {
 			)
 		})
 
+		it("inserts after a property that encloses the selection", async () => {
+			const doc = {
+				getText: (r?: any) =>
+					r
+						? "someCode()"
+						: "class A {\n\tprop p: Int64 {\n\t\tget() {\n\t\t\tsomeCode()\n\t\t\t0\n\t\t}\n\t}\n}",
+				lineAt: () => ({ text: "\t\t\tsomeCode()" }),
+				lineCount: 10,
+				uri: { fsPath: "/test.cj" },
+			} as any
+			const range = { start: { line: 3, character: 0 }, end: { line: 3, character: 10 } } as any
+			mockShowInputBox.mockResolvedValueOnce("helper")
+
+			await provider.extractFunction(doc, range)
+
+			expect(mockApplyEdit.mock.calls[0][0].insert.mock.calls[0][1]).toEqual({ line: 7, character: 0 })
+		})
+
 		it("clamps insertion line to document lineCount", async () => {
 			const doc = {
 				getText: (r?: any) => (r ? "someCode()" : "short"),
@@ -849,6 +867,19 @@ describe("CangjieRefactoringProvider", () => {
 
 			expect(result.inserted).toEqual([[0, "import demo.bar.*\n"]])
 			expect(result.replaced).toEqual([[1, "import demo.bar.A"]])
+		})
+
+		it("removes imports that would make the new package import itself", async () => {
+			const result = await movedImports(
+				"package demo.bar\nimport demo.foo.*\nimport demo.foo.A\nimport demo.foo.{A, Other}\nimport demo.bar.sub.*",
+				["Other.cj"],
+			)
+
+			expect(result.inserted).toEqual([])
+			expect(result.replaced).toEqual([
+				[3, "import demo.foo.{Other}"],
+				[2, ""],
+			])
 		})
 
 		it("leaves imports of nested packages alone", async () => {

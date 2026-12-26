@@ -43,6 +43,8 @@ describe("RooIgnoreController in a workspace opened through a link", () => {
 		expect(controller.validateAccess(path.join(linkedWorkspace, "secrets", "key.txt"))).toBe(false)
 		expect(controller.validateAccess(path.join(tempDir, "real", "secrets", "key.txt"))).toBe(false)
 		expect(controller.validateAccess("open.txt")).toBe(true)
+		expect(controller.validateAccess(".")).toBe(true)
+		expect(controller.validateCommand("grep -r foo .")).toBeUndefined()
 		controller.dispose()
 	})
 

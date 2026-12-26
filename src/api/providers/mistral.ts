@@ -169,10 +169,10 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 					if (id) {
 						const usedIndexes = [...toolCallIndexes.values()]
 						const isUnindexed = !toolCallIndexes.has(id) && usedIndexes.includes(index)
-						if (isUnindexed) unindexedCall = Math.max(...usedIndexes) + 1
-						index = toolCallIndexes.get(id) ?? (isUnindexed ? unindexedCall! : index)
+						index = toolCallIndexes.get(id) ?? (isUnindexed ? Math.max(...usedIndexes) + 1 : index)
 						toolCallIndexes.set(id, index)
-					} else if (!hasIndexes && unindexedCall !== undefined) {
+						if (!hasIndexes) unindexedCall = index
+					} else if (toolCalls.length === 1 && !hasIndexes && unindexedCall !== undefined) {
 						// More arguments for the call before
 						index = unindexedCall
 					}

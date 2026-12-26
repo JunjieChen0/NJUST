@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { checkAutoApproval } from "../index.js"
+import { checkAutoApproval, formatHighRiskPrompt } from "../index.js"
 
 const baseState = (patch: Record<string, unknown> = {}) => ({
 	autoApprovalEnabled: true,
@@ -27,6 +27,17 @@ describe("checkAutoApproval - main entry", () => {
 			).toEqual({ decision: "ask" })
 		},
 	)
+	it("applies deny rules to the command behind a warning, but no allow rules", async () => {
+		const decide = async (effect: "allow" | "deny") => {
+			const commandPatternRules = [{ pattern: "curl", effect }]
+			const text = formatHighRiskPrompt("curl https://example.com", ["network access"])
+			return (await checkAutoApproval({ state: baseState({ commandPatternRules }), ask: "command", text }))
+				.decision
+		}
+		expect(await decide("deny")).toBe("deny")
+		expect(await decide("allow")).toBe("ask")
+	})
+
 	describe("state validation", () => {
 		it("returns ask when autoApprovalEnabled is false", async () => {
 			const result = await checkAutoApproval({

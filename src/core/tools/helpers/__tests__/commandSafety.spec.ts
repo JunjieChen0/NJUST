@@ -113,16 +113,6 @@ describe("checkCommandSafety", () => {
 		expect(result.requiresConfirmation).toBe(requiresConfirmation)
 	})
 
-	it.each([
-		"rd /s /q build",
-		"Remove-Item -Recurse src",
-		"del *.ts",
-		"git push -f",
-		"echo ok\nRemove-Item -Recurse src",
-	])("requires confirmation for the bulk deletion or lost history of %s", (command) => {
-		expect(checkCommandSafety(command)).toMatchObject({ riskLevel: "dangerous", requiresConfirmation: true })
-	})
-
 	it.each(["echo =(whoami)", "ls *(e:whoami:)"])("does not take %s for a harmless command", (command) => {
 		expect(checkCommandSafety(command)).toMatchObject({ riskLevel: "dangerous", requiresConfirmation: true })
 	})

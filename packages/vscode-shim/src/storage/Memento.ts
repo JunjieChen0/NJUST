@@ -44,11 +44,11 @@ export class FileMemento implements Memento {
 	 * Load data from the JSON file
 	 */
 	private loadFromFile(): void {
-		if (!fs.existsSync(this.filePath)) return
 		let content: string
 		try {
 			content = fs.readFileSync(this.filePath, "utf-8")
 		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return
 			console.warn(`Could not read ${this.filePath}; changes of this session are not saved:`, error)
 			this.canSave = false
 			return
@@ -69,7 +69,10 @@ export class FileMemento implements Memento {
 		try {
 			fs.renameSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}`)
 		} catch (error) {
-			console.warn(`Could not back up ${this.filePath}:`, error)
+			// Another process may have moved it already
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+			console.warn(`Could not back up ${this.filePath}; changes of this session are not saved:`, error)
+			this.canSave = false
 		}
 	}
 

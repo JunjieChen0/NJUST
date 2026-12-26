@@ -795,7 +795,7 @@ describe("CustomModesManager", () => {
 	})
 
 	describe("updateModesInFile", () => {
-		it.each(["- slug: a\n  name: A\n", "customModes:\n  slug: a\n"])(
+		it.each(["- slug: a\n  name: A\n", "customModes:\n  slug: a\n", "customModes: false\n"])(
 			"does not write over a file with modes in the wrong place: %j",
 			async (content) => {
 				vi.mocked(fs.readFile).mockResolvedValue(content)

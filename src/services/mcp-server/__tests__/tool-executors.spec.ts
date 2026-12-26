@@ -119,6 +119,17 @@ describe("execCommand security boundaries", () => {
 		})
 	})
 
+	it.each(["rd /s /q build", "Remove-Item -Recurse src", "del *.ts", "git push -f"])(
+		"rejects the bulk deletion or lost history of %s, as nobody can confirm it",
+		async (command) => {
+			await setupDirs()
+
+			await expect(
+				execCommand(workspaceCwd, { command }, { source: "mcp", taskId: "test" }, ["*"]),
+			).rejects.toThrow("Command blocked for safety")
+		},
+	)
+
 	describe("allowedCommands enforcement", () => {
 		it("rejects command not in allowed list", async () => {
 			await setupDirs()

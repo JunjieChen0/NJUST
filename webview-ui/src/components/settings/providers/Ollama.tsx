@@ -1,15 +1,16 @@
-import { useState, useCallback, useMemo, useEffect } from "react"
-import { useEvent } from "react-use"
+import { useCallback, useMemo } from "react"
 import { VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
 
-import type { ProviderSettings, ExtensionMessage, ModelRecord } from "@njust-ai/types"
+import type { ProviderSettings, ModelRecord } from "@njust-ai/types"
 
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { useRouterModels } from "@src/components/ui/hooks/useRouterModels"
-import { vscode } from "@src/utils/vscode"
+import { useOllamaModels } from "@src/components/ui/hooks/useOllamaModels"
 
 import { inputEventTransform } from "../transforms"
 import { ModelPicker } from "../ModelPicker"
+
+const NO_MODELS: ModelRecord = {}
 
 type OllamaProps = {
 	apiConfiguration: ProviderSettings
@@ -19,7 +20,7 @@ type OllamaProps = {
 export const Ollama = ({ apiConfiguration, setApiConfigurationField }: OllamaProps) => {
 	const { t } = useAppTranslation()
 
-	const [ollamaModels, setOllamaModels] = useState<ModelRecord>({})
+	const { data: ollamaModels = NO_MODELS } = useOllamaModels(true, apiConfiguration)
 	const routerModels = useRouterModels()
 
 	const handleInputChange = useCallback(
@@ -32,29 +33,6 @@ export const Ollama = ({ apiConfiguration, setApiConfigurationField }: OllamaPro
 			},
 		[setApiConfigurationField],
 	)
-
-	const onMessage = useCallback((event: MessageEvent) => {
-		const message: ExtensionMessage = event.data
-
-		switch (message.type) {
-			case "ollamaModels":
-				{
-					const newModels = message.ollamaModels ?? {}
-					setOllamaModels(newModels)
-				}
-				break
-		}
-	}, [])
-
-	useEvent("message", onMessage)
-
-	// Refresh models on mount
-	useEffect(() => {
-		// Request fresh models - the handler now flushes cache automatically
-		vscode.postMessage({ type: "requestOllamaModels", apiConfiguration })
-		// Later edits are requested by ApiOptions, which debounces them.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [])
 
 	// Check if the selected model exists in the fetched models
 	const modelNotAvailableError = useMemo(() => {

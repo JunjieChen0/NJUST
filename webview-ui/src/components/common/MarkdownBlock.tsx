@@ -200,6 +200,14 @@ const urlTransform = (url: string): string => {
 	return LOCAL_FILE_LINK.test(decodedUrl) ? decodedUrl : defaultUrlTransform(url)
 }
 
+const decodePath = (filePath: string): string => {
+	try {
+		return decodeURIComponent(filePath)
+	} catch {
+		return filePath // a plain path with a percent sign
+	}
+}
+
 const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 	// Safety net: strip known system-level XML tags that models may
 	// accidentally emit in text content instead of using native function
@@ -251,14 +259,15 @@ const MarkdownBlock = memo(({ markdown }: MarkdownBlockProps) => {
 
 					// Handle absolute vs project-relative paths
 					// VS Code writes the drive as file:///d%3A/
-					let filePath = href.replace(/^file:\/\//i, "").replace(/^\/([a-z])(?::|%3a)/i, "$1:")
+					// and Markdown links encode spaces and Chinese characters
+					let filePath = decodePath(href.replace(/^file:\/\//i, "")).replace(/^\/([a-z]):/i, "$1:")
 
 					// Extract line number if present
 					const match = filePath.match(/(.*):(\d+)(-\d+)?$/)
 					let values = undefined
 					if (match) {
-						filePath = match[1]
-						values = { line: parseInt(match[2]) }
+						filePath = match[1]!
+						values = { line: parseInt(match[2]!) }
 					}
 
 					// Add ./ prefix if needed

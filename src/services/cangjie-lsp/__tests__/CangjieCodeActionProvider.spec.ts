@@ -234,6 +234,7 @@ describe("CangjieCodeActionProvider", () => {
 			["HashMap<String, Int64>", "HashMap<String,Int64>()"],
 			["ArrayList<String>", "ArrayList<String>()"],
 			["Rune", "r' '"],
+			["ArrayList<T> where T <: ToString", "ArrayList<T>()"],
 		])("infers a value for %s from the outer type", (type, value) => {
 			const text = getReturnValue("missing return", [`func foo(): ${type} {`, "}"])
 			expect(text).toContain(`return ${value}\n`)

@@ -494,7 +494,7 @@ export class CustomModesManager {
 				throw new Error("customModes is missing")
 			}
 			settings = parsed as typeof settings
-			if (settings.customModes && !Array.isArray(settings.customModes)) {
+			if ((settings.customModes ?? null) !== null && !Array.isArray(settings.customModes)) {
 				throw new Error("customModes is not a list")
 			}
 		} catch (error) {

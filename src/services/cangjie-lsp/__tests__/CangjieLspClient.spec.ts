@@ -745,6 +745,31 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
 	})
 
+	it("stays silent when a start fails because of dispose", async () => {
+		const client = await startRunningClient()
+		const onActivated = vi.fn()
+		client.onCangjieActivated(onActivated)
+		onActivated.mockClear()
+		const { LanguageClient } = await import("vscode-languageclient/node")
+		let failStart = (_error: Error) => {}
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			return asMock<LanguageClient>({
+				start: () => new Promise<void>((_resolve, reject) => (failStart = reject)),
+				stop: vi.fn().mockResolvedValue(undefined),
+				onDidChangeState: () => ({ dispose: vi.fn() }),
+			})
+		})
+
+		const restarting = client.restart()
+		await vi.advanceTimersByTimeAsync(0)
+		await client.dispose()
+		failStart(new Error("stopped"))
+		await restarting
+
+		expect(mockShowErrorMessage).not.toHaveBeenCalled()
+		expect(onActivated).not.toHaveBeenCalled()
+	})
+
 	it("reports a failed start once and does not try it again", async () => {
 		const client = await startRunningClient()
 		const { LanguageClient } = await import("vscode-languageclient/node")

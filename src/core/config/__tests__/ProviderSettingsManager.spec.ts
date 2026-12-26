@@ -897,6 +897,7 @@ describe("ProviderSettingsManager", () => {
 					},
 					// Incorrect type - should be completely removed
 					anotherInvalid: "not an object",
+					list: ["not an object"],
 				},
 				migrations: {
 					rateLimitSecondsMigrated: true,

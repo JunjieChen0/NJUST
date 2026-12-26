@@ -318,7 +318,7 @@ const DEF_PATTERNS: { kind: CangjieDefKind; re: RegExp }[] = [
 	{ kind: "struct", re: declaration(`struct\\s+${NAME}`) },
 	{ kind: "interface", re: declaration(`interface\\s+${NAME}`) },
 	{ kind: "enum", re: declaration(`enum\\s+${NAME}`) },
-	{ kind: "operator", re: declaration("operator\\s+func\\s+([^\\s(<]+|<[<=]?)") },
+	{ kind: "operator", re: declaration("operator\\s+func\\s+(\\(\\)|[^\\s(<]+|<[<=]?)") },
 	{ kind: "func", re: declaration(`func\\s+${NAME}`) },
 	{ kind: "macro", re: declaration(`macro\\s+${NAME}`) },
 	{ kind: "init", re: declaration("~?init\\s*\\(") },

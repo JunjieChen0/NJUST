@@ -83,6 +83,19 @@ describe("FileMemento", () => {
 		expect(fs.readdirSync(tempDir)).toEqual([expect.stringMatching(/^state\.json\.corrupt-/)])
 	})
 
+	it("does not replace a damaged file that could not be backed up", async () => {
+		fs.writeFileSync(mementoPath, "{damaged")
+		vi.spyOn(Date, "now").mockReturnValue(1)
+		fs.mkdirSync(`${mementoPath}.corrupt-1`) // the backup cannot get this name
+		try {
+			await new FileMemento(mementoPath).update("key", "value")
+		} finally {
+			vi.restoreAllMocks()
+		}
+
+		expect(fs.readFileSync(mementoPath, "utf-8")).toBe("{damaged")
+	})
+
 	it("leaves a file alone that cannot be read", async () => {
 		// Reading a directory fails like a file without permission or one that another process locks.
 		fs.mkdirSync(mementoPath)

@@ -229,7 +229,8 @@ export class RooIgnoreController {
 		// Paths outside the root can't match any .rooignore pattern, and the
 		// ignore library throws RangeError for them (consistent with
 		// RooProtectedController). Windows returns an absolute path for another drive.
-		if (relativePath === ".." || relativePath.startsWith("../") || path.isAbsolute(relativePath)) {
+		// It throws for the root itself as well, which has an empty path.
+		if (!relativePath || relativePath === ".." || relativePath.startsWith("../") || path.isAbsolute(relativePath)) {
 			return false
 		}
 

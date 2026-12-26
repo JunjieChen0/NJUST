@@ -191,6 +191,7 @@ type MyInt = Int64
 					"func `type`(): Unit {}",
 					"public operator func ==(o: O): Bool { true }",
 					"public operator func <(o: O): Bool { true }",
+					"public operator func ()(x: Int64): Int64 { x }",
 				].join("\n"),
 			),
 		).toEqual([
@@ -204,6 +205,7 @@ type MyInt = Int64
 			"func type 7-7",
 			"operator == 8-8",
 			"operator < 9-9",
+			"operator () 10-10",
 		])
 	})
 
