@@ -1,8 +1,5 @@
 import axios from "axios"
-// Never run multi-node queries such as $(...).find() on fetched pages: the domutils exceptions in security/audit-exceptions.json rely on it.
-import * as cheerio from "cheerio"
 import net from "node:net"
-import TurndownService from "turndown"
 import { z } from "zod"
 
 import { BaseTool, type ToolCallbacks } from "./BaseTool"
@@ -10,6 +7,7 @@ import type { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { assertSafeOutboundUrl, lookupWithAbort } from "../security/networkGuard"
 import { assertPublicIp } from "../security/networkGuard"
+import { htmlToMarkdown, htmlToText } from "./helpers/htmlConversion"
 
 const MAX_TIMEOUT_MS = 30_000
 const MAX_BODY_BYTES = 5 * 1024 * 1024 // 5 MB
@@ -199,25 +197,13 @@ class WebFetchToolImpl extends BaseTool<"web_fetch"> {
 				}
 				case "markdown": {
 					const htmlContent = typeof response.data === "string" ? response.data : String(response.data)
-					const $ = cheerio.load(htmlContent)
-					// Remove script/style tags
-					$("script, style, noscript, iframe").remove()
-					const bodyHtml = $("body").html() || $("html").html() || htmlContent
-					const turndown = new TurndownService({
-						headingStyle: "atx",
-						codeBlockStyle: "fenced",
-					})
-					result = turndown.turndown(bodyHtml)
+					result = htmlToMarkdown(htmlContent)
 					break
 				}
 				case "text":
 				default: {
 					const htmlContent = typeof response.data === "string" ? response.data : String(response.data)
-					const $ = cheerio.load(htmlContent)
-					$("script, style, noscript, iframe").remove()
-					result = $("body").text() || $("html").text() || htmlContent
-					// Collapse whitespace
-					result = result.replace(/\s+/g, " ").trim()
+					result = htmlToText(htmlContent)
 					break
 				}
 			}
