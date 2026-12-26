@@ -3,6 +3,8 @@ import type { ClineMessage } from "@njust-ai/types"
 interface TaskFailureOptions {
 	nonInteractive?: boolean
 	exitOnError?: boolean
+	/** Nobody sees the questions of the task: neither a terminal UI nor a program that sends messages. */
+	isUnattended?: boolean
 }
 
 /** Whether the task waits for someone to press "retry" and nobody will. */
@@ -19,6 +21,9 @@ export function isUnattendedRetryAsk(message: ClineMessage, options: TaskFailure
 export function getTaskFailure(message: ClineMessage, options: TaskFailureOptions): Error | undefined {
 	const isAutomaticRetry =
 		Boolean(options.exitOnError) && message.type === "say" && message.say === "api_req_retry_delayed"
+	if (!message.partial && message.type === "ask" && message.ask === "mistake_limit_reached" && options.isUnattended) {
+		return new Error(`Mistake limit reached: ${message.text ?? ""}`)
+	}
 	const isTerminalError =
 		!message.partial &&
 		message.type === "say" &&

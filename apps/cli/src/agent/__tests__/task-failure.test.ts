@@ -18,6 +18,13 @@ describe("getTaskFailure", () => {
 		expect(isUnattendedRetryAsk({ ...retryAsk, partial: true }, { nonInteractive: true })).toBe(false)
 	})
 
+	it("ends the run at the mistake limit when nobody can give guidance", () => {
+		const limit = message({ type: "ask", ask: "mistake_limit_reached", text: "Try another way" })
+		expect(getTaskFailure(limit, { isUnattended: true })?.message).toBe("Mistake limit reached: Try another way")
+		expect(getTaskFailure({ ...limit, partial: true }, { isUnattended: true })).toBeUndefined()
+		expect(getTaskFailure(limit, { nonInteractive: true, exitOnError: true })).toBeUndefined()
+	})
+
 	it("treats an unexpected end of the task as a failure", () => {
 		const ended = message({ say: "error", text: "Task ended unexpectedly: crash" })
 		expect(getTaskFailure(ended, {})?.message).toBe("Task ended unexpectedly: crash")

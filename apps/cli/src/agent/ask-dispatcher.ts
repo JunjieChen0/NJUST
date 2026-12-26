@@ -565,9 +565,9 @@ export class AskDispatcher {
 		this.outputManager.markDisplayed(ts, text || "", false)
 
 		if (this.nonInteractive) {
-			// Auto-proceed in non-interactive mode
-			this.sendApprovalResponse(true)
-			return { handled: true, response: "yesButtonClicked" }
+			// Going on without guidance could repeat the mistakes forever; the run ends (see getTaskFailure)
+			this.outputManager.output("\n[Going on requires guidance; stopping]")
+			return { handled: true }
 		}
 
 		try {

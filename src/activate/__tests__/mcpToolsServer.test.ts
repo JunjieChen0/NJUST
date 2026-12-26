@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as vscode from "vscode"
 
-const { serverOptions } = vi.hoisted(() => ({ serverOptions: [] as Array<{ authToken?: string }> }))
+const { serverOptions } = vi.hoisted(() => ({
+	serverOptions: [] as Array<{ authToken?: string; allowedCommands?: string[] }>,
+}))
 
 vi.mock("../../services/mcp-server/RooToolsMcpServer", () => ({
 	RooToolsMcpServer: vi.fn(function (options: { authToken?: string }) {
@@ -9,7 +11,6 @@ vi.mock("../../services/mcp-server/RooToolsMcpServer", () => ({
 		return { start: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) }
 	}),
 }))
-vi.mock("../../services/cangjie-lsp/cangjieToolUtils", () => ({ detectCangjieHome: () => undefined }))
 vi.mock("../../utils/path", () => ({ getWorkspacePath: () => "/workspace" }))
 vi.mock("../../i18n", () => ({ t: (key: string) => key }))
 vi.mock("vscode", () => ({
@@ -79,6 +80,12 @@ describe("setupMcpToolsServer auth token", () => {
 		expect(secrets.get(SECRET_KEY)).toBe(token)
 		expect(log.join("\n")).not.toContain(token)
 		expect(vscode.window.showInformationMessage).toHaveBeenCalledOnce()
+	})
+
+	it("adds nothing to the allowed commands of the user", async () => {
+		await setup()
+
+		expect(serverOptions[0].allowedCommands).toEqual([])
 	})
 
 	it("reuses the stored token without prompting", async () => {

@@ -30,6 +30,32 @@ describe("API retry confirmation", () => {
 	})
 })
 
+describe("mistake limit", () => {
+	it("does not go on by itself in non-interactive mode", async () => {
+		const output = vi.fn()
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output, markDisplayed: vi.fn() },
+				promptManager: {},
+				sendMessage,
+				nonInteractive: true,
+			}),
+		)
+		const result = await dispatcher.handleAsk({
+			id: "limit",
+			ts: 1,
+			type: "ask",
+			ask: "mistake_limit_reached",
+			text: "Try another way",
+			partial: false,
+		})
+		expect(result.handled).toBe(true)
+		expect(sendMessage).not.toHaveBeenCalled()
+		expect(output.mock.calls.flat().join(" ")).toContain("Try another way")
+	})
+})
+
 describe("protected configuration files in non-interactive mode", () => {
 	function createDispatcher(overrides: Partial<AskDispatcherOptions> = {}) {
 		const output = vi.fn()

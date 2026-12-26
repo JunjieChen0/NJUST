@@ -229,7 +229,7 @@ The authentication service address has no built-in default. Set `NJUST_AI_AUTH_B
 | `--mode <mode>`                         | Mode to start in (code, architect, ask, debug, etc.)                                    | `code`                                        |
 | `--terminal-shell <path>`               | Absolute shell path for inline terminal command execution                               | Auto-detected shell                           |
 | `-r, --reasoning-effort <effort>`       | Reasoning effort level (unspecified, disabled, none, minimal, low, medium, high, xhigh) | `medium`                                      |
-| `--consecutive-mistake-limit <n>`       | Consecutive error/repetition limit before guidance prompt (`0` disables the limit)      | `10`                                          |
+| `--consecutive-mistake-limit <n>`       | Consecutive errors/repeats before asking for guidance; `--print` stops (`0`: no limit)  | `10`                                          |
 | `--exit-on-error`                       | Exit on API request errors instead of retrying                                          | `false`                                       |
 | `--ephemeral`                           | Run without persisting state (uses temporary storage)                                   | `false`                                       |
 | `--oneshot`                             | Exit upon task completion                                                               | `false`                                       |

@@ -3,7 +3,6 @@ import * as vscode from "vscode"
 import { TelemetryEventName } from "@njust-ai/types"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { Package } from "../shared/package"
-import { detectCangjieHome } from "../services/cangjie-lsp/cangjieToolUtils"
 import { RooToolsMcpServer } from "../services/mcp-server/RooToolsMcpServer"
 import { getWorkspacePath } from "../utils/path"
 import { getErrorMessage } from "../shared/error-utils"
@@ -85,17 +84,12 @@ export async function setupMcpToolsServer(deps: McpToolsServerDeps): Promise<voi
 	let rooToolsMcpServer: RooToolsMcpServer | undefined
 
 	const startMcpServer = (wsPath: string) => {
-		const cangjieHome = detectCangjieHome()
-		const mergedAllowed = [...defaultCommands]
-		if (cangjieHome) {
-			mergedAllowed.push(cangjieHome)
-		}
 		rooToolsMcpServer = new RooToolsMcpServer({
 			workspacePath: wsPath,
 			port,
 			bindAddress,
 			authToken,
-			allowedCommands: mergedAllowed,
+			allowedCommands: defaultCommands,
 			deniedCommands: mcpServerConfig.get<string[]>("deniedCommands", []),
 		})
 

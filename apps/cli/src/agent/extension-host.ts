@@ -513,8 +513,10 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				this.client.off("messageUpdated", messageHandler)
 			}
 
+			const { nonInteractive, disableOutput, answerAsksSilently } = this.options
+			const isUnattended = nonInteractive && (!disableOutput || answerAsksSilently)
 			const messageHandler = (msg: ClineMessage) => {
-				const failure = getTaskFailure(msg, this.options)
+				const failure = getTaskFailure(msg, { ...this.options, isUnattended })
 				if (!failure) return
 				// Structured output disables AskDispatcher; still release the backend ask.
 				if (

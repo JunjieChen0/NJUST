@@ -295,6 +295,12 @@ export class RooToolsMcpServer {
 					if (blockedPath) {
 						return this.accessDenied(blockedPath)
 					}
+					// Nobody approves the commands of an MCP client, so only allowed ones may run
+					if (!this.options.allowedCommands?.length) {
+						throw new Error(
+							"No commands are allowed. Add them to the setting njust-ai.allowedCommands and reload the window.",
+						)
+					}
 					const result = await execCommand(
 						this.cwd,
 						params,
