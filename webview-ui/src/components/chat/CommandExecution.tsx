@@ -5,7 +5,7 @@ import { ChevronDown, OctagonX } from "lucide-react"
 
 import { type ExtensionMessage, type CommandExecutionStatus, commandExecutionStatusSchema } from "@njust-ai/types"
 
-import { safeJsonParse } from "@njust-ai/core/browser"
+import { getPromptedCommand, safeJsonParse } from "@njust-ai/core/browser"
 import { COMMAND_OUTPUT_STRING } from "@shared/combineCommandSequences"
 import { parseCommand } from "@shared/parse-command"
 
@@ -30,9 +30,11 @@ interface CommandExecutionProps {
 	text?: string
 	icon?: JSX.Element | null
 	title?: JSX.Element | null
+	/** The text contains a warning around the command */
+	isProtected?: boolean
 }
 
-export const CommandExecution = ({ executionId, text, icon, title }: CommandExecutionProps) => {
+export const CommandExecution = ({ executionId, text, icon, title, isProtected }: CommandExecutionProps) => {
 	const {
 		terminalShellIntegrationDisabled = false,
 		allowedCommands = [],
@@ -57,7 +59,7 @@ export const CommandExecution = ({ executionId, text, icon, title }: CommandExec
 	// Extract command patterns from the actual command that was executed
 	const commandPatterns = useMemo<CommandPattern[]>(() => {
 		// First get all individual commands (including subshell commands) using parseCommand
-		const allCommands = parseCommand(command)
+		const allCommands = parseCommand(isProtected ? getPromptedCommand(command) : command)
 
 		// Then extract patterns from each command using the existing pattern extraction logic
 		const allPatterns = new Set<string>()
@@ -78,7 +80,7 @@ export const CommandExecution = ({ executionId, text, icon, title }: CommandExec
 		return Array.from(allPatterns).map((pattern) => ({
 			pattern,
 		}))
-	}, [command])
+	}, [command, isProtected])
 
 	// Handle pattern changes
 	const handleAllowPatternChange = (pattern: string) => {

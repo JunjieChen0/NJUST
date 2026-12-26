@@ -431,6 +431,11 @@ describe("TaskMessageManager", () => {
 		})
 	})
 
+	it("does not replace the status of a task that waits for its subtask", async () => {
+		await new TaskMessageManager(createContext({ isPaused: true })).saveClineMessages()
+		expect(taskMetadataMock).toHaveBeenCalledWith(expect.objectContaining({ initialStatus: undefined }))
+	})
+
 	it("saves Cline messages with metadata and task history update", async () => {
 		const ctx = createContext({ getTaskApiConfigName: vi.fn().mockResolvedValue(undefined) })
 		const manager = new TaskMessageManager(ctx)

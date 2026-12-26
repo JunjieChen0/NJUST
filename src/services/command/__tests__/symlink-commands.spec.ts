@@ -238,6 +238,7 @@ description: Symlinked command
 			// Find a command that was discovered from the symlinked directory
 			const nestedCmd = result.find((c) => c.name === "nested")
 			expect(nestedCmd).toBeDefined()
+			expect(nestedCmd!.isInLinkedFolder).toBe(true)
 			expect(nestedCmd?.content).toContain("Nested Command from Symlinked Dir")
 		})
 

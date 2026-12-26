@@ -411,7 +411,11 @@ async function handleDeleteCommand(context: MessageHandlerContext, message: Webv
 	try {
 		if (message.text && message.values?.source) {
 			const command = await findListedCommand(context, message)
-			if (command?.filePath) {
+			if (command?.isInLinkedFolder) {
+				vscode.window.showErrorMessage(
+					t("common:errors.command_in_linked_folder", { name: message.text, path: command.filePath }),
+				)
+			} else if (command?.filePath) {
 				// Of a linked command only the link is deleted, as the file can be used elsewhere.
 				const deletedPath = command.linkPath ?? command.filePath
 				await fs.unlink(deletedPath)

@@ -87,6 +87,20 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		expect(storeB.get("shared")!.mode).toBe("debug")
 	})
 
+	it("does not replace a newer index entry by a task that it has just read from its file", async () => {
+		await storeA.initialize()
+		await storeB.initialize()
+		await storeB.upsert(makeHistoryItem({ id: "shared", ts: 100 }))
+		await storeA.reconcile()
+		await storeB.upsert(makeHistoryItem({ id: "shared", ts: 200 }))
+		await storeB.flushIndex()
+
+		await storeA.flushIndex()
+
+		const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+		expect(index.entries[0].ts).toBe(200)
+	})
+
 	it("prefers the file of a task to an older index entry with the same time", async () => {
 		await storeA.initialize()
 		await storeA.upsert(makeHistoryItem({ id: "shared", ts: 100, mode: "code" }))

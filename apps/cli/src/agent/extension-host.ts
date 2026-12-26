@@ -263,6 +263,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				}
 			: {
 					autoApprovalEnabled: false,
+					// The settings are stored, so the last run without a person could have left it on.
+					unattendedMode: false,
 					...baseSettings,
 				}
 

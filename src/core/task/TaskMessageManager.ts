@@ -63,6 +63,7 @@ export interface TaskMessageContext {
 	getTaskMode(): Promise<string>
 	getTaskApiConfigName(): Promise<string | undefined>
 	initialStatus?: "active" | "delegated" | "completed"
+	readonly isPaused?: boolean
 
 	todoList?: TodoItem[]
 
@@ -428,7 +429,8 @@ export class TaskMessageManager {
 				workspace: this.ctx.cwd,
 				mode,
 				apiConfigName,
-				initialStatus: this.ctx.initialStatus,
+				// A paused task is waiting for a subtask, which is recorded in its history item.
+				initialStatus: this.ctx.isPaused ? undefined : this.ctx.initialStatus,
 			})
 
 			this.ctx.debouncedEmitTokenUsage(tokenUsage, this.ctx.toolUsage)

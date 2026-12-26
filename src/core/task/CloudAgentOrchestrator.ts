@@ -15,7 +15,7 @@ import type { CloudAgentProfile } from "../../services/cloud-agent/types/profile
 import type { ICloudAgentClient, ICloudAgentService } from "../../services/cloud-agent/interfaces/ICloudAgentService"
 import { CloudAgentService } from "../../services/cloud-agent/CloudAgentService"
 import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
-import { formatHighRiskPrompt } from "../auto-approval"
+import { isIrreversibleCommand } from "../auto-approval"
 import { checkCommandSafety } from "../tools/helpers/commandSafety"
 import { AskIgnoredError } from "./AskIgnoredError"
 import { NJUST_AIEventName } from "@njust-ai/types"
@@ -491,7 +491,8 @@ export class CloudAgentOrchestrator {
 				const result = await this.service.executeDeferredToolCall(this.host.cwd, call, authContext, {
 					taskId: this.host.taskId,
 					resourceScopeId: createTaskResourceScopeId(this.host.taskId, this.host.instanceId),
-					allowedCommands: behavior.allowedCommands,
+					// The user has just approved this call, so only the denied commands are left to check.
+					allowedCommands: [...(behavior.allowedCommands ?? []), "*"],
 					deniedCommands: behavior.deniedCommands,
 					pathValidator: this.host.rooIgnoreController,
 					writeProtector: this.host.rooProtectedController,
@@ -782,6 +783,7 @@ export class CloudAgentOrchestrator {
 		call: DeferredToolCall,
 		behavior: BehaviorConfig,
 	): Promise<DeferredToolResult | undefined> {
+		const refuse = (content: string): DeferredToolResult => ({ call_id: call.call_id, content, is_error: true })
 		// Server-selected reads have a different trust boundary from local
 		// auto-approved reads: a malicious Cloud Agent can pick an arbitrary
 		// workspace path and get its contents back via `resume`. Require an
@@ -792,11 +794,7 @@ export class CloudAgentOrchestrator {
 		if (readApproval) {
 			const askResult = await this.askUser("tool", JSON.stringify(readApproval), false)
 			if (askResult.response !== "yesButtonClicked") {
-				return {
-					call_id: call.call_id,
-					content: `Deferred tool rejected by user: ${call.tool}`,
-					is_error: true,
-				}
+				return refuse(`Deferred tool rejected by user: ${call.tool}`)
 			}
 			return undefined
 		}
@@ -807,20 +805,19 @@ export class CloudAgentOrchestrator {
 
 			const accessAllowed = allowRooIgnorePathAccess(this.host.rooIgnoreController, op.path)
 			if (!accessAllowed) {
-				return { call_id: call.call_id, content: `Access denied by .rooignore: ${op.path}`, is_error: true }
+				return refuse(`Access denied by .rooignore: ${op.path}`)
 			}
 
-			const isWriteProtected = (await this.host.rooProtectedController?.isWriteProtected(op.path)) || false
+			// Never carried out for a server, so there is nothing to ask
+			if (await this.host.rooProtectedController?.isWriteProtected(op.path)) {
+				return refuse(`Write protected: ${op.path}`)
+			}
 			const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
-				isWriteProtected,
+				isWriteProtected: false,
 			})
-			const askResult = await this.askUser("tool", toolJson, false, isWriteProtected)
+			const askResult = await this.askUser("tool", toolJson, false)
 			if (askResult.response !== "yesButtonClicked") {
-				return {
-					call_id: call.call_id,
-					content: `Deferred tool rejected by user: ${call.tool}`,
-					is_error: true,
-				}
+				return refuse(`Deferred tool rejected by user: ${call.tool}`)
 			}
 
 			return undefined
@@ -832,23 +829,18 @@ export class CloudAgentOrchestrator {
 
 			const blockedPath = this.host.rooIgnoreController?.validateCommand(command)
 			if (blockedPath) {
-				return {
-					call_id: call.call_id,
-					content: `Access denied by .rooignore: ${blockedPath}`,
-					is_error: true,
-				}
+				return refuse(`Access denied by .rooignore: ${blockedPath}`)
 			}
 
+			// Never carried out for a server either
 			const safety = checkCommandSafety(command)
-			const askResult = safety.requiresConfirmation
-				? await this.askUser("command", formatHighRiskPrompt(command, safety.reasons), false, true)
-				: await this.askUser("command", command, false)
+			if (safety.requiresConfirmation || isIrreversibleCommand(command)) {
+				const reasons = safety.reasons.join("; ") || "bulk deletion or lost history"
+				return refuse(`Command blocked for safety: ${reasons}`)
+			}
+			const askResult = await this.askUser("command", command, false)
 			if (askResult.response !== "yesButtonClicked") {
-				return {
-					call_id: call.call_id,
-					content: `Deferred tool rejected by user: ${call.tool}`,
-					is_error: true,
-				}
+				return refuse(`Deferred tool rejected by user: ${call.tool}`)
 			}
 		}
 
@@ -1013,14 +1005,18 @@ export class CloudAgentOrchestrator {
 					notApplied++
 					continue
 				}
-				const isWriteProtected = (await this.host.rooProtectedController?.isWriteProtected(op.path)) || false
+				if (await this.host.rooProtectedController?.isWriteProtected(op.path)) {
+					await this.host.say("error", `Write protected: ${op.path}`)
+					notApplied++
+					continue
+				}
 				const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
-					isWriteProtected,
+					isWriteProtected: false,
 				})
 
 				let response: ClineAskResponse
 				try {
-					const askResult = await this.askUser("tool", toolJson, false, isWriteProtected)
+					const askResult = await this.askUser("tool", toolJson, false)
 					response = askResult.response
 				} catch (err) {
 					logger.debug("CloudAgentOrchestrator", "Workspace op approval interrupted", err)
@@ -1063,12 +1059,14 @@ export class CloudAgentOrchestrator {
 				paths: ops.map((op) => op.path),
 				source: "cloud-agent",
 			})
-			const protections = await Promise.all(
-				ops.map((op) => this.host.rooProtectedController?.isWriteProtected(op.path)),
-			)
+			for (const op of ops) {
+				if (!(await this.host.rooProtectedController?.isWriteProtected(op.path))) continue
+				await this.host.say("error", `Write protected: ${op.path}`)
+				return { ok: false, reason: t("errors.cloud_agent.workspace_ops_rejected", { count: ops.length }) }
+			}
 			let batchApproved: ClineAskResponse
 			try {
-				const askResult = await this.askUser("tool", batchSummary, false, protections.includes(true))
+				const askResult = await this.askUser("tool", batchSummary, false)
 				batchApproved = askResult.response
 			} catch (err) {
 				logger.debug("CloudAgentOrchestrator", "Workspace batch approval interrupted", err)

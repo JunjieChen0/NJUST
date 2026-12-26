@@ -2,6 +2,8 @@ import * as fs from "fs/promises"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import * as vscode from "vscode"
+
 import { asMock } from "../../../../__tests__/helpers/asMock"
 import type { MessageHandlerContext } from "../MessageRouter"
 import { MessageRouter } from "../MessageRouter"
@@ -32,5 +34,19 @@ describe("deleteCommand", () => {
 		await router.route(context, { type: "deleteCommand", text: "a", values: { source: "project" } })
 
 		expect(vi.mocked(fs.unlink).mock.calls).toEqual([[deleted]])
+	})
+
+	it("does not delete a file in a linked folder", async () => {
+		getCommands.mockResolvedValue([
+			{ name: "a", source: "project", filePath: "/shared/a.md", isInLinkedFolder: true },
+		])
+		const showErrorMessage = vi.spyOn(vscode.window, "showErrorMessage")
+		const router = new MessageRouter()
+		registerModeHandlers(router)
+
+		await router.route(context, { type: "deleteCommand", text: "a", values: { source: "project" } })
+
+		expect(fs.unlink).not.toHaveBeenCalled()
+		expect(showErrorMessage).toHaveBeenCalledTimes(1)
 	})
 })

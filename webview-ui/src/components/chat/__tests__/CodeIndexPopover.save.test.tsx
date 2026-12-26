@@ -85,6 +85,26 @@ describe("CodeIndexPopover", () => {
 		expect(screen.getByText("settings:codeIndex.saveSettings").closest("button")).toBeEnabled()
 	})
 
+	it("keeps what was changed while saving when the saved settings come back", () => {
+		state.qdrantUrl = "http://saved:6333"
+		const { rerender } = render(popover())
+		fireEvent.click(screen.getByText("open"))
+		fireEvent.click(screen.getByText("settings:codeIndex.setupConfigLabel"))
+		const key = screen.getByPlaceholderText("settings:codeIndex.openAiKeyPlaceholder")
+		fireEvent.change(key, { target: { value: "fake" } })
+		fireEvent.change(screen.getByDisplayValue("http://saved:6333"), { target: { value: "http://new:6333" } })
+		fireEvent.click(screen.getByText("settings:codeIndex.saveSettings"))
+		fireEvent.change(key, { target: { value: "newer" } })
+
+		receive({ type: "codeIndexSettingsSaved", success: true })
+		state.qdrantUrl = "http://new:6333"
+		rerender(popover())
+		receive({ type: "codeIndexSecretStatus", values: { hasOpenAiKey: true } })
+
+		expect(key).toHaveValue("newer")
+		expect(screen.getByDisplayValue("http://new:6333")).toBeInTheDocument()
+	})
+
 	it("keeps an unsaved change when the extension sends its state again", () => {
 		state.qdrantUrl = "http://saved:6333"
 		const { rerender } = render(popover())

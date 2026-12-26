@@ -59,6 +59,8 @@ export class TaskHistoryStore {
 	private evictedIds: Set<string> = new Set()
 	/** Tasks this window changed since its last index write; the index file does not know their items yet. */
 	private changedIds: Set<string> = new Set()
+	/** Tasks read from their own files, which can be newer than an index entry with the same time */
+	private rereadIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
@@ -330,7 +332,7 @@ export class TaskHistoryStore {
 						const item = await this.readTaskFile(taskId)
 						if (item) {
 							this.cache.set(taskId, item)
-							this.changedIds.add(taskId) // The entry in the index can be older
+							this.rereadIds.add(taskId)
 							this.evictedIds.delete(taskId)
 							changed = true
 						} else if (!(await this.hasTaskFile(taskId)) && this.cache.delete(taskId)) {
@@ -387,6 +389,7 @@ export class TaskHistoryStore {
 		this.cache.clear()
 		this.evictedIds.clear()
 		this.changedIds.clear()
+		this.rereadIds.clear()
 	}
 
 	// ────────────────────────────── Migration ──────────────────────────────
@@ -478,12 +481,15 @@ export class TaskHistoryStore {
 		for (const entry of await this.readIndexEntries()) {
 			const cached = this.cache.get(entry.id)
 			// The same time does not mean the same entry: changing the mode, for example, keeps it.
-			const isNewer = cached ? entry.ts >= cached.ts : this.evictedIds.has(entry.id)
+			const isNewer = cached
+				? entry.ts > cached.ts || (entry.ts === cached.ts && !this.rereadIds.has(entry.id))
+				: this.evictedIds.has(entry.id)
 			if (isNewer && !this.changedIds.has(entry.id)) {
 				this.cache.set(entry.id, entry) // Another window may have continued or changed this task.
 				this.evictedIds.delete(entry.id)
 			}
 		}
+		this.rereadIds.clear()
 		this.trimCacheToMaxSize()
 		const index: HistoryIndex = {
 			version: 1,

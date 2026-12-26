@@ -485,6 +485,11 @@ describe("McpHubConfigPersistence", () => {
 			expect(safeWriteJson).toHaveBeenCalled()
 			expect(vi.mocked(hub.deleteConnection).mock.calls).toEqual([["testServer", "global"]])
 			expect(hub.connectToServer).not.toHaveBeenCalled()
+			// Otherwise the file watcher asks again for project servers that were refused
+			expect(vi.mocked(hub.setProgrammaticUpdateFlag).mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(safeWriteJson).mock.invocationCallOrder[0]!,
+			)
+			expect(hub.scheduleProgrammaticUpdateFlagReset).toHaveBeenCalledTimes(1)
 		})
 
 		it("should delete a project server from project config", async () => {

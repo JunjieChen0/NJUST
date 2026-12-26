@@ -48,12 +48,7 @@ export const SystemEventRow = ({
 		switch (message.say) {
 			case "diff_error":
 				return (
-					<ErrorRow
-						type="diff_error"
-						message={message.text || ""}
-						expandable={true}
-						showCopyButton={true}
-					/>
+					<ErrorRow type="diff_error" message={message.text || ""} expandable={true} showCopyButton={true} />
 				)
 			case "reasoning":
 				return (
@@ -92,9 +87,7 @@ export const SystemEventRow = ({
 					)
 				}
 
-				return (
-					<ErrorRow type="error" message={message.text || t("chat:error")} errorDetails={message.text} />
-				)
+				return <ErrorRow type="error" message={message.text || t("chat:error")} errorDetails={message.text} />
 			}
 			case "shell_integration_warning":
 				return <CommandExecutionError />
@@ -194,6 +187,7 @@ export const SystemEventRow = ({
 						text={message.text}
 						icon={icon as React.ReactElement | null}
 						title={title as React.ReactElement | null}
+						isProtected={message.isProtected}
 					/>
 				)
 			case "auto_approval_max_req_reached": {

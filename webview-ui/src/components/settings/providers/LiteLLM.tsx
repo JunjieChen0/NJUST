@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { VSCodeTextField, VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 
 import { type ProviderSettings, type OrganizationAllowList, type RouterModels } from "@njust-ai/types"
@@ -35,8 +35,13 @@ export const LiteLLM = ({
 	const { t } = useAppTranslation()
 	const [refreshStatus, setRefreshStatus] = useState<"idle" | "loading" | "success" | "error">("idle")
 	const [refreshError, setRefreshError] = useState<string | undefined>()
-	// The first load has no refresh status, but can fail as well
-	const status = refreshStatus === "idle" && routerModelsError ? "error" : refreshStatus
+	// The models are also loaded without the button here, which can fail as well
+	const status = refreshStatus !== "loading" && routerModelsError ? "error" : refreshStatus
+
+	useEffect(() => {
+		setRefreshStatus("idle")
+		setRefreshError(undefined)
+	}, [apiConfiguration.litellmApiKey, apiConfiguration.litellmBaseUrl])
 
 	const handleInputChange = useCallback(
 		<K extends keyof ProviderSettings, E>(
@@ -110,7 +115,7 @@ export const LiteLLM = ({
 					{t("settings:providers.refreshModels.loading")}
 				</div>
 			)}
-			{refreshStatus === "success" && (
+			{status === "success" && (
 				<div className="text-sm text-vscode-foreground">{t("settings:providers.refreshModels.success")}</div>
 			)}
 			{status === "error" && (

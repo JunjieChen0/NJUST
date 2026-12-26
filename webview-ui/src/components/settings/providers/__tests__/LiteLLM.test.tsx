@@ -65,6 +65,28 @@ describe("LiteLLM", () => {
 		expect(screen.queryByText("settings:providers.refreshModels.success")).not.toBeInTheDocument()
 	})
 
+	it("shows a later error, and forgets the last refresh when the address changes", async () => {
+		const page = (props: object) => (
+			<LiteLLM
+				apiConfiguration={apiConfiguration}
+				setApiConfigurationField={vi.fn()}
+				routerModels={models}
+				refetchRouterModels={vi.fn(async () => ({ isError: false, data: {} }))}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+				{...props}
+			/>
+		)
+		const { rerender } = render(page({}))
+		await act(async () => void fireEvent.click(screen.getByText("settings:providers.refreshModels.label")))
+
+		rerender(page({ routerModelsError: "401 Unauthorized" }))
+		expect(screen.getByText("401 Unauthorized")).toBeInTheDocument()
+		expect(screen.queryByText("settings:providers.refreshModels.success")).not.toBeInTheDocument()
+
+		rerender(page({ apiConfiguration: { ...apiConfiguration, litellmBaseUrl: "http://b" } }))
+		expect(screen.queryByText("settings:providers.refreshModels.success")).not.toBeInTheDocument()
+	})
+
 	it("ignores an error of a request for another address", async () => {
 		await refresh(false)
 		receive({

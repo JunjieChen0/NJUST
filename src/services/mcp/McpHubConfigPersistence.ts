@@ -253,7 +253,13 @@ export async function deleteServerWithHub(
 			if (!config.mcpServers[serverName]) return false
 
 			delete config.mcpServers[serverName]
-			await safeWriteJson(configPath, config, { prettyPrint: true })
+			// The file watcher would ask again for the project servers that the user refused to start.
+			hub.setProgrammaticUpdateFlag()
+			try {
+				await safeWriteJson(configPath, config, { prettyPrint: true })
+			} finally {
+				hub.scheduleProgrammaticUpdateFlagReset()
+			}
 			return true
 		})
 

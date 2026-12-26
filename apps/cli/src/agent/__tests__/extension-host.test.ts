@@ -752,6 +752,7 @@ describe("ExtensionHost", () => {
 
 			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
 			expect(initialSettings.autoApprovalEnabled).toBe(false)
+			expect(initialSettings.unattendedMode).toBe(false)
 		})
 
 		it("should set reasoning effort when specified", () => {

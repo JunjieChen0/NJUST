@@ -201,6 +201,7 @@ export class FileWatcher implements IFileWatcher {
 		totalFilesInBatch: number,
 		pathsToExplicitlyDelete: string[],
 		filesToUpsertDetails: Array<{ path: string; uri: vscode.Uri; originalType: "create" | "change" }>,
+		signal: AbortSignal,
 	): Promise<{ overallBatchError?: Error; clearedPaths: Set<string>; processedCount: number }> {
 		let overallBatchError: Error | undefined
 		const allPathsToClearFromDB = new Set<string>(pathsToExplicitlyDelete)
@@ -214,6 +215,8 @@ export class FileWatcher implements IFileWatcher {
 		if (allPathsToClearFromDB.size > 0 && this.vectorStore) {
 			try {
 				await this.vectorStore.deletePointsByMultipleFilePaths(Array.from(allPathsToClearFromDB))
+				// The next run shares the cache and the listeners.
+				signal.throwIfAborted()
 
 				for (const path of pathsToExplicitlyDelete) {
 					this.cacheManager.deleteHash(path)
@@ -233,7 +236,7 @@ export class FileWatcher implements IFileWatcher {
 
 				// Mark all paths as error
 				overallBatchError = error as Error
-				for (const path of pathsToExplicitlyDelete) {
+				for (const path of signal.aborted ? [] : pathsToExplicitlyDelete) {
 					batchResults.push({ path, status: "error", error: error as Error })
 					processedCountInBatch++
 					this._onBatchProgressUpdate.fire({
@@ -476,7 +479,9 @@ export class FileWatcher implements IFileWatcher {
 			totalFilesInBatch,
 			pathsToExplicitlyDelete,
 			markError ? [] : filesToUpsertDetails.filter((file) => pathsToReplace.has(file.path)),
+			signal,
 		)
+		if (signal.aborted) return
 		overallBatchError = markError ?? deletionError
 		processedCountInBatch = deletionCount
 
@@ -488,6 +493,7 @@ export class FileWatcher implements IFileWatcher {
 			signal,
 			overallBatchError,
 		)
+		if (signal.aborted) return
 
 		// Finalize
 		this._onDidFinishBatchProcessing.fire({

@@ -5,6 +5,7 @@ import { RefreshCw, Loader2, FileCode } from "lucide-react"
 
 import type { SerializedCustomToolDefinition } from "@njust-ai/types"
 
+import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useAppTranslation } from "@/i18n/TranslationContext"
 
 import { vscode } from "@/utils/vscode"
@@ -36,13 +37,17 @@ export const CustomToolsSettings = ({ enabled, onChange }: CustomToolsSettingsPr
 	const [isRefreshing, setIsRefreshing] = useState(false)
 	const [refreshError, setRefreshError] = useState<string | null>(null)
 
+	// Tools are loaded only after the setting has been saved.
+	const { experiments } = useExtensionState()
+	const isActive = enabled && experiments?.customTools === true
+
 	useEffect(() => {
-		if (enabled) {
+		if (isActive) {
 			vscode.postMessage({ type: "refreshCustomTools" })
 		} else {
 			setTools([])
 		}
-	}, [enabled])
+	}, [isActive])
 
 	useEvent("message", (event: MessageEvent) => {
 		const message = event.data
@@ -101,7 +106,7 @@ export const CustomToolsSettings = ({ enabled, onChange }: CustomToolsSettingsPr
 						<label className="block font-medium">
 							{t("settings:experimental.CUSTOM_TOOLS.toolsHeader")}
 						</label>
-						<Button variant="outline" onClick={onRefresh} disabled={isRefreshing}>
+						<Button variant="outline" onClick={onRefresh} disabled={isRefreshing || !isActive}>
 							<div className="flex items-center gap-2">
 								{isRefreshing ? (
 									<Loader2 className="w-4 h-4 animate-spin" />

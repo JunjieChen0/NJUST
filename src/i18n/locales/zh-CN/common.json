@@ -91,6 +91,7 @@
 		"share_not_enabled": "此组织未启用任务分享功能。",
 		"share_task_not_found": "未找到任务或访问被拒绝。",
 		"mode_import_failed": "导入模式失败：{{error}}",
+		"command_in_linked_folder": "命令“{{name}}”位于链接的文件夹中，其他地方可能也在使用。如需删除，请自行删除此文件：{{path}}",
 		"command_not_found": "未找到命令 '{{name}}'",
 		"open_command_file": "打开命令文件失败",
 		"delete_command": "删除命令失败",

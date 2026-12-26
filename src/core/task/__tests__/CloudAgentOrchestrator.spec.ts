@@ -854,7 +854,7 @@ describe("CloudAgentOrchestrator", () => {
 				expect.objectContaining({
 					taskId: "test-task-id",
 					resourceScopeId: "task:test-task-id:test-instance-id",
-					allowedCommands: [],
+					allowedCommands: ["*"],
 					deniedCommands: [],
 				}),
 			)
@@ -884,12 +884,7 @@ describe("CloudAgentOrchestrator", () => {
 
 			await orch.run("hello")
 
-			expect(host.ask).toHaveBeenCalledWith(
-				"tool",
-				'{"tool":"write_file","path":"a.ts","content":"x"}',
-				false,
-				false,
-			)
+			expect(host.ask).toHaveBeenCalledWith("tool", '{"tool":"write_file","path":"a.ts","content":"x"}', false)
 			expect(executeDeferredToolCall).toHaveBeenCalledWith(
 				"/test/workspace",
 				{ call_id: "c1", tool: "write_file", arguments: { path: "a.ts", content: "x" } },
@@ -897,7 +892,7 @@ describe("CloudAgentOrchestrator", () => {
 				expect.objectContaining({
 					taskId: "test-task-id",
 					resourceScopeId: "task:test-task-id:test-instance-id",
-					allowedCommands: [],
+					allowedCommands: ["*"],
 					deniedCommands: [],
 				}),
 			)
@@ -960,7 +955,7 @@ describe("CloudAgentOrchestrator", () => {
 			])
 		})
 
-		it("marks high-risk commands and writes to protected files, so that they are not approved automatically", async () => {
+		it("refuses high-risk commands and writes to protected files without asking", async () => {
 			mockClientInstance.deferredStart.mockResolvedValueOnce({
 				run_id: "run-1",
 				status: "pending",
@@ -979,9 +974,16 @@ describe("CloudAgentOrchestrator", () => {
 
 			await new CloudAgentOrchestrator(host).run("hello")
 
-			const [command, write] = vi.mocked(host.ask).mock.calls
-			expect(command).toEqual(["command", expect.stringMatching(/^\[High risk\][^]*\nrm a\.txt\n/), false, true])
-			expect(write).toEqual(["tool", expect.any(String), false, true])
+			expect(vi.mocked(host.ask).mock.calls.map(([type]) => type)).toEqual(["completion_result"])
+			expect(executeDeferredToolCall).not.toHaveBeenCalled()
+			expect(mockClientInstance.deferredResume).toHaveBeenCalledWith("run-1", "test-task-id", [
+				{
+					call_id: "c1",
+					content: expect.stringMatching(/^Command blocked for safety: ./),
+					is_error: true,
+				},
+				{ call_id: "c2", content: "Write protected: .rooignore", is_error: true },
+			])
 		})
 
 		it("rejects deferred execute_command when .rooignore blocks it", async () => {
@@ -1699,7 +1701,7 @@ describe("CloudAgentOrchestrator", () => {
 
 			await orch.run("hello")
 
-			expect(host.ask).toHaveBeenCalledWith("tool", expect.any(String), false, false)
+			expect(host.ask).toHaveBeenCalledWith("tool", expect.any(String), false)
 		})
 
 		it("skips op when user rejects", async () => {
@@ -1853,6 +1855,31 @@ describe("CloudAgentOrchestrator", () => {
 			}
 		})
 
+		it.each([true, false])("asks nothing about protected files (one by one: %s)", async (confirmOps) => {
+			mockVscodeConfig({
+				"cloudAgent.deferredProtocol": false,
+				"cloudAgent.confirmRemoteWorkspaceOps": confirmOps,
+			})
+			mockClientInstance.submitTask.mockResolvedValueOnce({
+				memorySummary: "done",
+				tokensIn: 1,
+				tokensOut: 1,
+				cost: 0,
+				workspaceOps: [{ op: "write_file", path: ".rooignore", content: "" }],
+			})
+			const host = createMockHost({
+				ask: vi.fn().mockResolvedValue({ response: "yesButtonClicked" }),
+				rooProtectedController: asMock<ICloudAgentHost["rooProtectedController"]>({
+					isWriteProtected: () => true,
+				}),
+			})
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(vi.mocked(host.ask).mock.calls.map(([type]) => type)).not.toContain("tool")
+			expect(host.say).toHaveBeenCalledWith("error", "Write protected: .rooignore")
+		})
+
 		it("requires a one-time batch approval and skips writes when declined", async () => {
 			mockVscodeConfig({
 				"cloudAgent.deferredProtocol": false,
@@ -1881,9 +1908,8 @@ describe("CloudAgentOrchestrator", () => {
 				"tool",
 				expect.stringContaining('"tool":"workspace_ops_batch"'),
 				false,
-				false,
 			)
-			expect(host.ask).toHaveBeenCalledWith("tool", expect.stringContaining('"a.ts"'), false, false)
+			expect(host.ask).toHaveBeenCalledWith("tool", expect.stringContaining('"a.ts"'), false)
 			expect(applyCloudWorkspaceOps).not.toHaveBeenCalled()
 		})
 

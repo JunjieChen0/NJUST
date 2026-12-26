@@ -85,6 +85,7 @@
 		"share_auth_required": "需要身份驗證。請登入以分享工作。",
 		"share_not_enabled": "此組織未啟用工作分享功能。",
 		"share_task_not_found": "未找到工作或存取被拒絕。",
+		"command_in_linked_folder": "指令「{{name}}」位於連結的資料夾中，其他地方可能也在使用。如需刪除，請自行刪除此檔案：{{path}}",
 		"command_not_found": "找不到指令 '{{name}}'",
 		"open_command_file": "開啟指令檔案失敗",
 		"delete_command": "刪除指令失敗",
