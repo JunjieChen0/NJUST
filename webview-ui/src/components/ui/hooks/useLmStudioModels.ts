@@ -6,12 +6,15 @@ import type { ModelRecord, ExtensionMessage, ProviderSettings } from "@njust-ai/
 
 import { vscode } from "@src/utils/vscode"
 
-const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
+const getLmStudioModels = async (apiConfiguration: ProviderSettings, signal: AbortSignal) =>
 	new Promise<ModelRecord>((resolve, reject) => {
 		const requestId = crypto.randomUUID()
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
+			clearTimeout(timeout)
 		}
+		// The address was edited again or the settings were closed
+		signal.addEventListener("abort", cleanup, { once: true })
 
 		const timeout = setTimeout(() => {
 			cleanup()
@@ -22,7 +25,6 @@ const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
 			const message: ExtensionMessage = event.data
 
 			if (message.type === "lmStudioModels" && message.requestId === requestId) {
-				clearTimeout(timeout)
 				cleanup()
 
 				if (message.lmStudioModels) {
@@ -44,7 +46,9 @@ export const useLmStudioModels = (enabled: boolean, apiConfiguration?: ProviderS
 	useDebounce(() => setConnection(lmStudioBaseUrl), 250, [lmStudioBaseUrl])
 	return useQuery({
 		queryKey: ["lmStudioModels", connection],
-		queryFn: () => getLmStudioModels({ lmStudioBaseUrl: connection }),
-		enabled,
+		queryFn: ({ signal }) => getLmStudioModels({ lmStudioBaseUrl: connection }, signal),
+		// Until the edited address has settled, `connection` is still the last one
+		enabled: enabled && connection === lmStudioBaseUrl,
+		retry: false,
 	})
 }

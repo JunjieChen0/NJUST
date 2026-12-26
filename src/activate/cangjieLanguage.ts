@@ -376,7 +376,8 @@ export function registerCangjieTestCommands(context: vscode.ExtensionContext): v
 					taskId: "cangjie-test",
 					resourceScopeId,
 					command: `cjpm test --filter ${quotedTestName}`,
-					workspacePath: cwd,
+					// The project may depend on others in the same folder by a relative path
+					workspacePath: (fileUri && vscode.workspace.getWorkspaceFolder(fileUri)?.uri.fsPath) ?? cwd,
 					cwd,
 					timeoutMs: 120_000,
 					source: "user" as const,

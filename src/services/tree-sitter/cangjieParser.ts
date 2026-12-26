@@ -485,6 +485,14 @@ function findFirstBraceOutsideString(line: string): number {
 	return -1
 }
 
+/** Remove the comments of one line, but not `//` inside a string such as a default value. */
+function withoutComments(line: string): string {
+	return line.replace(
+		/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\/.*$|\/\*.*?\*\//g,
+		(_match, literal?: string) => literal ?? "",
+	)
+}
+
 /**
  * Build a display signature from source lines: for declarations that may span lines,
  * concatenate from startLine until the opening `{` of the body (exclusive), capped by maxLines.
@@ -513,8 +521,8 @@ export function computeCangjieSignature(
 	const parts: string[] = []
 
 	for (let i = def.startLine; i <= lastLine; i++) {
-		const raw = lines[i]
-		if (raw === undefined) break
+		if (lines[i] === undefined) break
+		const raw = withoutComments(lines[i]!)
 		const braceIdx = findFirstBraceOutsideString(raw)
 		if (braceIdx !== -1) {
 			const before = raw.slice(0, braceIdx).trim()
@@ -621,7 +629,7 @@ export function extractTypeMemberSummaries(
 			members.push(normalized)
 		}
 
-		const kind = classifyTypeMemberLine(trimmed)
+		const kind = classifyTypeMemberLine(code)
 		const cap = Math.max(4, Math.floor(maxMembers / 2))
 		if (kind === "methods") pushBucket(methods, normalized, cap)
 		else if (kind === "properties") pushBucket(properties, normalized, cap)

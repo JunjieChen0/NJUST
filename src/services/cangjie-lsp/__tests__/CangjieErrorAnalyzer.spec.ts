@@ -13,6 +13,10 @@ describe("matchCjcErrorPattern", () => {
 		expect(result!.category).toBe("类型不匹配")
 	})
 
+	it("does not take the expected type of a mismatch for a syntax error", () => {
+		expect(matchCjcErrorPattern("expected 'Int64', found 'Struct-String'")?.category).not.toBe("语法解析错误")
+	})
+
 	it("returns null for plain English text without error patterns", () => {
 		const result = matchCjcErrorPattern("everything compiled successfully")
 		expect(result).toBeNull()
@@ -41,6 +45,8 @@ describe("messages printed by cjc 1.0", () => {
 		["can not access field 'x'", "访问控制（精确）"],
 		["invalid binary operator '+' on type 'Int32' and 'Int64'", "运算符未重载"],
 		["unclosed delimiter: '('", "语法解析错误"],
+		["expected ')' here", "语法解析错误"],
+		["expected '<NL>' here", "语法解析错误"],
 	])("%s", (message, category) => {
 		expect(matchCjcErrorPattern(message)?.category).toBe(category)
 	})

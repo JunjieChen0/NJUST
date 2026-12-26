@@ -609,12 +609,12 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		return node.symbols.slice(0, limit)
 	}
 
-	getAllSymbols(): SymbolEntry[] {
+	getAllSymbols(scopeUri?: vscode.Uri): SymbolEntry[] {
 		const all: SymbolEntry[] = []
 		for (const file of Object.values(this.data.files)) {
 			all.push(...file.symbols)
 		}
-		return all
+		return this.filterSymbolsByScope(all, scopeUri)
 	}
 
 	/**

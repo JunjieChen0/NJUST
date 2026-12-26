@@ -48,6 +48,26 @@ describe.each([
 		await waitFor(() => expect(result.current.data).toEqual({ "from-b": {} }))
 	})
 
+	it("never asks the last address after switching to this provider with another one", async () => {
+		const client = new QueryClient()
+		const { rerender, unmount } = renderHook(
+			({ enabled, url }) => useModels(enabled, { [urlField]: url } as ProviderSettings),
+			{
+				initialProps: { enabled: false, url: "http://a" },
+				wrapper: ({ children }: { children: ReactNode }) => (
+					<QueryClientProvider client={client}>{children}</QueryClientProvider>
+				),
+			},
+		)
+		rerender({ enabled: true, url: "http://b" })
+		await waitFor(() => expect(requests()).toHaveLength(1))
+		expect(requests()[0]).toMatchObject({ apiConfiguration: { [urlField]: "http://b" } })
+
+		const removeListener = vi.spyOn(window, "removeEventListener")
+		unmount()
+		expect(removeListener).toHaveBeenCalledWith("message", expect.any(Function))
+	})
+
 	it("asks nothing for another provider", () => {
 		renderModels(false)
 		expect(requests()).toEqual([])

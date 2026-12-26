@@ -175,6 +175,17 @@ const createValidationSchema = (provider: EmbedderProvider, t: any) => {
 	}
 }
 
+/** Secret fields and the flag in `codeIndexSecretStatus` that tells whether one is stored. */
+const SECRET_FIELDS = [
+	["codeIndexOpenAiKey", "hasOpenAiKey"],
+	["codeIndexQdrantApiKey", "hasQdrantApiKey"],
+	["codebaseIndexOpenAiCompatibleApiKey", "hasOpenAiCompatibleApiKey"],
+	["codebaseIndexGeminiApiKey", "hasGeminiApiKey"],
+	["codebaseIndexMistralApiKey", "hasMistralApiKey"],
+	["codebaseIndexVercelAiGatewayApiKey", "hasVercelAiGatewayApiKey"],
+	["codebaseIndexOpenRouterApiKey", "hasOpenRouterApiKey"],
+] as const
+
 export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 	children,
 	indexingStatus: externalIndexingStatus,
@@ -311,7 +322,11 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 			} else if (event.data.type === "codeIndexSettingsSaved") {
 				if (event.data.success) {
 					// Update initial settings to match current settings, so that hasUnsavedChanges becomes false
+					// Saved keys are only marked from now on: sent again, they could replace newer ones.
 					const savedSettings = { ...currentSettingsRef.current }
+					for (const [field] of SECRET_FIELDS) {
+						if (savedSettings[field]) savedSettings[field] = SECRET_PLACEHOLDER
+					}
 					setInitialSettings(savedSettings)
 					setCurrentSettings(savedSettings)
 					// The latest secret status keeps the placeholders displayed after the save
@@ -341,41 +356,10 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 
 					// Only update to placeholder if the field is currently empty or already a placeholder
 					// This preserves user input when they're actively editing
-					if (!prev.codeIndexOpenAiKey || prev.codeIndexOpenAiKey === SECRET_PLACEHOLDER) {
-						updated.codeIndexOpenAiKey = secretStatus.hasOpenAiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (!prev.codeIndexQdrantApiKey || prev.codeIndexQdrantApiKey === SECRET_PLACEHOLDER) {
-						updated.codeIndexQdrantApiKey = secretStatus.hasQdrantApiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (
-						!prev.codebaseIndexOpenAiCompatibleApiKey ||
-						prev.codebaseIndexOpenAiCompatibleApiKey === SECRET_PLACEHOLDER
-					) {
-						updated.codebaseIndexOpenAiCompatibleApiKey = secretStatus.hasOpenAiCompatibleApiKey
-							? SECRET_PLACEHOLDER
-							: ""
-					}
-					if (!prev.codebaseIndexGeminiApiKey || prev.codebaseIndexGeminiApiKey === SECRET_PLACEHOLDER) {
-						updated.codebaseIndexGeminiApiKey = secretStatus.hasGeminiApiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (!prev.codebaseIndexMistralApiKey || prev.codebaseIndexMistralApiKey === SECRET_PLACEHOLDER) {
-						updated.codebaseIndexMistralApiKey = secretStatus.hasMistralApiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (
-						!prev.codebaseIndexVercelAiGatewayApiKey ||
-						prev.codebaseIndexVercelAiGatewayApiKey === SECRET_PLACEHOLDER
-					) {
-						updated.codebaseIndexVercelAiGatewayApiKey = secretStatus.hasVercelAiGatewayApiKey
-							? SECRET_PLACEHOLDER
-							: ""
-					}
-					if (
-						!prev.codebaseIndexOpenRouterApiKey ||
-						prev.codebaseIndexOpenRouterApiKey === SECRET_PLACEHOLDER
-					) {
-						updated.codebaseIndexOpenRouterApiKey = secretStatus.hasOpenRouterApiKey
-							? SECRET_PLACEHOLDER
-							: ""
+					for (const [field, storedFlag] of SECRET_FIELDS) {
+						if (!prev[field] || prev[field] === SECRET_PLACEHOLDER) {
+							updated[field] = secretStatus[storedFlag] ? SECRET_PLACEHOLDER : ""
+						}
 					}
 
 					return updated

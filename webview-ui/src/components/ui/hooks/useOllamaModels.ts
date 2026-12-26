@@ -6,12 +6,15 @@ import type { ModelRecord, ExtensionMessage, ProviderSettings } from "@njust-ai/
 
 import { vscode } from "@src/utils/vscode"
 
-const getOllamaModels = async (apiConfiguration?: ProviderSettings) =>
+const getOllamaModels = async (apiConfiguration: ProviderSettings, signal: AbortSignal) =>
 	new Promise<ModelRecord>((resolve, reject) => {
 		const requestId = crypto.randomUUID()
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
+			clearTimeout(timeout)
 		}
+		// The address was edited again or the settings were closed
+		signal.addEventListener("abort", cleanup, { once: true })
 
 		const timeout = setTimeout(() => {
 			cleanup()
@@ -22,7 +25,6 @@ const getOllamaModels = async (apiConfiguration?: ProviderSettings) =>
 			const message: ExtensionMessage = event.data
 
 			if (message.type === "ollamaModels" && message.requestId === requestId) {
-				clearTimeout(timeout)
 				cleanup()
 
 				if (message.ollamaModels) {
@@ -45,7 +47,9 @@ export const useOllamaModels = (enabled: boolean, apiConfiguration?: ProviderSet
 	useDebounce(() => setConnection(current), 250, [current])
 	return useQuery({
 		queryKey: ["ollamaModels", connection],
-		queryFn: () => getOllamaModels(JSON.parse(connection)),
-		enabled,
+		queryFn: ({ signal }) => getOllamaModels(JSON.parse(connection), signal),
+		// Until the edited address has settled, `connection` is still the last one
+		enabled: enabled && connection === current,
+		retry: false,
 	})
 }

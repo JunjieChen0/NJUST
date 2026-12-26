@@ -106,12 +106,13 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 				betas.push("context-1m-2025-08-07")
 			}
 
+			const cachesPrompt = info.supportsPromptCache
 			const anthropicTools = convertOpenAIToolsToAnthropic(metadata?.tools ?? [])
 			// Mark tool definitions with cache control so static tool schemas can benefit from prompt caching.
 			// Anthropic accepts cache breakpoints on content blocks and tool definitions.
 			const anthropicToolsWithCache: AnthropicToolWithCache[] = anthropicTools.map((tool, index) => ({
 				...tool,
-				...(index === anthropicTools.length - 1 ? { cache_control: cacheControl } : {}),
+				...(cachesPrompt && index === anthropicTools.length - 1 ? { cache_control: cacheControl } : {}),
 			})) as AnthropicToolWithCache[]
 			const nativeToolParams = {
 				tools: anthropicToolsWithCache,
@@ -141,7 +142,6 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 
 			// The last user message is cached for the next request, and the one before it tells the
 			// server which cached prefix to read for this one.
-			const cachesPrompt = info.supportsPromptCache
 			const userMsgIndices = sanitizedMessages.reduce(
 				(acc, msg, index) => (msg.role === "user" ? [...acc, index] : acc),
 				[] as number[],

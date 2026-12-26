@@ -30,7 +30,8 @@ const FILES: Record<string, string[]> = {
 	"/ws/b.cj": [
 		"package demo",
 		"interface Other {}",
-		"struct Point <: Sized<(Int64) -> Bool> & Named {",
+		"struct Point <: Sized<(Int64) -> Bool> & // size {",
+		"    Named { // name",
 		"    let x = 1",
 		"}",
 	],
@@ -96,7 +97,7 @@ describe("CangjieTypeHierarchyProvider", () => {
 		await provider.prepareTypeHierarchy(documentFor(filePath), { line, character } as any, token)
 
 	it("starts from the type under the cursor", async () => {
-		expect((await prepare("/ws/b.cj", 2, 41)).map((item) => item.name)).toEqual(["Named"])
+		expect((await prepare("/ws/b.cj", 3, 6)).map((item) => item.name)).toEqual(["Named"])
 	})
 
 	it("returns nothing when the cursor is not in a type", async () => {

@@ -14,6 +14,6 @@ export function isClaude5OrLater(modelId: string): boolean {
 /** These models reject `temperature` and `thinking.budget_tokens` with a 400; they only accept adaptive thinking. */
 export function requiresAdaptiveThinking(modelId: string): boolean {
 	const version = parseClaudeVersion(modelId)
-	if (!version) return false
+	if (!version) return modelId.includes("claude-mythos-preview")
 	return version.major >= 5 || (version.family === "opus" && version.major === 4 && version.minor >= 7)
 }

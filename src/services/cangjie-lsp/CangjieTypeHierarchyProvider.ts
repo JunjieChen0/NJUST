@@ -62,7 +62,7 @@ export class CangjieTypeHierarchyProvider implements vscode.TypeHierarchyProvide
 		_token: vscode.CancellationToken,
 	): Promise<vscode.TypeHierarchyItem[]> {
 		return this.index
-			.getAllSymbols()
+			.getAllSymbols(item.uri)
 			.filter((sym) => TYPE_KINDS.has(sym.kind) && supertypeNames(sym.signature).includes(item.name))
 			.map((sym) => this.symbolToItem(sym))
 	}

@@ -283,6 +283,22 @@ describe("webviewMessageHandler - requestOllamaModels", () => {
 
 describe("webviewMessageHandler - local model lists for an unsaved address", () => {
 	it.each([
+		["requestOllamaModels", "ollamaModels"],
+		["requestLmStudioModels", "lmStudioModels"],
+	] as const)("answers %s with an empty list when the server cannot be reached", async (type, answer) => {
+		vi.clearAllMocks()
+		mockGetModels.mockRejectedValue(new Error("ECONNREFUSED"))
+
+		await webviewMessageHandler(mockClineProvider, { type, apiConfiguration: {}, requestId: "r1" })
+
+		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: answer,
+			[answer]: {},
+			requestId: "r1",
+		})
+	})
+
+	it.each([
 		["ollama", "requestOllamaModels", "ollamaBaseUrl"],
 		["lmstudio", "requestLmStudioModels", "lmStudioBaseUrl"],
 	] as const)("queries the %s address from the settings form", async (provider, type, field) => {

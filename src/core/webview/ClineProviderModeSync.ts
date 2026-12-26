@@ -314,7 +314,8 @@ export async function deleteProviderProfileWithProvider(
 
 	await provider.providerSettingsManager.deleteConfig(profileToDelete.name)
 
-	if (provider.contextProxy.getValue("currentApiConfigName") === profileToDelete.name) {
+	// The name is not stored until the user switches profiles for the first time.
+	if ((provider.contextProxy.getValue("currentApiConfigName") ?? "default") === profileToDelete.name) {
 		await provider.activateProviderProfile({ name: nextProfile.name })
 		return
 	}

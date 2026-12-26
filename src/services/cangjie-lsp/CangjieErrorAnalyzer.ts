@@ -493,7 +493,7 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 	},
 	{
 		pattern:
-			/expected.*semicolon|expected.*bracket|expected.*paren|语法错误|syntax error|unexpected token|unclosed delimiter|expected declaration|expected '/i,
+			/expected.*semicolon|expected.*bracket|expected.*paren|语法错误|syntax error|unexpected token|unclosed delimiter|expected declaration|expected '(?:[^'\w]*'|<\w+>'|[^']*'(?!, found))/i,
 		category: "语法解析错误",
 		docPaths: ["manual/source_zh_cn/basic_programming_concepts/expression.md"],
 		suggestion: "检查括号/花括号是否匹配，语句是否完整。注意仓颉不使用分号结尾（除非同一行多条语句）",

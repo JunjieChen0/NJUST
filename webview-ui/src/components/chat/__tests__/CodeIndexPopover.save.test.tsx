@@ -63,6 +63,19 @@ describe("CodeIndexPopover", () => {
 		expect(screen.getByPlaceholderText("settings:codeIndex.qdrantApiKeyPlaceholder")).not.toHaveValue("")
 	})
 
+	it("marks a key as stored once it has been saved", () => {
+		render(popover())
+		fireEvent.click(screen.getByText("open"))
+		fireEvent.click(screen.getByText("settings:codeIndex.setupConfigLabel"))
+		const field = screen.getByPlaceholderText("settings:codeIndex.qdrantApiKeyPlaceholder")
+		fireEvent.change(field, { target: { value: "fake" } })
+
+		receive({ type: "codeIndexSettingsSaved", success: true })
+		receive({ type: "codeIndexSecretStatus", values: { hasQdrantApiKey: true } })
+
+		expect(field).toHaveValue("••••••••••••••••")
+	})
+
 	it("keeps an unsaved change when the extension sends its state again", () => {
 		state.qdrantUrl = "http://saved:6333"
 		const { rerender } = render(popover())

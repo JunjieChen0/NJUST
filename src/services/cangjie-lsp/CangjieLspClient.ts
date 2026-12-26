@@ -328,6 +328,7 @@ export class CangjieLspClient {
 	}
 
 	private attachCangjieLspConfigListener(): void {
+		if (this.isDisposed) return
 		this.configChangeDisposable?.dispose()
 		this.configChangeDisposable = vscode.workspace.onDidChangeConfiguration((e) => {
 			if (!e.affectsConfiguration(`${Package.name}.cangjieLsp`)) {

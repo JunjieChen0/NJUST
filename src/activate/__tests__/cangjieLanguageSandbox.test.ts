@@ -215,6 +215,17 @@ describe("registerCangjieTestCommands sandbox execution", () => {
 		expect(createTerminalSpy).not.toHaveBeenCalled()
 	})
 
+	it("gives the container the whole workspace of a project in a subfolder", async () => {
+		existsSyncMock.mockImplementation((value) => value.toString().replace(/\\/g, "/") === "/two/member/cjpm.toml")
+		evaluatePolicyOnlyMock.mockResolvedValue("docker")
+
+		await getRunTestCommand()("add", { fsPath: "/two/member/src/a_test.cj" } as vscode.Uri)
+
+		expect(runSandboxMock).toHaveBeenCalledWith(
+			expect.objectContaining({ workspacePath: "/two", cwd: "/two/member" }),
+		)
+	})
+
 	it("isolates and disposes concurrent Docker Cangjie test invocations", async () => {
 		existsSyncMock.mockImplementation((value) => value.toString().replace(/\\/g, "/") === "/two/cjpm.toml")
 		evaluatePolicyOnlyMock.mockResolvedValue("docker")

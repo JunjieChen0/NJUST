@@ -52,3 +52,15 @@
 - Open file links in chat whose path contains spaces or Chinese characters
 - Show the models of the Ollama or LM Studio server that is being edited, not those of the saved one
 - Remove imports of a Cangjie package by itself when a file is moved, and recognize the call operator
+- Stop a paused parent task when it is deleted from the history while another task is open
+- Switch to another provider profile when the default one is deleted before any switch
+- Load custom tools in the settings only after they have been turned on and saved, or explicitly trusted
+- Run cjlint once instead of twice after a save that builds
+- Keep Cangjie type relations when a comment stands in the declaration, and leave out types of other projects
+- Keep code indexing stopped when requests from before the stop still answer, and leave the new index alone
+- Show the LiteLLM models again after switching between providers in the settings
+- Never send a saved code index key again, which could replace a newer one
+- Clear the model list at once when the Ollama or LM Studio server cannot be reached
+- Send no prompt cache markers for tools to Anthropic-compatible models without prompt caching
+- Report a Cangjie type mismatch as such and not as a syntax error as well
+- Give Cangjie tests in a container access to the other projects of the workspace

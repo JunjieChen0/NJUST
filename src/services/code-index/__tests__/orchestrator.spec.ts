@@ -323,6 +323,45 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 		expect(cacheManager.clearCacheFile).not.toHaveBeenCalled()
 	})
 
+	it("ignores progress that arrives after a stop", async () => {
+		let reportProgress = () => {}
+		scanner.scanDirectory.mockImplementation(
+			(
+				_dir: string,
+				_onError: unknown,
+				onIndexed: (n: number) => void,
+				onParsed: (n: number) => void,
+				signal: AbortSignal,
+			) => {
+				reportProgress = () => {
+					onParsed(1)
+					onIndexed(1)
+				}
+				return new Promise((_resolve, reject) =>
+					signal.addEventListener("abort", () => reject(new DOMException("Indexing aborted", "AbortError"))),
+				)
+			},
+		)
+		stateManager.reportBlockIndexingProgress = vi.fn()
+		const orchestrator = new CodeIndexOrchestrator(
+			configManager,
+			stateManager,
+			workspacePath,
+			cacheManager,
+			vectorStore,
+			scanner,
+			fileWatcher,
+		)
+		const indexingPromise = orchestrator.startIndexing()
+		await vi.advanceTimersByTimeAsync(10)
+		orchestrator.stopIndexing()
+		await indexingPromise
+
+		reportProgress()
+
+		expect(stateManager.reportBlockIndexingProgress).not.toHaveBeenCalled()
+	})
+
 	it("stops reporting state once it has been replaced", async () => {
 		scanner.scanDirectory.mockImplementation(
 			(_dir: string, _onError: unknown, _onIndexed: unknown, _onParsed: unknown, signal: AbortSignal) =>

@@ -1,7 +1,12 @@
 import { useCallback, useState, useEffect, useRef } from "react"
 import { VSCodeTextField, VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 
-import { type ProviderSettings, type OrganizationAllowList, type ExtensionMessage } from "@njust-ai/types"
+import {
+	type ProviderSettings,
+	type OrganizationAllowList,
+	type ExtensionMessage,
+	type RouterModels,
+} from "@njust-ai/types"
 import { litellmDefaultModelId } from "@njust-ai/core/providers"
 
 import { RouterName } from "@shared/api"
@@ -17,6 +22,8 @@ import { ModelPicker } from "../ModelPicker"
 type LiteLLMProps = {
 	apiConfiguration: ProviderSettings
 	setApiConfigurationField: (field: keyof ProviderSettings, value: ProviderSettings[keyof ProviderSettings]) => void
+	/** The models of the edited connection; a manual refresh updates the ones of the extension instead */
+	routerModels?: RouterModels
 	organizationAllowList: OrganizationAllowList
 	modelValidationError?: string
 	simplifySettings?: boolean
@@ -25,12 +32,14 @@ type LiteLLMProps = {
 export const LiteLLM = ({
 	apiConfiguration,
 	setApiConfigurationField,
+	routerModels,
 	organizationAllowList,
 	modelValidationError,
 	simplifySettings,
 }: LiteLLMProps) => {
 	const { t } = useAppTranslation()
-	const { routerModels } = useExtensionState()
+	const { routerModels: extensionRouterModels } = useExtensionState()
+	const models = extensionRouterModels?.litellm ?? routerModels?.litellm
 	const [refreshStatus, setRefreshStatus] = useState<"idle" | "loading" | "success" | "error">("idle")
 	const [refreshError, setRefreshError] = useState<string | undefined>()
 	const litellmErrorJustReceived = useRef(false)
@@ -146,7 +155,7 @@ export const LiteLLM = ({
 			<ModelPicker
 				apiConfiguration={apiConfiguration}
 				defaultModelId={litellmDefaultModelId}
-				models={routerModels?.litellm ?? {}}
+				models={models ?? {}}
 				modelIdKey="litellmModelId"
 				serviceName="LiteLLM"
 				serviceUrl="https://docs.litellm.ai/"
@@ -159,7 +168,7 @@ export const LiteLLM = ({
 			{/* Show prompt caching option if the selected model supports it */}
 			{(() => {
 				const selectedModelId = apiConfiguration.litellmModelId || litellmDefaultModelId
-				const selectedModel = routerModels?.litellm?.[selectedModelId]
+				const selectedModel = models?.[selectedModelId]
 				if (selectedModel?.supportsPromptCache) {
 					return (
 						<div className="mt-4">

@@ -164,12 +164,15 @@ export class CodeIndexOrchestrator {
 				let cumulativeBlocksFoundSoFar = 0
 				const batchErrors: Error[] = []
 
+				// Requests that were sent before a stop still answer after it.
 				const handleFileParsed = (fileBlockCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksFoundSoFar += fileBlockCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
 
 				const handleBlocksIndexed = (indexedCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksIndexed += indexedCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
@@ -227,12 +230,15 @@ export class CodeIndexOrchestrator {
 				let cumulativeBlocksFoundSoFar = 0
 				const batchErrors: Error[] = []
 
+				// Requests that were sent before a stop still answer after it.
 				const handleFileParsed = (fileBlockCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksFoundSoFar += fileBlockCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
 
 				const handleBlocksIndexed = (indexedCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksIndexed += indexedCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}

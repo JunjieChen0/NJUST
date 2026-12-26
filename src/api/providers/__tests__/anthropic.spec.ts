@@ -520,6 +520,17 @@ describe("AnthropicHandler", () => {
 			)
 		})
 
+		it("sends no cache markers to a model without prompt caching", async () => {
+			const model = handler.getModel()
+			vitest
+				.spyOn(handler, "getModel")
+				.mockReturnValue({ ...model, info: { ...model.info, supportsPromptCache: false } })
+
+			await handler.createMessage(systemPrompt, messages, { taskId: "t", tools: mockTools }).next()
+
+			expect(JSON.stringify(mockCreate.mock.calls.at(-1)![0])).not.toContain("cache_control")
+		})
+
 		it("should include tools when tools are provided", async () => {
 			const xmlHandler = new AnthropicHandler({
 				...mockOptions,

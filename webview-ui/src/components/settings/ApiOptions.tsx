@@ -708,6 +708,7 @@ const ApiOptions = ({
 					{selectedProvider === "litellm" && (
 						<LiteLLM
 							apiConfiguration={apiConfiguration}
+							routerModels={routerModels}
 							setApiConfigurationField={setApiConfigurationField}
 							organizationAllowList={organizationAllowList}
 							modelValidationError={modelValidationError}

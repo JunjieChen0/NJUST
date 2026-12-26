@@ -744,11 +744,11 @@ async function handleRequestOllamaModels(context: MessageHandlerContext, message
 		}
 		await flushModels(ollamaOptions, true)
 		const ollamaModels = await getModels(ollamaOptions)
-		if (Object.keys(ollamaModels).length > 0) {
-			void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels, requestId: message.requestId })
-		}
+		void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels, requestId: message.requestId })
 	} catch (error) {
 		debugLog("Ollama models fetch failed:", error)
+		// Without an answer the settings page would wait for its timeout and keep showing the last list
+		void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels: {}, requestId: message.requestId })
 	}
 }
 
@@ -759,11 +759,11 @@ async function handleRequestLmStudioModels(context: MessageHandlerContext, messa
 		const lmStudioOptions = { provider: "lmstudio" as const, baseUrl: lmStudioApiConfig.lmStudioBaseUrl }
 		await flushModels(lmStudioOptions, true)
 		const lmStudioModels = await getModels(lmStudioOptions)
-		if (Object.keys(lmStudioModels).length > 0) {
-			void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels, requestId: message.requestId })
-		}
+		void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels, requestId: message.requestId })
 	} catch (error) {
 		debugLog("LM Studio models fetch failed:", error)
+		// Without an answer the settings page would wait for its timeout and keep showing the last list
+		void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels: {}, requestId: message.requestId })
 	}
 }
 

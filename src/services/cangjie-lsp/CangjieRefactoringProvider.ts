@@ -19,6 +19,8 @@ interface PackageMove {
 	newPackage: string
 	movedSymbols: ReadonlySet<string>
 	oldPackageHasFiles: boolean
+	/** Subpackages stay where they are. */
+	oldSubpackages: ReadonlySet<string>
 }
 
 /**
@@ -265,11 +267,13 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 		fs.unlinkSync(sourceUri.fsPath)
 
 		if (oldPackage && newPackage && oldPackage !== newPackage) {
+			const remaining = fs.readdirSync(path.dirname(sourceUri.fsPath))
 			await this.updateImportReferences({
 				oldPackage,
 				newPackage,
 				movedSymbols: getTopLevelNames(content),
-				oldPackageHasFiles: fs.readdirSync(path.dirname(sourceUri.fsPath)).some((name) => name.endsWith(".cj")),
+				oldPackageHasFiles: remaining.some((name) => name.endsWith(".cj")),
+				oldSubpackages: new Set(remaining.filter((name) => path.extname(name) === "")),
 			})
 		}
 
@@ -299,7 +303,8 @@ export class CangjieRefactoringProvider implements vscode.CodeActionProvider {
 			if (importPath.slice(0, lastDot) !== move.oldPackage) return [importPath]
 			const imported = importPath.slice(lastDot + 1)
 			const updated = `${move.newPackage}.${imported}`
-			if (!move.oldPackageHasFiles || move.movedSymbols.has(imported)) return [updated]
+			const isLeft = move.oldPackageHasFiles || move.oldSubpackages.has(imported)
+			if (!isLeft || move.movedSymbols.has(imported)) return [updated]
 			return imported === "*" ? [importPath, updated] : [importPath]
 		}
 

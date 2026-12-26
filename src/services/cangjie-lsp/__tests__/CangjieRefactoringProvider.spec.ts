@@ -882,6 +882,12 @@ describe("CangjieRefactoringProvider", () => {
 			])
 		})
 
+		it("keeps the import of a subpackage that stays when the last file of a package moves", async () => {
+			const result = await movedImports("import demo.foo.sub\nimport demo.foo.A", ["sub"])
+
+			expect(result).toEqual({ replaced: [[1, "import demo.bar.A"]], inserted: [] })
+		})
+
 		it("leaves imports of nested packages alone", async () => {
 			const result = await movedImports("import demo.foo.sub.*\nimport demo.foobar.*", [])
 

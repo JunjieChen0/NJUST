@@ -240,10 +240,8 @@ export class TaskHistoryService {
 				await collectChildIds(id)
 			}
 
-			// Paused parent tasks lie below the current task.
-			while (this.host.stack.current && allIdsToDelete.includes(this.host.stack.current.taskId)) {
-				await this.host.stack.pop()
-			}
+			// Paused parent tasks lie below the current task, which may be another one.
+			await this.host.stack.remove(allIdsToDelete)
 
 			await this.host.taskHistoryStore.deleteMany(allIdsToDelete)
 			this._recentTasksCache = undefined

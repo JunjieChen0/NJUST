@@ -115,6 +115,8 @@ export class CjlintDiagnostics implements vscode.Disposable {
 			return
 		}
 		this.running = true
+		// This run also covers a save that still waits for its turn.
+		this.pendingUris.delete(uri.fsPath)
 		const t0 = Date.now()
 
 		try {

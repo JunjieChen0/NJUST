@@ -238,7 +238,7 @@
 					}
 				},
 				{
-					"match": "\\b(macro)\\s+([a-zA-Z_]\\w*)",
+					"match": "\\b(macro)\\s+(?!package\\b)([a-zA-Z_]\\w*)",
 					"captures": {
 						"1": { "name": "storage.type.cangjie" },
 						"2": { "name": "entity.name.function.macro.cangjie" }

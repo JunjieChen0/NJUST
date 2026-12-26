@@ -448,6 +448,22 @@ describe("DirectoryScanner", () => {
 			).rejects.toThrow("Indexing aborted")
 		})
 
+		it("touches the points of a file no more once a stop came while it was marked", async () => {
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([["test/file1.js"], false])
+			const controller = new AbortController()
+			mockCacheManager.getHash.mockReturnValue("old-hash")
+			mockCodeParser.parseFile.mockResolvedValue([])
+			mockCacheManager.markIncomplete.mockImplementationOnce(async () => controller.abort())
+
+			await expect(
+				scanner.scanDirectory("/test", undefined, undefined, undefined, controller.signal),
+			).rejects.toThrow("Indexing aborted")
+
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).not.toHaveBeenCalled()
+			expect(mockCacheManager.updateHash).not.toHaveBeenCalled()
+		})
+
 		it("should not process deleted files when signal is aborted", async () => {
 			const { listFiles } = await import("../../../glob/list-files")
 			vi.mocked(listFiles).mockResolvedValue([[], false])
