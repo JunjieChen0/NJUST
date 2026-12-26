@@ -63,7 +63,7 @@ export function splitCjcOutput(output: string): CjcOutputBlock[] {
 			if (!block || block.location || (!block.severity && block.lines.some((l) => l.trim()))) block = open()
 			block.location = { file: location[1]!, line: Number(location[2]), col: Number(location[3]) }
 			if (location[4]) block.messages.push(location[4].trim())
-		} else if (SUMMARY_RE.test(line) && block?.location) {
+		} else if (SUMMARY_RE.test(line) && (block?.location || block?.severity)) {
 			block = open()
 		}
 		block ??= open()
@@ -101,8 +101,18 @@ function normalizeDiagnosticLine(line: string): string {
 	return line.replace(/\s+/g, " ").trim().slice(0, 220)
 }
 
+/** The lines that do not belong to a warning, or all lines when there is nothing else. */
+function getErrorLines(output: string): string[] {
+	const blocks = splitCjcOutput(output)
+	const relevant = blocks.filter(({ severity }) => severity !== "warning")
+	return (relevant.length > 0 ? relevant : blocks)
+		.flatMap(({ text }) => text.split("\n"))
+		.map(normalizeDiagnosticLine)
+		.filter(Boolean)
+}
+
 export function extractFirstCompilerError(output: string): string | undefined {
-	const lines = normalizeCjcOutput(output).split("\n").map(normalizeDiagnosticLine).filter(Boolean)
+	const lines = getErrorLines(output)
 	const important = lines.find(
 		(line) =>
 			!/^warning\b|^# note\b|^note:/i.test(line) &&
@@ -114,8 +124,7 @@ export function extractFirstCompilerError(output: string): string | undefined {
 export function extractFirstCompilerErrorLocation(output: string): string | undefined {
 	const located = parseCjcErrors(output)[0]?.location
 	if (located) return `${located.file}:${located.line}:${located.col}`
-	const lines = normalizeCjcOutput(output).split("\n").map(normalizeDiagnosticLine).filter(Boolean)
-	for (const line of lines) {
+	for (const line of getErrorLines(output)) {
 		const plainMatch = line.match(/((?:[a-z]:)?[^:\s]+\.cj):(\d+):(\d+)/i)
 		if (plainMatch) {
 			return `${plainMatch[1]}:${plainMatch[2]}:${plainMatch[3]}`

@@ -497,6 +497,8 @@ export async function* bedrockCreateMessageInner(
 	} catch (error: unknown) {
 		// Clear timeout on error
 		clearTimeout(timeoutId)
+		// Cancelled by the user: neither an answer nor a failure of the provider
+		if (metadata?.signal?.aborted) throw error
 
 		// Check if this is a throttling error that should trigger retry logic
 		const errorType = handler.getErrorType(error)

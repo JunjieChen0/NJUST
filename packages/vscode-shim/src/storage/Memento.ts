@@ -27,6 +27,8 @@ import type { Memento } from "../types.js"
 export class FileMemento implements Memento {
 	private data: Record<string, unknown> = {}
 	private filePath: string
+	/** False when the file exists but cannot be read: saving would replace what is in it. */
+	private canSave = true
 
 	/**
 	 * Create a new FileMemento
@@ -42,11 +44,19 @@ export class FileMemento implements Memento {
 	 * Load data from the JSON file
 	 */
 	private loadFromFile(): void {
+		if (!fs.existsSync(this.filePath)) return
+		let content: string
 		try {
-			if (fs.existsSync(this.filePath)) {
-				const content = fs.readFileSync(this.filePath, "utf-8")
-				this.data = JSON.parse(content)
-			}
+			content = fs.readFileSync(this.filePath, "utf-8")
+		} catch (error) {
+			console.warn(`Could not read ${this.filePath}; changes of this session are not saved:`, error)
+			this.canSave = false
+			return
+		}
+		try {
+			const data: unknown = JSON.parse(content)
+			if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Error("Not a JSON object")
+			this.data = data as Record<string, unknown>
 		} catch (error) {
 			console.warn(`Failed to load state from ${this.filePath}:`, error)
 			this.data = {}
@@ -68,6 +78,7 @@ export class FileMemento implements Memento {
 	 * another CLI process never sees it half written.
 	 */
 	private saveToFile(): void {
+		if (!this.canSave) return
 		try {
 			// Ensure directory exists
 			const dir = path.dirname(this.filePath)

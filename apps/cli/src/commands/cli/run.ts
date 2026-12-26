@@ -188,7 +188,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 	const legacyRequireApprovalFromSettings =
 		settings.requireApproval ??
 		(settings.dangerouslySkipPermissions === undefined ? undefined : !settings.dangerouslySkipPermissions)
-	const effectiveRequireApproval = flagOptions.requireApproval || legacyRequireApprovalFromSettings || false
+	const effectiveRequireApproval = flagOptions.requireApproval ?? legacyRequireApprovalFromSettings ?? false
 	const effectiveExitOnComplete = flagOptions.print || flagOptions.oneshot || settings.oneshot || false
 	const rawConsecutiveMistakeLimit =
 		flagOptions.consecutiveMistakeLimit ?? settings.consecutiveMistakeLimit ?? DEFAULT_FLAGS.consecutiveMistakeLimit
@@ -378,7 +378,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 
 	// --stdin-prompt-stream has no command to approve a request either: every message counts as a rejection.
 	if (outputFormat !== "text" && effectiveRequireApproval) {
-		console.error("[CLI] Error: JSON output cannot ask for approval; turn off --require-approval")
+		console.error("[CLI] Error: JSON output cannot ask for approval; use --no-require-approval")
 		process.exit(1)
 	}
 

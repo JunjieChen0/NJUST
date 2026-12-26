@@ -43,6 +43,7 @@ export class CustomToolRegistry {
 	private nodePaths: string[]
 	private extensionPath?: string
 	private lastLoaded: Map<string, number> = new Map()
+	private pendingLoad: Promise<unknown> = Promise.resolve()
 
 	constructor(options?: RegistryOptions) {
 		// Compiled tools are executed, so other users must not be able to write to this directory.
@@ -180,8 +181,17 @@ export class CustomToolRegistry {
 		return result
 	}
 
-	/** A tool replaces one with the same name from an earlier directory, so a change in one of them reloads all. */
+	/**
+	 * A tool replaces one with the same name from an earlier directory, so a change in one of them reloads all.
+	 * One load runs at a time: during a load the registry holds only some of the tools.
+	 */
 	async loadFromDirectoriesIfStale(toolDirs: string[]): Promise<LoadResult> {
+		const load = this.pendingLoad.then(() => this.reloadIfStale(toolDirs))
+		this.pendingLoad = load.catch(() => undefined)
+		return load
+	}
+
+	private async reloadIfStale(toolDirs: string[]): Promise<LoadResult> {
 		const modifiedTimes = toolDirs.map((toolDir) => this.getLastModified(toolDir))
 		if (toolDirs.every((toolDir, i) => this.lastLoaded.get(toolDir) === modifiedTimes[i])) {
 			return { loaded: this.list(), failed: [] }

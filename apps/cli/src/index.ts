@@ -45,7 +45,8 @@ program
 	)
 	.option("-e, --extension <path>", "Path to the extension bundle directory")
 	.option("-d, --debug", "Enable debug output (includes detailed debug information)", false)
-	.option("-a, --require-approval", "Require manual approval for actions", false)
+	.option("-a, --require-approval", "Require manual approval for actions (default: false)")
+	.option("--no-require-approval", "Do not ask for approval, even if the settings file requires it")
 	.option(
 		"--allow-protected-write",
 		"Allow non-interactive runs to modify protected configuration files (.rooignore, .njust_ai/*)",

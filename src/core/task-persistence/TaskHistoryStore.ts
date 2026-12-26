@@ -243,6 +243,7 @@ export class TaskHistoryStore {
 	async delete(taskId: string): Promise<void> {
 		return this.withLock(async () => {
 			this.cache.delete(taskId)
+			this.evictedIds.delete(taskId)
 
 			// Remove per-task file (best-effort)
 			try {
@@ -269,6 +270,7 @@ export class TaskHistoryStore {
 		return this.withLock(async () => {
 			for (const taskId of taskIds) {
 				this.cache.delete(taskId)
+				this.evictedIds.delete(taskId)
 
 				try {
 					const filePath = await this.getTaskFilePath(taskId)
@@ -470,10 +472,13 @@ export class TaskHistoryStore {
 		const indexPath = await this.getIndexPath()
 		for (const entry of await this.readIndexEntries()) {
 			const cached = this.cache.get(entry.id)
-			if (cached && entry.ts > cached.ts && !this.changedIds.has(entry.id)) {
+			const isNewer = cached ? entry.ts > cached.ts : this.evictedIds.has(entry.id)
+			if (isNewer && !this.changedIds.has(entry.id)) {
 				this.cache.set(entry.id, entry) // Another window continued this task.
+				this.evictedIds.delete(entry.id)
 			}
 		}
+		this.trimCacheToMaxSize()
 		const index: HistoryIndex = {
 			version: 1,
 			updatedAt: Date.now(),

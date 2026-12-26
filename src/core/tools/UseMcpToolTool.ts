@@ -11,7 +11,13 @@ import { formatResponse } from "../prompts/responses"
 import { t } from "../../i18n"
 import type { ToolUse, ToolResponse } from "../../shared/tools"
 import { ignoreAbortError } from "../../utils/errorHandling"
-import { buildMcpToolName, toolNamesMatch, sanitizeMcpName } from "../../utils/mcp-name"
+import {
+	buildMcpToolName,
+	MCP_TOOL_PREFIX,
+	MCP_TOOL_SEPARATOR,
+	toolNamesMatch,
+	sanitizeMcpName,
+} from "../../utils/mcp-name"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { logger } from "../../shared/logger"
@@ -43,7 +49,8 @@ function findToolByFunctionName<T extends { name: string }>(
 	tools: readonly T[],
 ): T | undefined {
 	const functionName = buildMcpToolName(serverName, toolName)
-	if (!functionName.endsWith(sanitizeMcpName(toolName))) return undefined
+	const parts = [MCP_TOOL_PREFIX, sanitizeMcpName(serverName), sanitizeMcpName(toolName)]
+	if (functionName !== parts.join(MCP_TOOL_SEPARATOR)) return undefined
 	const matches = tools.filter((t) => toolNamesMatch(buildMcpToolName(serverName, t.name), functionName))
 	return matches.length === 1 ? matches[0] : undefined
 }

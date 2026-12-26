@@ -8,7 +8,8 @@ import { detectCangjieHome, getCangjieLibraryDirs } from "../../services/cangjie
 import { logger } from "../../shared/logger"
 import type { ProcessExecutor } from "./CangjieVerificationRunner"
 
-const SDK_ENV_KEYS = new Set(["CANGJIE_HOME", "PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"])
+const SDK_ENV_KEYS = new Set(["CANGJIE_HOME", "PATH"])
+const LIBRARY_PATH_KEYS = ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]
 
 /** Supply SDK additions only; the sandbox owns filtering and merging the host environment. */
 export function buildVerificationSdkEnv(): Record<string, string> {
@@ -37,6 +38,16 @@ export function verificationCommand(file: string, args: string[], docker: boolea
 	if ([file, ...args].some((value) => /["%!\r\n]/.test(value)))
 		throw new Error("Verification paths cannot contain cmd expansion or quote characters")
 	return [file, ...args].map((value) => `"${value}"`).join(" ")
+}
+
+/**
+ * The sandbox drops library paths from the environment, because a request could load foreign code with
+ * them. The directories of the SDK are set in the command instead, which also gets them past the
+ * protected shell of macOS.
+ */
+function libraryPathPrefix(env: NodeJS.ProcessEnv): string {
+	if (process.platform === "win32") return ""
+	return LIBRARY_PATH_KEYS.flatMap((key) => (env[key] ? [`${key}=${quote([env[key]])} `] : [])).join("")
 }
 
 export function createSandboxProcessExecutor(service = SandboxExecutionService.getInstance()): ProcessExecutor {
@@ -74,7 +85,9 @@ export function createSandboxProcessExecutor(service = SandboxExecutionService.g
 				taskId: options.taskId ?? "cangjie-sdk-probe",
 				workspacePath: options.workspacePath ?? options.cwd,
 				cwd: options.cwd,
-				command: verificationCommand(docker ? "cjpm" : file, args, docker),
+				command:
+					(docker ? "" : libraryPathPrefix(options.env)) +
+					verificationCommand(docker ? "cjpm" : file, args, docker),
 				timeoutMs: options.timeoutMs,
 				environment,
 				source: "local",

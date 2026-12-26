@@ -846,6 +846,11 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			const relPath = entry.path
 			const fullPath = path.resolve(task.cwd, relPath)
 
+			if (isBlockedDevicePath(relPath)) {
+				results.push(`File: ${relPath}\nError: Reading device or special files is blocked for safety.`)
+				continue
+			}
+
 			// RooIgnore validation
 			const accessAllowed = allowRooIgnorePathAccess(task.rooIgnoreController, relPath)
 			if (!accessAllowed) {
@@ -863,11 +868,6 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 				const errorMsg = `Access denied — path is outside the workspace.`
 				results.push(`File: ${relPath}\nError: ${errorMsg}`)
 				await task.say("error", `Error reading file ${relPath}: ${errorMsg}`)
-				continue
-			}
-
-			if (isBlockedDevicePath(relPath)) {
-				results.push(`File: ${relPath}\nError: Reading device or special files is blocked for safety.`)
 				continue
 			}
 

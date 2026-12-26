@@ -542,7 +542,9 @@ export class CangjieLspClient {
 		// Register before start() so a crash/stop between start resolving and this listener cannot be missed.
 		this.clientStateDisposable?.dispose()
 		this.clientStateDisposable = this.client.onDidChangeState((e) => {
-			if (e.newState === 1 /* Stopped */ && (this._state === "running" || this._state === "starting")) {
+			// A failed start is reported as stopped too, but comes from "starting" and is handled below.
+			const hasCrashed = e.oldState === 2 /* Running */ && e.newState === 1 /* Stopped */
+			if (hasCrashed && (this._state === "running" || this._state === "starting")) {
 				this.extensionOutputChannel.appendLine("[CangjieLSP] Server process stopped unexpectedly.")
 				this.setState("error", "Server stopped unexpectedly")
 				this.client = undefined
@@ -564,6 +566,7 @@ export class CangjieLspClient {
 			const message = getErrorMessage(error)
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Failed to start server: ${message}`)
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
+			this.client = undefined
 			this.setState("error", message)
 			if (message.includes("initialize fail") || message.includes("system api")) {
 				vscode.window

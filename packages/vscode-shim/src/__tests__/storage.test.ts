@@ -75,6 +75,23 @@ describe("FileMemento", () => {
 		expect(JSON.parse(fs.readFileSync(mementoPath, "utf-8"))).toEqual({ other: 1 })
 	})
 
+	it.each(["null", "[1]", "3"])("starts empty when the file holds %s", (content) => {
+		fs.writeFileSync(mementoPath, content)
+		const memento = new FileMemento(mementoPath)
+
+		expect(memento.keys()).toEqual([])
+		expect(fs.readdirSync(tempDir)).toEqual([expect.stringMatching(/^state\.json\.corrupt-/)])
+	})
+
+	it("leaves a file alone that cannot be read", async () => {
+		// Reading a directory fails like a file without permission or one that another process locks.
+		fs.mkdirSync(mementoPath)
+		await new FileMemento(mementoPath).update("key", "value")
+
+		expect(fs.statSync(mementoPath).isDirectory()).toBe(true)
+		expect(fs.readdirSync(tempDir)).toEqual([path.basename(mementoPath)])
+	})
+
 	it("should return all keys", async () => {
 		const memento = new FileMemento(mementoPath)
 

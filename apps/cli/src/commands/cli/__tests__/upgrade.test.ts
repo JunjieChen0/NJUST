@@ -314,6 +314,17 @@ describe("downloadAndVerify", () => {
 		expect(cancel).toHaveBeenCalled()
 	})
 
+	it.each([
+		["the latest version", (fetchImpl: typeof fetch) => getLatestCliVersion(fetchImpl)],
+		["the manifest", (fetchImpl: typeof fetch) => fetchManifest("0.2.0", fetchImpl)],
+	])("closes the connection when asking for %s fails", async (_case, request) => {
+		const cancel = vi.fn()
+		const response = new Response(new ReadableStream({ cancel }), { status: 502 })
+
+		await expect(request(async () => response)).rejects.toThrow("HTTP 502")
+		expect(cancel).toHaveBeenCalled()
+	})
+
 	it("closes a stalled connection when the file cannot be written", async () => {
 		const cancel = vi.fn()
 		const response = new Response(new ReadableStream({ cancel }))

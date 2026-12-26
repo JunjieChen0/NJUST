@@ -138,10 +138,12 @@ export function stripThinkingBlocks<T extends { content?: unknown }>(messages: T
 	)
 }
 
-/** Whether the messages end with tool results, so that the model continues its last turn. */
+/** Whether tool results follow the last answer, so that the model continues its turn. */
 function continuesToolUse(messages: Anthropic.Messages.MessageParam[]): boolean {
-	const content = messages.at(-1)?.content
-	return Array.isArray(content) && content.some((block) => block.type === "tool_result")
+	const lastAnswer = messages.map(({ role }) => role).lastIndexOf("assistant")
+	return messages
+		.slice(lastAnswer + 1)
+		.some(({ content }) => Array.isArray(content) && content.some((block) => block.type === "tool_result"))
 }
 
 /**

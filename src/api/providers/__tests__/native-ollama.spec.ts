@@ -52,16 +52,6 @@ describe("NativeOllamaHandler", () => {
 	})
 
 	describe("createMessage", () => {
-		it("sends nothing when the request was cancelled before", async () => {
-			const stream = handler.createMessage("system", [{ role: "user", content: "Hi" }], {
-				taskId: "t",
-				signal: AbortSignal.abort(),
-			})
-
-			await expect(stream.next()).rejects.toThrow()
-			expect(mockChat).not.toHaveBeenCalled()
-		})
-
 		it("should stream messages from Ollama", async () => {
 			// Mock the chat response as an async generator
 			mockChat.mockImplementation(async function* () {

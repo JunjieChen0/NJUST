@@ -1,3 +1,5 @@
+import { useState } from "react"
+import { useDebounce } from "react-use"
 import { useQuery } from "@tanstack/react-query"
 
 import type { ModelRecord, ExtensionMessage, ProviderSettings } from "@njust-ai/types"
@@ -6,6 +8,7 @@ import { vscode } from "@src/utils/vscode"
 
 const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
 	new Promise<ModelRecord>((resolve, reject) => {
+		const requestId = crypto.randomUUID()
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
 		}
@@ -18,7 +21,7 @@ const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
 		const handler = (event: MessageEvent) => {
 			const message: ExtensionMessage = event.data
 
-			if (message.type === "lmStudioModels") {
+			if (message.type === "lmStudioModels" && message.requestId === requestId) {
 				clearTimeout(timeout)
 				cleanup()
 
@@ -31,9 +34,17 @@ const getLmStudioModels = async (apiConfiguration?: ProviderSettings) =>
 		}
 
 		window.addEventListener("message", handler)
-		vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration })
+		vscode.postMessage({ type: "requestLmStudioModels", apiConfiguration, requestId })
 	})
 
 /** Asks the server in `apiConfiguration`, which can be one that is still being edited in the settings. */
-export const useLmStudioModels = (modelId?: string, apiConfiguration?: ProviderSettings) =>
-	useQuery({ queryKey: ["lmStudioModels"], queryFn: () => (modelId ? getLmStudioModels(apiConfiguration) : {}) })
+export const useLmStudioModels = (modelId?: string, apiConfiguration?: ProviderSettings) => {
+	const lmStudioBaseUrl = apiConfiguration?.lmStudioBaseUrl
+	const [connection, setConnection] = useState(lmStudioBaseUrl)
+	useDebounce(() => setConnection(lmStudioBaseUrl), 250, [lmStudioBaseUrl])
+	return useQuery({
+		queryKey: ["lmStudioModels", connection],
+		queryFn: () => getLmStudioModels({ lmStudioBaseUrl: connection }),
+		enabled: Boolean(modelId),
+	})
+}

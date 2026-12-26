@@ -1,13 +1,6 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
-import {
-	Message,
-	Ollama,
-	Tool as OllamaTool,
-	type AbortableAsyncIterator,
-	type ChatResponse,
-	type Config as OllamaOptions,
-} from "ollama"
+import { Message, Ollama, Tool as OllamaTool, type Config as OllamaOptions } from "ollama"
 import { ModelInfo, TelemetryEventName } from "@njust-ai/types"
 import { openAiModelInfoSaneDefaults, DEEP_SEEK_DEFAULT_TEMPERATURE } from "@njust-ai/core/providers"
 import { ApiStream } from "../transform/stream"
@@ -167,12 +160,16 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		this.options = options
 	}
 
-	/** One client per request: it keeps every stream that was aborted. */
-	private createClient(): Ollama {
+	/** One client per request, because the SDK takes no signal and cannot stop a request that waits for its first answer. */
+	private createClient(signal?: AbortSignal): Ollama {
 		try {
 			const clientOptions: OllamaOptions = {
 				host: this.options.ollamaBaseUrl || "http://localhost:11434",
 				// Note: The ollama npm package handles timeouts internally
+			}
+			if (signal) {
+				clientOptions.fetch = (input, init) =>
+					fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal })
 			}
 
 			// Add API key if provided (for Ollama cloud or authenticated instances)
@@ -224,7 +221,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const client = this.createClient()
+		const client = this.createClient(metadata?.signal)
 		const { id: modelId } = await this.fetchModel()
 		const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
 
@@ -242,7 +239,6 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				}) as const,
 		)
 
-		const requestEnd = new AbortController()
 		try {
 			// Build options object conditionally
 			const chatOptions: OllamaChatOptions = {
@@ -254,18 +250,13 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				chatOptions.num_ctx = this.options.ollamaNumCtx
 			}
 
-			// The SDK cannot stop a request that is waiting for its first answer, so do not send it at all
-			metadata?.signal?.throwIfAborted()
-			const request = client.chat({
+			const stream = await client.chat({
 				model: modelId,
 				messages: ollamaMessages,
 				stream: true,
 				options: chatOptions,
 				tools: this.convertToolsToOllama(metadata?.tools),
 			})
-			const stream = await (metadata?.signal
-				? this.untilAborted(request, metadata.signal, requestEnd.signal)
-				: request)
 
 			let totalInputTokens = 0
 			let totalOutputTokens = 0
@@ -370,29 +361,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			// Re-wrap instead of a bare Error so `status` / `retryAfter` survive and
 			// the retry classifier can distinguish 4xx from transient failures.
 			throw handleProviderError(error, "Ollama", { messagePrefix: "streaming" })
-		} finally {
-			requestEnd.abort()
 		}
-	}
-
-	/** The SDK takes no signal, and can only abort a stream that has started, which a loading model may delay for minutes. */
-	private untilAborted(
-		request: Promise<AbortableAsyncIterator<ChatResponse>>,
-		signal: AbortSignal,
-		requestEnd: AbortSignal,
-	): Promise<AbortableAsyncIterator<ChatResponse>> {
-		return new Promise((resolve, reject) => {
-			const abort = () => {
-				request
-					.then((stream) => stream.abort())
-					.catch((error) => logger.debug("Ollama", "Aborted request failed:", error))
-				reject(signal.reason instanceof Error ? signal.reason : new Error("Ollama request aborted"))
-			}
-			if (signal.aborted) return abort()
-			// Stays after the stream has started: aborting is what ends it
-			signal.addEventListener("abort", abort, { once: true, signal: requestEnd })
-			request.then(resolve, reject)
-		})
 	}
 
 	async fetchModel() {

@@ -479,6 +479,16 @@ describe("editTool", () => {
 		})
 	})
 
+	it.each(["", "old text"])("tells nothing about files outside the workspace (old_string: %j)", async (oldString) => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+
+		const result = await executeEditTool({ old_string: oldString })
+
+		expect(result).toContain("outside workspace")
+		expect(mockedFileExistsAtPath).not.toHaveBeenCalled()
+		expect(mockTask.diffViewProvider.editType).toBeUndefined()
+	})
+
 	describe("file tracking", () => {
 		it("tracks file context after successful edit", async () => {
 			await executeEditTool()

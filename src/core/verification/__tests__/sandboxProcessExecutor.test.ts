@@ -153,4 +153,18 @@ describe("sandbox verification executor", () => {
 			"not found",
 		)
 	})
+
+	it.skipIf(process.platform !== "linux")("gives the SDK its library path in spite of the sandbox", async () => {
+		const service = new SandboxExecutionService()
+		try {
+			const result = await createSandboxProcessExecutor(service)(
+				process.execPath,
+				["-p", "process.env.LD_LIBRARY_PATH"],
+				{ ...options(), env: { LD_LIBRARY_PATH: "/sdk/runtime lib:/sdk/lib" } },
+			)
+			expect(result.output.trim()).toBe("/sdk/runtime lib:/sdk/lib")
+		} finally {
+			await service.dispose()
+		}
+	})
 })

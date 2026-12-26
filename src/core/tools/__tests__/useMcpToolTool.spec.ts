@@ -619,6 +619,7 @@ describe("useMcpToolTool", () => {
 
 		it.each([
 			["cut off", "a".repeat(50), "delete_table_temp", ["delete_table_permanently"]],
+			["the end of a long server name", "a".repeat(70), "a", ["delete_table_permanently"]],
 			["shared by two tools", "srv", "dbquery", ["db.query", "db:query"]],
 		])("runs nothing when the shortened name is %s", async (_case, serverName, toolName, names) => {
 			const callTool = vi.fn()

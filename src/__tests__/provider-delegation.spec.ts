@@ -181,7 +181,10 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 		expect(callOrder).toEqual(["createTask", "updateTaskHistory", "child.start"])
 	})
 
-	it("unpauses the parent if child creation fails", async () => {
+	it.each([
+		["", undefined],
+		[" and its mode cannot be restored", new Error("no such mode")],
+	])("unpauses the parent if child creation fails%s", async (_case, restoreError) => {
 		const parentTask = createDelegationParentStub()
 		const provider = asMock<IDelegationHost>({
 			emit: vi.fn(),
@@ -191,7 +194,9 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 			getTaskWithId: vi.fn().mockResolvedValue({ historyItem: { id: "parent-1", mode: "code", task: "Parent" } }),
 			updateTaskHistory: vi.fn(),
 			handleModeSwitch: vi.fn().mockResolvedValue(undefined),
-			restoreTaskModeAndProfile: vi.fn().mockResolvedValue(undefined),
+			restoreTaskModeAndProfile: vi.fn(async () => {
+				if (restoreError) throw restoreError
+			}),
 			log: vi.fn(),
 		})
 

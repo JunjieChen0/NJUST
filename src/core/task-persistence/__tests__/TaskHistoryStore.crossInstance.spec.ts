@@ -69,6 +69,26 @@ describe("TaskHistoryStore cross-instance safety", () => {
 		expect(index.entries.find((entry: HistoryItem) => entry.id === "shared").ts).toBe(200)
 	})
 
+	it("takes over an old task that the other window continued", async () => {
+		const limit = vi.spyOn(TaskHistoryStore, "MAX_CACHED_TASKS", "get").mockReturnValue(2)
+		try {
+			await storeA.initialize()
+			for (const ts of [1, 2, 3]) await storeA.upsert(makeHistoryItem({ id: `task-${ts}`, ts }))
+			await storeA.flushIndex()
+			await storeB.initialize()
+			await storeB.upsert(makeHistoryItem({ id: "task-1", ts: 10 }))
+			await storeB.flushIndex()
+
+			await storeA.upsert(makeHistoryItem({ id: "task-4", ts: 11 }))
+			await storeA.flushIndex()
+
+			const index = JSON.parse(await fs.readFile(path.join(tmpDir, "tasks", "_index.json"), "utf8"))
+			expect(index.entries.map((entry: HistoryItem) => entry.id)).toEqual(["task-4", "task-1"])
+		} finally {
+			limit.mockRestore()
+		}
+	})
+
 	it("two instances can write different tasks without conflict", async () => {
 		await storeA.initialize()
 		await storeB.initialize()

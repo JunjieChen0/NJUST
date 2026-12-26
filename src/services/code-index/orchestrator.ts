@@ -388,8 +388,9 @@ export class CodeIndexOrchestrator {
 	 * winding down must not report its state over the new one's.
 	 */
 	public dispose(): void {
-		this.stopIndexing()
+		this._currentRun = undefined
 		this.stateManager = new CodeIndexStateManager()
+		this.stopIndexing()
 	}
 
 	/**

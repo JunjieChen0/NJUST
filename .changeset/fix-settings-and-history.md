@@ -37,3 +37,10 @@
 - Keep tool calls apart that Mistral sends one after another, and stop only the cancelled Ollama request
 - Stop code indexing at once when it is cancelled, without affecting a newer run
 - Clear the old key when the authentication type of a cloud agent mode is changed
+- Keep the reasoning of tool calls when a conversation is condensed, so Claude accepts the request and its cache is used
+- Report a language server that cannot start once instead of four times, and list each Cangjie build error once
+- Show Cangjie types and functions whole when a comment stands before their body
+- Look up local models again when the address of Ollama or LM Studio is edited
+- Stop a cancelled Ollama request while the model is still loading
+- Show an indexing error instead of "Stopping" when the new embedding settings are incomplete
+- Give Cangjie builds that verify a task the libraries of the SDK on Linux and macOS

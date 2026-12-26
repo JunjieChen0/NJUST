@@ -445,4 +445,13 @@ describe("CustomToolRegistry", () => {
 			}
 		})
 	})
+
+	it("lets a second caller wait for a load that is running", async () => {
+		const results = await Promise.all([
+			registry.loadFromDirectoriesIfStale([TEST_FIXTURES_DIR]),
+			registry.loadFromDirectoriesIfStale([TEST_FIXTURES_DIR]),
+		])
+
+		expect(results[1].loaded).toContain("simple")
+	}, 60000)
 })

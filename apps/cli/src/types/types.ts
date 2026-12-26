@@ -29,7 +29,7 @@ export type FlagOptions = {
 	signalOnlyExit: boolean
 	extension?: string
 	debug: boolean
-	requireApproval: boolean
+	requireApproval?: boolean
 	allowProtectedWrite?: boolean
 	exitOnError: boolean
 	apiKey?: string

@@ -109,6 +109,15 @@ export class EditTool extends BaseTool<"edit"> {
 			const isWriteProtected = (await task.rooProtectedController?.isWriteProtected(relPath)) || false
 
 			const absolutePath = path.resolve(task.cwd, relPath)
+			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
+			if (isOutsideWorkspace) {
+				task.consecutiveMistakeCount++
+				const action = old_string === "" ? "create" : "edit"
+				const formattedError = `Safety: cannot ${action} file outside workspace: ${getReadablePath(task.cwd, relPath)}`
+				task.recordToolError("edit", formattedError)
+				pushToolResult(formattedError)
+				return
+			}
 			const isCangjieSourceWrite =
 				absolutePath.toLowerCase().endsWith(".cj") &&
 				(task.taskMode === "cangjie" || (await task.cangjieRuntimePolicy.hasCjpmProject()))
@@ -185,16 +194,6 @@ export class EditTool extends BaseTool<"edit"> {
 				const diff = formatResponse.createPrettyPatch(relPath, "", new_string)
 				const sanitizedDiff = sanitizeUnifiedDiff(diff || "")
 				const diffStats = computeDiffStats(sanitizedDiff) || undefined
-				const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
-
-				if (isOutsideWorkspace) {
-					task.consecutiveMistakeCount++
-					const formattedError = `Safety: cannot create file outside workspace: ${getReadablePath(task.cwd, relPath)}`
-					task.recordToolError("edit", formattedError)
-					pushToolResult(formattedError)
-					return
-				}
-
 				const sharedMessageProps: ClineSayTool = {
 					tool: "newFileCreated",
 					path: getReadablePath(task.cwd, relPath),
@@ -277,15 +276,6 @@ export class EditTool extends BaseTool<"edit"> {
 			if (old_string === "") {
 				task.consecutiveMistakeCount++
 				const formattedError = `File already exists: ${absolutePath}\n\n<error_details>\nYou provided an empty old_string, which indicates file creation, but the target file already exists.\n\nRecovery suggestions:\n1. To modify an existing file, provide a non-empty old_string that matches the current file contents\n2. Use read_file to confirm the exact text to match\n3. If you intended to overwrite the entire file, use write_to_file instead\n</error_details>`
-				task.recordToolError("edit", formattedError)
-				pushToolResult(formattedError)
-				return
-			}
-
-			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
-			if (isOutsideWorkspace) {
-				task.consecutiveMistakeCount++
-				const formattedError = `Safety: cannot edit file outside workspace: ${getReadablePath(task.cwd, relPath)}`
 				task.recordToolError("edit", formattedError)
 				pushToolResult(formattedError)
 				return

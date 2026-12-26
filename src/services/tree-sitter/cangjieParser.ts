@@ -368,6 +368,13 @@ function findClosingBrace(maskedLines: string[], openLine: number, openColumn = 
 	return Math.max(openLine, maskedLines.length - 1)
 }
 
+/** Whether a declaration goes on after blank lines, which comments in its header leave behind. */
+function continuesAfterBlankLines(maskedLines: string[], blankLine: number): boolean {
+	let next = blankLine + 1
+	while (maskedLines[next]?.trim() === "") next++
+	return /^\s*(?:\{|<:|&|where\b)/.test(maskedLines[next] ?? "")
+}
+
 /** Last line of a declaration: its closing brace, or the end of its header when it has no body. */
 function findDeclarationEnd(maskedLines: string[], startLine: number): number {
 	let parenDepth = 0
@@ -376,6 +383,7 @@ function findDeclarationEnd(maskedLines: string[], startLine: number): number {
 		const text = maskedLines[i]!.trim()
 		if (i > startLine && parenDepth <= 0) {
 			// Members of an interface and abstract or foreign functions have no body.
+			if (text === "" && continuesAfterBlankLines(maskedLines, i)) continue
 			if (text === "" || text.startsWith("}") || text.startsWith("@") || matchDefinition(text)) break
 		}
 		for (const [column, ch] of [...maskedLines[i]!].entries()) {

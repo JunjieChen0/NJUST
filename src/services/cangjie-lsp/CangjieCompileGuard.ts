@@ -504,7 +504,8 @@ export class CangjieCompileGuard implements vscode.Disposable {
 			return { success: true, output, errorCount: 0, errorLocations: [] }
 		} catch (error: unknown) {
 			const err = error as { stdout?: string; stderr?: string; message?: string }
-			const output = (err.stdout || "") + (err.stderr || "") + (err.message || "")
+			// The message repeats stderr, so it only counts when nothing was printed.
+			const output = (err.stdout || "") + (err.stderr || "") || err.message || ""
 
 			const errorLocations: CompileResult["errorLocations"] = []
 			this.lastErrors.clear()

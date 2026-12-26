@@ -447,7 +447,8 @@ describe("MistralHandler", () => {
 			})
 			mockCreate.mockImplementationOnce(async function* () {
 				yield call("call_1", "read_file", '{"path":"a"}')
-				yield call("call_2", "write_file", '{"path":"b"}')
+				yield call("call_2", "write_file", '{"path":')
+				yield call("null", "", '"b"}')
 			})
 
 			const indexes: number[] = []
@@ -458,7 +459,7 @@ describe("MistralHandler", () => {
 				if (chunk.type === "tool_call_partial") indexes.push(chunk.index)
 			}
 
-			expect(indexes).toEqual([0, 1])
+			expect(indexes).toEqual([0, 1, 1])
 		})
 
 		it("should always set toolChoice to 'required' when tools are provided", async () => {

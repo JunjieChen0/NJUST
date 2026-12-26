@@ -745,7 +745,7 @@ async function handleRequestOllamaModels(context: MessageHandlerContext, message
 		await flushModels(ollamaOptions, true)
 		const ollamaModels = await getModels(ollamaOptions)
 		if (Object.keys(ollamaModels).length > 0) {
-			void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels })
+			void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels, requestId: message.requestId })
 		}
 	} catch (error) {
 		debugLog("Ollama models fetch failed:", error)
@@ -760,7 +760,7 @@ async function handleRequestLmStudioModels(context: MessageHandlerContext, messa
 		await flushModels(lmStudioOptions, true)
 		const lmStudioModels = await getModels(lmStudioOptions)
 		if (Object.keys(lmStudioModels).length > 0) {
-			void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels })
+			void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels, requestId: message.requestId })
 		}
 	} catch (error) {
 		debugLog("LM Studio models fetch failed:", error)

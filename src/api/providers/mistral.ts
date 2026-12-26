@@ -126,6 +126,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		}
 
 		const toolCallIndexes = new Map<string, number>()
+		let unindexedCall: number | undefined
 		for await (const event of response) {
 			const delta = event.data.choices[0]?.delta
 
@@ -167,15 +168,18 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 					const id = toolCall!.id === "null" ? undefined : toolCall!.id
 					if (id) {
 						const usedIndexes = [...toolCallIndexes.values()]
-						index =
-							toolCallIndexes.get(id) ??
-							(usedIndexes.includes(index) ? Math.max(...usedIndexes) + 1 : index)
+						const isUnindexed = !toolCallIndexes.has(id) && usedIndexes.includes(index)
+						if (isUnindexed) unindexedCall = Math.max(...usedIndexes) + 1
+						index = toolCallIndexes.get(id) ?? (isUnindexed ? unindexedCall! : index)
 						toolCallIndexes.set(id, index)
+					} else if (!hasIndexes && unindexedCall !== undefined) {
+						// More arguments for the call before
+						index = unindexedCall
 					}
 					yield {
 						type: "tool_call_partial",
 						index,
-						id: toolCall!.id,
+						id,
 						name: toolCall!.function?.name,
 						arguments: typeof args === "string" || args === undefined ? args : JSON.stringify(args),
 					}

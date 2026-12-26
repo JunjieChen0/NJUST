@@ -344,11 +344,13 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 		const indexingPromise = orchestrator.startIndexing()
 		await vi.advanceTimersByTimeAsync(10)
 
-		orchestrator.dispose()
 		const reported = stateManager.setSystemState.mock.calls.length
+		orchestrator.dispose()
 		await indexingPromise
 
 		expect(stateManager.setSystemState).toHaveBeenCalledTimes(reported)
+		// The cache belongs to the new services, which may have cleared it already
+		expect(cacheManager.flush).not.toHaveBeenCalled()
 	})
 
 	it("leaves a new run alone when the stopped one ends late", async () => {

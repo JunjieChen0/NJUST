@@ -189,7 +189,10 @@ describe("provider streams", () => {
 		})
 
 		it("stops waiting for a loading model when the task is cancelled", async () => {
-			fetchMock.mockImplementation(() => new Promise(() => {}))
+			fetchMock.mockImplementation(
+				(_url, { signal }: RequestInit) =>
+					new Promise((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))),
+			)
 			const controller = new AbortController()
 			const result = run(create(), { signal: controller.signal })
 			await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())

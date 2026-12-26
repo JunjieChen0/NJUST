@@ -231,7 +231,11 @@ export async function delegateParentAndOpenChildWithProvider(
 		})
 	} catch (error) {
 		// Restore first: a paused parent keeps the state of its running tool call.
-		await provider.restoreTaskModeAndProfile(parentSettings)
+		try {
+			await provider.restoreTaskModeAndProfile(parentSettings)
+		} catch (restoreError) {
+			logger.warn("ClineProvider", `Could not restore the mode of task ${parentTaskId}`, restoreError)
+		}
 		await restoreParentHistory(provider, parentSettings)
 		parent.isPaused = false
 		throw error

@@ -280,7 +280,7 @@ async function compactWithPTLRetry(
 	metadata: ApiHandlerCreateMessageMetadata | undefined,
 	maxRetries: number,
 ): Promise<{ summary: string; cost: number; outputTokens: number }> {
-	let retryMessages = stripThinkingBlocks(messagesForAPI)
+	let retryMessages = messagesForAPI
 	for (let retry = 0; retry <= maxRetries; retry++) {
 		try {
 			const requestMessages = prepareFn(retryMessages, condenseInstructions)
@@ -405,8 +405,9 @@ export async function summarizeConversation(options: SummarizeConversationOption
 
 	if (canAttemptCacheSharing) {
 		try {
+			// Thinking has to stay where the main conversation sends it: tool calls need it, and the cache too.
 			const cacheResult = await compactWithPTLRetry(
-				messagesForLLM,
+				apiHandler.replaysThinkingBlocks?.() ? messagesForLLM : stripThinkingBlocks(messagesForLLM),
 				systemPrompt,
 				apiHandler,
 				condenseInstructions,
@@ -442,7 +443,7 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		const promptToUse = getSummaryPrompt()
 		try {
 			const fallbackResult = await compactWithPTLRetry(
-				messagesForLLM,
+				stripThinkingBlocks(messagesForLLM),
 				promptToUse,
 				apiHandler,
 				condenseInstructions,

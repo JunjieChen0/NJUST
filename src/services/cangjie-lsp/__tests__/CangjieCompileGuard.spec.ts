@@ -299,9 +299,9 @@ describe("CangjieCompileGuard", () => {
 		})
 
 		it("does not report warnings of a failed build as errors", async () => {
-			const err: any = new Error("Build failed")
-			err.stdout = ""
-			err.stderr = "warning: unused variable:'a'\n ==> a.cj:1:1:\n\nerror: mismatched types\n ==> b.cj:2:2:\n"
+			const stderr = "warning: unused variable:'a'\n ==> a.cj:1:1:\n\nerror: mismatched types\n ==> b.cj:2:2:\n"
+			// Node.js repeats stderr in the message
+			const err = Object.assign(new Error(`Command failed: cjpm build\n${stderr}`), { stdout: "", stderr })
 			mockExecFile.mockRejectedValueOnce(err)
 
 			const result = await (guard as any).execBuild("/usr/bin/cjpm", ["build"], "/ws")

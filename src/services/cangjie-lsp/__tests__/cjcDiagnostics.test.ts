@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { matchCjcErrorPattern } from "../CangjieErrorAnalyzer"
 import {
 	countCompilerErrors,
+	extractFirstCompilerError,
 	extractFirstCompilerErrorLocation,
 	parseCjcErrors,
 	splitCjcOutput,
@@ -95,5 +96,15 @@ describe("cjcDiagnostics", () => {
 		expect(matchCjcErrorPattern(`${warning}Error: can not find package 'demo.missing'`)?.category).not.toBe(
 			"未使用符号",
 		)
+	})
+
+	it("takes the first error from an error, not from the warning before it", () => {
+		const warning = "warning: unused variable:'expected'\n ==> a.cj:4:9:\n4 |     let expected = 1\n"
+		const located = `${warning}error: undeclared identifier 'x'\n ==> a.cj:5:13:`
+		expect(extractFirstCompilerError(located)).toBe("error: undeclared identifier 'x'")
+
+		const unlocated = `${warning}Error: can not find package 'demo'`
+		expect(extractFirstCompilerError(unlocated)).toBe("Error: can not find package 'demo'")
+		expect(extractFirstCompilerErrorLocation(unlocated)).toBeUndefined()
 	})
 })

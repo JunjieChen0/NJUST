@@ -92,6 +92,11 @@ export function compareVersions(a: string, b: string): number {
 	return 0
 }
 
+/** An open connection keeps the process alive. */
+async function closeResponse(response: Response): Promise<void> {
+	await response.body?.cancel().catch(() => {})
+}
+
 export async function getLatestCliVersion(fetchImpl: typeof fetch = fetch): Promise<string> {
 	const response = await fetchImpl(RELEASES_URL, {
 		headers: {
@@ -101,6 +106,7 @@ export async function getLatestCliVersion(fetchImpl: typeof fetch = fetch): Prom
 	})
 
 	if (!response.ok) {
+		await closeResponse(response)
 		throw new Error(`Failed to check latest version (HTTP ${response.status})`)
 	}
 
@@ -202,6 +208,7 @@ export async function fetchManifest(version: string, fetchImpl: typeof fetch = f
 	})
 
 	if (!response.ok) {
+		await closeResponse(response)
 		throw new Error(`Failed to fetch CLI manifest (HTTP ${response.status})`)
 	}
 
@@ -262,10 +269,8 @@ export async function downloadAndVerify(
 		redirect: "follow",
 	})
 
-	// An open connection keeps the process alive
-	const cancelDownload = async () => response.body?.cancel().catch(() => {})
 	if (!response.ok) {
-		await cancelDownload()
+		await closeResponse(response)
 		throw new Error(`Failed to download tarball (HTTP ${response.status})`)
 	}
 
@@ -275,7 +280,7 @@ export async function downloadAndVerify(
 
 	const contentLength = Number(response.headers.get("content-length") ?? 0)
 	if (contentLength > 0 && contentLength !== expectedSize) {
-		await cancelDownload()
+		await closeResponse(response)
 		throw new Error(`Content-Length mismatch: expected ${expectedSize}, got ${contentLength}`)
 	}
 

@@ -407,6 +407,31 @@ Line 2
 			expect(effectiveHistory[0].role).toBe("user")
 		})
 
+		it("sends thinking back with the tool calls it belongs to, like the main conversation", async () => {
+			const thinking = { type: "thinking" as const, thinking: "Look first", signature: "sig" }
+			const messages: ApiMessage[] = [
+				{ role: "user", content: "Read it" },
+				{ role: "assistant", content: [thinking, { type: "tool_use", id: "t", name: "read", input: {} }] },
+				{ role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "done" }] },
+			]
+			const sentContent = async (replays: boolean) => {
+				const handler = Object.assign(new MockApiHandler(), { replaysThinkingBlocks: () => replays })
+				const createMessage = vi.spyOn(handler, "createMessage")
+				await summarizeConversation({
+					messages,
+					apiHandler: handler,
+					systemPrompt: "system",
+					taskId,
+					isAutomaticTrigger: false,
+					metadata: { taskId, tools: [{ type: "function", function: { name: "read" } }] },
+				})
+				return JSON.stringify(createMessage.mock.calls[0])
+			}
+
+			expect(await sentContent(true)).toContain("Look first")
+			expect(await sentContent(false)).not.toContain("Look first")
+		})
+
 		it("should return error when not enough messages to summarize", async () => {
 			const messages: ApiMessage[] = [{ role: "user", content: "Only one message" }]
 

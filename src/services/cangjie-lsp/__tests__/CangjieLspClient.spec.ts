@@ -36,7 +36,7 @@ const {
 	mockWorkspaceFolders: [] as Array<{ uri: { fsPath: string } }>,
 	mockOpenDocCallbacks: [] as Array<(doc: any) => void>,
 	mockConfigChangeCallbacks: [] as Array<(e: any) => void>,
-	mockStateChangeCallbacks: [] as Array<(e: { newState: number }) => void>,
+	mockStateChangeCallbacks: [] as Array<(e: { oldState: number; newState: number }) => void>,
 	mockClientInstances: [] as Array<{
 		start: ReturnType<typeof vi.fn>
 		stop: ReturnType<typeof vi.fn>
@@ -133,7 +133,7 @@ vi.mock("vscode-languageclient/node", () => ({
 			start: vi.fn().mockResolvedValue(undefined),
 			stop: vi.fn().mockResolvedValue(undefined),
 			isRunning: vi.fn().mockReturnValue(true),
-			onDidChangeState: vi.fn(function (cb: (e: { newState: number }) => void) {
+			onDidChangeState: vi.fn(function (cb: (e: { oldState: number; newState: number }) => void) {
 				mockStateChangeCallbacks.push(cb)
 				return { dispose: vi.fn() }
 			}),
@@ -694,7 +694,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 				start: vi.fn().mockRejectedValue(new Error("spawn failure")),
 				stop: vi.fn().mockResolvedValue(undefined),
 				isRunning: vi.fn().mockReturnValue(false),
-				onDidChangeState: vi.fn(function (cb: (e: { newState: number }) => void) {
+				onDidChangeState: vi.fn(function (cb: (e: { oldState: number; newState: number }) => void) {
 					mockStateChangeCallbacks.push(cb)
 					return { dispose: vi.fn() }
 				}),
@@ -731,7 +731,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		await client.start()
 		return client
 	}
-	const crash = () => mockStateChangeCallbacks.at(-1)!({ newState: 1 })
+	const crash = () => mockStateChangeCallbacks.at(-1)!({ oldState: 2, newState: 1 })
 
 	it("gives up on a server that starts and crashes right away", async () => {
 		await startRunningClient()
@@ -743,6 +743,30 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 
 		expect(mockClientInstances).toHaveLength(4)
 		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
+	})
+
+	it("reports a failed start once and does not try it again", async () => {
+		const client = await startRunningClient()
+		const { LanguageClient } = await import("vscode-languageclient/node")
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			return asMock<LanguageClient>({
+				start: async () => {
+					mockStateChangeCallbacks.at(-1)!({ oldState: 3, newState: 1 })
+					throw new Error("spawn ENOENT")
+				},
+				stop: vi.fn(),
+				onDidChangeState: (cb: (typeof mockStateChangeCallbacks)[number]) => {
+					mockStateChangeCallbacks.push(cb)
+					return { dispose: vi.fn() }
+				},
+			})
+		})
+
+		await client.restart()
+		await vi.advanceTimersByTimeAsync(30_000)
+
+		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
+		expect((client as any).restartTimer).toBeUndefined()
 	})
 
 	it("counts attempts afresh after a long stable run", async () => {
@@ -786,7 +810,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 
 		// Trigger crash
 		const cb = mockStateChangeCallbacks[mockStateChangeCallbacks.length - 1]
-		cb({ newState: 1 })
+		cb({ oldState: 2, newState: 1 })
 
 		expect(mockShowErrorMessage).toHaveBeenCalledWith(
 			expect.stringContaining("errors.cangjie_lsp.lsp_crashed_repeatedly"),
@@ -810,7 +834,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 
 		// Trigger crash
 		const cb = mockStateChangeCallbacks[mockStateChangeCallbacks.length - 1]
-		cb({ newState: 1 })
+		cb({ oldState: 2, newState: 1 })
 
 		// Wait for showErrorMessage promise
 		await Promise.resolve()
@@ -830,7 +854,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		await client.start()
 
 		const cb = mockStateChangeCallbacks[mockStateChangeCallbacks.length - 1]
-		cb({ newState: 1 })
+		cb({ oldState: 2, newState: 1 })
 		expect((client as any).restartTimer).toBeDefined()
 
 		await client.stop()

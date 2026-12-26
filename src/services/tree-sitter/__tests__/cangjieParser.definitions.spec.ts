@@ -224,4 +224,27 @@ func real() {
 }`
 		expect(outline(source)).toEqual(["let json 1-1", "let raw 4-4", "func real 5-7"])
 	})
+
+	it("finds the body after a comment in the header", () => {
+		const source = `class Foo <: Bar
+    // explains Bar
+{
+    public func baz(): Unit
+
+    where T <: Any
+    {}
+}
+interface Shape {
+    func area(): Int64
+
+    func name(): String
+}`
+		expect(outline(source)).toEqual([
+			"class Foo 0-7",
+			"func baz 3-6",
+			"interface Shape 8-12",
+			"func area 9-9",
+			"func name 11-11",
+		])
+	})
 })
