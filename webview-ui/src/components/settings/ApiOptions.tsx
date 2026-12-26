@@ -709,6 +709,7 @@ const ApiOptions = ({
 						<LiteLLM
 							apiConfiguration={apiConfiguration}
 							routerModels={routerModels}
+							refetchRouterModels={() => void refetchRouterModels()}
 							setApiConfigurationField={setApiConfigurationField}
 							organizationAllowList={organizationAllowList}
 							modelValidationError={modelValidationError}
