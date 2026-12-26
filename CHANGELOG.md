@@ -1,5 +1,12 @@
 # NJUST_AI Changelog
 
+## 2026.12.4
+
+### Patch Changes
+
+- Fetching a web page that is deeply nested or has very many scripts no longer freezes the extension
+- MCP server: run no commands while the list of allowed commands is empty; before, clients could then run any command
+
 ## 2026.12.3
 
 ### Patch Changes
