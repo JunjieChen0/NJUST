@@ -35,6 +35,13 @@ import { getModels } from "../api/providers/fetchers/modelCache"
 import { getErrorMessage } from "../shared/error-utils"
 import type { IProviderHost } from "./IProviderHost"
 
+function withoutSecrets(settings: NJUST_AISettings): NJUST_AISettings {
+	const { fallbackProvider, ...rest } = Object.fromEntries(
+		Object.entries(settings).filter(([key]) => !isSecretStateKey(key)),
+	) as NJUST_AISettings
+	return fallbackProvider ? { ...rest, fallbackProvider: withoutSecrets(fallbackProvider) } : rest
+}
+
 export class API extends EventEmitter<NJUST_AIEvents> implements NJUST_AIAPI {
 	private readonly outputChannel: vscode.OutputChannel
 	private readonly sidebarProvider: IProviderHost
@@ -95,16 +102,21 @@ export class API extends EventEmitter<NJUST_AIEvents> implements NJUST_AIAPI {
 					})
 				}
 
+				const logFailure = (error: unknown) => {
+					this.log(`[API] ${command.commandName} failed: ${getErrorMessage(error)}`)
+				}
+
 				switch (command.commandName) {
 					case TaskCommandName.StartNewTask:
 						this.log(
-							`[API] StartNewTask -> ${command.data.text}, ${JSON.stringify(command.data.configuration)}`,
+							// Only the names: custom headers and addresses can hold credentials too
+							`[API] StartNewTask -> ${command.data.text}, settings: ${Object.keys(command.data.configuration).join(", ")}`,
 						)
-						await this.startNewTask(command.data)
+						await this.startNewTask(command.data).catch(logFailure)
 						break
 					case TaskCommandName.CancelTask:
 						this.log(`[API] CancelTask`)
-						await this.cancelCurrentTask()
+						await this.cancelCurrentTask().catch(logFailure)
 						break
 					case TaskCommandName.CloseTask:
 						this.log(`[API] CloseTask`)
@@ -122,7 +134,7 @@ export class API extends EventEmitter<NJUST_AIEvents> implements NJUST_AIAPI {
 						break
 					case TaskCommandName.SendMessage:
 						this.log(`[API] SendMessage -> ${command.data.text}`)
-						await this.sendMessage(command.data.text, command.data.images)
+						await this.sendMessage(command.data.text, command.data.images).catch(logFailure)
 						break
 					case TaskCommandName.GetCommands:
 						try {
@@ -512,9 +524,7 @@ export class API extends EventEmitter<NJUST_AIEvents> implements NJUST_AIAPI {
 	// Global Settings Management
 
 	public getConfiguration(): NJUST_AISettings {
-		return Object.fromEntries(
-			Object.entries(this.sidebarProvider.getValues()).filter(([key]) => !isSecretStateKey(key)),
-		)
+		return withoutSecrets(this.sidebarProvider.getValues())
 	}
 
 	public async setConfiguration(values: NJUST_AISettings) {

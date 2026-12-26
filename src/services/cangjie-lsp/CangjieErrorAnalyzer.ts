@@ -1,5 +1,7 @@
 import * as path from "path"
 
+import { splitCjcOutput } from "./cjcDiagnostics"
+
 // ---------------------------------------------------------------------------
 // Shared types
 // ---------------------------------------------------------------------------
@@ -57,7 +59,7 @@ export const STDLIB_DOC_MAP: DocMapping[] = [
 	{
 		prefix: "std.net",
 		docPaths: ["libs/std/net/", "manual/source_zh_cn/Net/"],
-		summary: "HTTP/Socket/WebSocket 网络编程",
+		summary: "TCP/UDP Socket 网络编程（HTTP 在 stdx.net.http）",
 	},
 	{
 		prefix: "std.sync",
@@ -68,13 +70,10 @@ export const STDLIB_DOC_MAP: DocMapping[] = [
 	{ prefix: "std.math", docPaths: ["libs/std/math/"], summary: "数学运算" },
 	{ prefix: "std.regex", docPaths: ["libs/std/regex/"], summary: "正则表达式" },
 	{ prefix: "std.console", docPaths: ["libs/std/console/"], summary: "控制台输入输出" },
-	{ prefix: "std.convert", docPaths: ["libs/std/convert/"], summary: "类型转换" },
+	{ prefix: "std.convert", docPaths: ["libs/std/convert/"], summary: "字符串解析为数值/布尔、数值格式化" },
 	{ prefix: "std.unittest", docPaths: ["libs/std/unittest/"], summary: "单元测试框架 (@Test, @TestCase, @Assert)" },
 	{ prefix: "std.objectpool", docPaths: ["libs/std/objectpool/"], summary: "对象池与复用" },
 	{ prefix: "std.unicode", docPaths: ["libs/std/unicode/"], summary: "Unicode 字符处理" },
-	{ prefix: "std.log", docPaths: ["libs/std/log/"], summary: "日志框架" },
-	{ prefix: "std.ffi", docPaths: ["libs/std/ffi/"], summary: "FFI 外部函数接口" },
-	{ prefix: "std.format", docPaths: ["libs/std/format/"], summary: "格式化输出" },
 	{ prefix: "std.random", docPaths: ["libs/std/random/"], summary: "随机数生成" },
 	{ prefix: "std.process", docPaths: ["libs/std/process/"], summary: "进程管理" },
 	{ prefix: "std.env", docPaths: ["libs/std/env/"], summary: "环境变量" },
@@ -87,7 +86,7 @@ export const STDLIB_DOC_MAP: DocMapping[] = [
 	{ prefix: "std.binary", docPaths: ["libs/std/binary/"], summary: "二进制数据处理" },
 	{ prefix: "std.ast", docPaths: ["libs/std/ast/"], summary: "AST 操作（宏编程）" },
 	{ prefix: "std.crypto", docPaths: ["libs/std/crypto/"], summary: "加密与哈希" },
-	{ prefix: "std.database", docPaths: ["libs/std/database/"], summary: "数据库 SQL 接口" },
+	{ prefix: "std.database", docPaths: ["libs/std/database_sql/"], summary: "数据库 SQL 接口" },
 	{ prefix: "std.core", docPaths: ["libs/std/core/"], summary: "核心类型与函数（自动导入）" },
 	{ prefix: "std.deriving", docPaths: ["libs/std/deriving/"], summary: "自动派生宏" },
 	{ prefix: "std.overflow", docPaths: ["libs/std/overflow/"], summary: "溢出安全运算" },
@@ -128,7 +127,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		priority: 71,
 	},
 	{
-		pattern: /cannot instantiate.*generic|could not instantiate.*generic|泛型实例化|type instantiation/i,
+		pattern:
+			/cannot instantiate.*generic|could not instantiate.*generic|泛型实例化|type instantiation|unable to infer generic argument|type argument's number does not match/i,
 		category: "泛型实例化失败",
 		docPaths: ["manual/source_zh_cn/generic/generic_constraint.md", "manual/source_zh_cn/generic/"],
 		suggestion: "确认类型实参满足 where 与子类型约束，必要时显式标注类型参数",
@@ -136,11 +136,12 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		priority: 68,
 	},
 	{
-		pattern: /redef.*override|override.*redef|override.*open|cannot override|non-open/i,
+		pattern:
+			/redef.*override|override.*redef|override.*open|cannot override|non-open|'redef' cannot be used|do not need 'redef'/i,
 		category: "redef/override 混淆",
 		docPaths: ["manual/source_zh_cn/class_and_interface/class.md"],
-		suggestion: "open 方法应使用 override，非 open 方法应使用 redef，需与父类声明保持一致",
-		fixDirective: "检查父方法是否 open；open 用 override，非 open 用 redef",
+		suggestion: "实例方法重写用 override（可省略），且父类方法须声明为 open；redef 只用于重定义静态成员",
+		fixDirective: "给父类实例方法加 open 后再重写；redef 仅用于 static 成员，实例方法应去掉 redef",
 		priority: 69,
 	},
 	{
@@ -155,7 +156,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		priority: 65,
 	},
 	{
-		pattern: /init.*before|member.*init|初始化顺序|super.*before|must call super/i,
+		pattern:
+			/init.*before|member.*init|初始化顺序|super.*before|must call super|call to '(?:super|this)' must be first/i,
 		category: "init 初始化顺序错误",
 		docPaths: ["manual/source_zh_cn/class_and_interface/class.md"],
 		suggestion: "子类 init 中必须先调用 super()，再访问或初始化当前类成员",
@@ -172,7 +174,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		subsumes: ["spawn 捕获可变引用"],
 	},
 	{
-		pattern: /package.*does not match.*directory|package.*目录|directory.*package.*mismatch/i,
+		pattern:
+			/package.*does not match.*directory|package.*目录|directory.*package.*mismatch|package name supposed to be/i,
 		category: "包声明与目录不一致",
 		docPaths: ["manual/source_zh_cn/package/import.md", "manual/source_zh_cn/package/package_overview.md"],
 		suggestion: "使 `package` 声明与 `src/` 下相对目录路径一致，或调整文件位置",
@@ -180,30 +183,73 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		priority: 75,
 	},
 	{
-		pattern: /operator.*not defined for|运算符.*未定义|no operator/i,
+		pattern: /operator.*not defined for|运算符.*未定义|no operator|invalid (?:binary|unary|subscript)?\s*operator/i,
 		category: "运算符未重载",
 		docPaths: ["manual/source_zh_cn/class_and_interface/"],
-		suggestion: "为自定义类型实现 `operator func` 所需运算符，并满足签名与可见性",
-		fixDirective: "为目标类型添加 `operator func +(rhs: T): T` 等运算符实现",
+		suggestion: "数值类型不会隐式转换，先把两侧转成同一类型（如 Int64(x)）；自定义类型需实现对应的 `operator func`",
+		fixDirective: "把两侧转换为同一类型；自定义类型则添加 `operator func +(rhs: T): T` 等实现",
 		priority: 67,
 	},
 	{
-		pattern: /does not implement.*interface|missing method|未实现.*接口方法|interface.*not satisfied/i,
+		pattern:
+			/does not implement.*interface|missing method|未实现.*接口方法|interface.*not satisfied|missing abstract modifier, otherwise abstract function/i,
 		category: "接口未实现（精确）",
 		docPaths: ["manual/source_zh_cn/class_and_interface/interface.md"],
-		suggestion: "补全接口要求的全部方法，签名（含 mut/async）与泛型须与接口声明一致",
+		suggestion: "补全接口/抽象类要求的全部成员，签名须一致，实现接口的成员须为 public",
 		fixDirective: "实现接口中缺失的方法并保证签名完全一致（含泛型与 mut）",
 		priority: 66,
 		subsumes: ["接口未实现", "Resource 接口未实现"],
 	},
 	{
-		pattern: /cannot access.*\b(private|protected)\b|无权访问.*私|protected.*access/i,
+		pattern:
+			/cannot access.*\b(private|protected)\b|无权访问.*私|protected.*access|can ?not access (?:field|function|member|property|constructor)/i,
 		category: "访问控制（精确）",
 		docPaths: ["manual/source_zh_cn/package/toplevel_access.md", "manual/source_zh_cn/extension/access_rules.md"],
 		suggestion: "调整成员可见性为 public，或将调用移入同包/子类可见范围",
 		fixDirective: "检查 public/protected/private/internal，跨包需 public 或调整调用位置",
 		priority: 73,
 		subsumes: ["访问权限错误"],
+	},
+	{
+		pattern: /is not a member of/i,
+		category: "成员不存在",
+		docPaths: ["extra/", "libs/std/"],
+		suggestion:
+			"该类型没有这个成员。不要沿用其他语言的方法名，先在语料库中查该类型的 API（如 ArrayList 用 add、HashMap 用 add/get、按下标赋值用 `list[i] = v`）",
+		fixDirective: "在语料库中查该类型的实际 API，改用存在的成员",
+		priority: 47,
+	},
+	{
+		pattern: /used before initialization|is not initialized in the constructor/i,
+		category: "变量未初始化",
+		docPaths: ["manual/source_zh_cn/class_and_interface/class.md"],
+		suggestion: "变量使用前、成员在构造函数结束前必须完成初始化",
+		fixDirective: "声明时给初值，或在每个 init 的所有路径上为该成员赋值",
+		priority: 74,
+	},
+	{
+		pattern: /is not inheritable/i,
+		category: "父类不可继承",
+		docPaths: ["manual/source_zh_cn/class_and_interface/class.md"],
+		suggestion: "class 默认不可继承，父类需声明为 `open`、`abstract` 或 `sealed`",
+		fixDirective: "给父类加上 `open` 修饰符",
+		priority: 66,
+	},
+	{
+		pattern: /must be at least as visible/i,
+		category: "成员可见性不足",
+		docPaths: ["manual/source_zh_cn/class_and_interface/class.md"],
+		suggestion: "重写或实现的成员，可见性不能低于父类/接口中的声明；实现接口的成员须为 public",
+		fixDirective: "给该成员加上 `public`",
+		priority: 66,
+	},
+	{
+		pattern: /object thrown must derive/i,
+		category: "throw 类型错误",
+		docPaths: ["manual/source_zh_cn/error_handle/handle.md"],
+		suggestion: "只能抛出 Exception 的子类实例",
+		fixDirective: '改为 `throw Exception("...")` 或自定义的 Exception 子类',
+		priority: 50,
 	},
 	{
 		pattern: /(?:undeclared|cannot find|not found|未找到符号|unresolved)/i,
@@ -215,13 +261,14 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		diagnosticCodes: ["E0001", "E0002", "E0433"],
 	},
 	{
-		pattern: /(?:type mismatch|incompatible types|类型不匹配)/i,
+		pattern: /type mismatch|incompatible types|类型不匹配|mismatched types|the two branches of this/i,
 		category: "类型不匹配",
 		docPaths: [
 			"manual/source_zh_cn/class_and_interface/typecast.md",
 			"manual/source_zh_cn/class_and_interface/subtype.md",
 		],
-		suggestion: "检查赋值和参数的类型是否一致，必要时使用类型转换或泛型约束",
+		suggestion:
+			"检查赋值、参数、返回值和分支的类型是否一致；函数声明了非 Unit 返回类型时，最后一个表达式或 return 须为该类型。?T 需先解包，数值类型需显式转换",
 		fixDirective: "使类型一致：修改变量类型、添加显式类型转换、或调整函数返回类型",
 		diagnosticCodes: ["E0308", "E0309"],
 	},
@@ -242,16 +289,17 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		diagnosticCodes: ["E0384"],
 	},
 	{
-		pattern: /(?:mut function|mut.*let|let.*mut)/i,
+		pattern: /mut function|mut.*let|let.*mut|mutable function on immutable/i,
 		category: "mut 函数限制",
 		docPaths: ["manual/source_zh_cn/struct/mut.md"],
 		suggestion:
 			"let 绑定的 struct 变量不能调用 mut 函数，改用 var 声明。不要把这条通用规则套用到 HashMap.add，除非诊断或 API 签名明确显示 mut func add。",
 		fixDirective: "将 `let` 改为 `var` 以允许调用 mut 方法；HashMap.add 需要单独依据 API 签名或编译器诊断判断。",
 		diagnosticCodes: ["E0596"],
+		priority: 30,
 	},
 	{
-		pattern: /(?:recursive struct|recursive value type|递归结构体)/i,
+		pattern: /recursive struct|recursive value type|递归结构体|value type recursive/i,
 		category: "递归结构体",
 		docPaths: ["manual/source_zh_cn/struct/define_struct.md", "manual/source_zh_cn/class_and_interface/class.md"],
 		suggestion: "struct 是值类型不能自引用，改用 class（引用类型）或 Option 包装",
@@ -259,7 +307,7 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		diagnosticCodes: ["E0072"],
 	},
 	{
-		pattern: /(?:overflow|arithmetic.*overflow)/i,
+		pattern: /overflow|arithmetic.*overflow|exceeds the value range/i,
 		category: "算术溢出",
 		docPaths: ["manual/source_zh_cn/error_handle/common_runtime_exceptions.md"],
 		suggestion: "使用 std.overflow 包中的溢出安全运算，或检查边界条件",
@@ -289,7 +337,7 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 	{
 		pattern: /interpolation|string.*\$|插值|string template/i,
 		category: "字符串插值语法错误",
-		docPaths: ["manual/source_zh_cn/basic_programming_concepts/string.md"],
+		docPaths: ["manual/source_zh_cn/basic_data_type/strings.md"],
 		suggestion: "字符串插值需使用 ${expr}，花括号内只能是表达式",
 		fixDirective: "使用 ${expr} 形式插值，花括号内仅放表达式",
 		priority: 55,
@@ -307,7 +355,7 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 	{
 		pattern: /cannot convert|conversion.*failed|无法转换|as.*failed/i,
 		category: "类型转换失败",
-		docPaths: ["manual/source_zh_cn/class_and_interface/typecast.md", "manual/source_zh_cn/convert/"],
+		docPaths: ["manual/source_zh_cn/class_and_interface/typecast.md", "libs/std/convert/"],
 		suggestion: "区分 as 安全转换与显式构造/parse，必要时检查类型边界",
 		fixDirective: "区分 as 安全转换与显式构造/parse；必要时显式构造",
 		priority: 48,
@@ -340,7 +388,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		diagnosticCodes: ["E0317"],
 	},
 	{
-		pattern: /(?:wrong number.*argument|too (?:many|few) argument|参数数量|arity)/i,
+		pattern:
+			/wrong number.*argument|too (?:many|few) argument|参数数量|arity|extra argument given|missing argument for parameter/i,
 		category: "函数参数数量错误",
 		docPaths: ["manual/source_zh_cn/function/call_functions.md"],
 		suggestion: "检查函数调用的参数数量是否与声明匹配，注意命名参数需要用 `name:` 语法",
@@ -348,12 +397,14 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		diagnosticCodes: ["E0061"],
 	},
 	{
-		pattern: /(?:missing import|import.*not found|未导入)/i,
+		pattern: /missing import|import.*not found|未导入|can ?not find package/i,
 		category: "缺少 import",
 		docPaths: ["manual/source_zh_cn/package/import.md"],
-		suggestion: "添加缺失的 import 语句，如 `import std.collection.*` 或 `import std.io.*`",
-		fixDirective: "添加缺失的 import 语句（如 import std.collection.*）",
+		suggestion:
+			"检查 import 的包名是否正确（标准库如 `std.collection`，本项目的包须带项目名前缀），外部模块需在 cjpm.toml 声明依赖",
+		fixDirective: "修正 import 的包名；外部模块在 cjpm.toml 的 [dependencies] 中声明",
 		diagnosticCodes: ["E0432"],
+		priority: 5,
 	},
 	{
 		pattern: /(?:non-exhaustive|not exhaustive|未穷尽|incomplete match)/i,
@@ -364,7 +415,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		diagnosticCodes: ["E0004"],
 	},
 	{
-		pattern: /(?:constraint.*not satisfied|does not conform|泛型约束|type parameter.*bound)/i,
+		pattern:
+			/constraint.*not satisfied|does not conform|泛型约束|type parameter.*bound|do not match the constraint/i,
 		category: "泛型约束不满足",
 		docPaths: ["manual/source_zh_cn/generic/generic_constraint.md"],
 		suggestion: "检查类型参数是否满足 where 子句中的约束（如 `<: Comparable<T>`），必要时添加约束或换用其他类型",
@@ -388,11 +440,12 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		fixDirective: "移除重复定义，或为同名符号使用不同的名称",
 	},
 	{
-		pattern: /(?:main.*signature|main.*return|main.*Int64)/i,
+		pattern: /main.*signature|main.*return|main.*Int64|return type of 'main'|'main' declaration/i,
 		category: "main 函数签名错误",
 		docPaths: ["manual/source_zh_cn/basic_programming_concepts/program_structure.md"],
-		suggestion: "main 函数签名必须为 `main(): Int64`，必须返回 Int64 类型",
-		fixDirective: "修正为 main(): Int64，确保返回 Int64",
+		suggestion:
+			"main 写作 `main(): Int64 { ... }`，不带 func；返回类型只能是整数类型或 Unit，参数为空或 `Array<String>`",
+		fixDirective: "改为 `main(): Int64 { ... }`，返回整数类型或 Unit，不要写 func",
 	},
 	{
 		pattern: /(?:Resource.*interface|isClosed|close.*not.*implement)/i,
@@ -405,8 +458,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		pattern: /(?:override.*missing|must.*override|需要.*override|override.*required)/i,
 		category: "缺少 override 修饰符",
 		docPaths: ["manual/source_zh_cn/class_and_interface/class.md"],
-		suggestion: "重写父类方法必须使用 `override` 关键字，重定义使用 `redef`",
-		fixDirective: "在重写的方法前添加 `override` 关键字",
+		suggestion: "重写 open 的实例方法时建议写 `override`；静态成员重定义用 `redef`",
+		fixDirective: "在重写的实例方法前添加 `override`，并确认父类方法为 open",
 	},
 	{
 		pattern: /(?:index.*out.*bound|IndexOutOfBounds|数组越界|下标越界)/i,
@@ -416,11 +469,12 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		fixDirective: "访问前检查 .size 范围，使用安全的索引方式",
 	},
 	{
-		pattern: /(?:capture.*mutable|spawn.*var|并发.*可变)/i,
+		pattern: /capture.*mutable|spawn.*var|并发.*可变|captur\w+ mutable variables/i,
 		category: "spawn 捕获可变引用",
 		docPaths: ["manual/source_zh_cn/concurrency/create_thread.md"],
-		suggestion: "spawn 块内不能直接捕获可变引用，使用 Mutex/Atomic 保护共享状态",
-		fixDirective: "使用 Mutex 或 AtomicReference 包装共享可变状态",
+		suggestion:
+			"捕获了 var 变量的 lambda 不能作为值传递，也不能用于 spawn。改用 let 副本、class 实例，或 Atomic/Mutex 保护的共享状态",
+		fixDirective: "把 var 改为 let 副本，或用 AtomicInt64 等原子类型 / class + Mutex 保存共享状态",
 		priority: 50,
 	},
 	{
@@ -438,7 +492,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		fixDirective: "使用 prop name: Type { get() { ... } set(v) { ... } } 语法",
 	},
 	{
-		pattern: /(?:expected.*semicolon|expected.*bracket|expected.*paren|语法错误|syntax error|unexpected token)/i,
+		pattern:
+			/expected.*semicolon|expected.*bracket|expected.*paren|语法错误|syntax error|unexpected token|unclosed delimiter|expected declaration|expected '(?:[^'\w]*'|<\w+>'|[^']*'(?!, found))/i,
 		category: "语法解析错误",
 		docPaths: ["manual/source_zh_cn/basic_programming_concepts/expression.md"],
 		suggestion: "检查括号/花括号是否匹配，语句是否完整。注意仓颉不使用分号结尾（除非同一行多条语句）",
@@ -447,14 +502,15 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 	{
 		pattern: /(?:invalid.*literal.*suffix|literal.*suffix|unknown.*suffix|字面量.*后缀)/i,
 		category: "字面量后缀错误",
-		docPaths: ["manual/source_zh_cn/basic_programming_concepts/literal.md"],
+		docPaths: ["manual/source_zh_cn/basic_data_type/"],
 		suggestion:
 			"仓颉整数字面量默认为 Int64，浮点为 Float64。不支持自定义字面量后缀。需要其他类型时使用显式构造如 UInt8(42)。",
 		fixDirective: "移除无效的字面量后缀，使用显式类型构造（如 UInt8(42)、Float32(3.14)）",
 		priority: 55,
 	},
 	{
-		pattern: /(?:named.*argument.*required|missing.*argument.*name|positional.*named|命名参数|参数名.*缺失)/i,
+		pattern:
+			/named.*argument.*required|missing.*argument.*name|positional.*named|命名参数|参数名.*缺失|missing argument prefix/i,
 		category: "命名参数遗漏",
 		docPaths: ["manual/source_zh_cn/function/call_functions.md"],
 		suggestion: "某些函数要求使用命名参数（name: value 语法）。检查函数声明确认参数是否需要命名。",
@@ -470,7 +526,8 @@ export const CJC_ERROR_PATTERNS: CjcErrorPattern[] = [
 		priority: 55,
 	},
 	{
-		pattern: /(?:heterogeneous.*array|mixed.*type.*array|array.*element.*type|数组.*混合.*类型|元素类型不一致)/i,
+		pattern:
+			/heterogeneous.*array|mixed.*type.*array|array.*element.*type|数组.*混合.*类型|元素类型不一致|inconsistent element type/i,
 		category: "数组混合类型",
 		docPaths: ["manual/source_zh_cn/basic_programming_concepts/expression.md"],
 		suggestion: "仓颉数组要求所有元素同类型。混合类型需使用 enum 或 interface 统一。Array<Any> 不安全，避免使用。",
@@ -529,19 +586,32 @@ function pickBestSamePriority(best: CjcErrorPattern, p: CjcErrorPattern): CjcErr
 	return pi < bi ? p : best
 }
 
+/** The compiler's own words: quoted source lines and, next to errors, warnings must not pick the category. */
+function diagnosticText(output: string): string {
+	const blocks = splitCjcOutput(output)
+	const errors = blocks.filter(({ severity }) => severity === "error")
+	// cjpm reports its own errors as `Error: …`, without a severity that the parser knows.
+	const unmarked = blocks.filter(({ severity }) => !severity)
+	const hasUnmarkedError = unmarked.some(({ location, text }) => location || /^\s*Error: /m.test(text))
+	const relevant = errors.length > 0 ? errors : hasUnmarkedError ? unmarked : blocks
+	return relevant.map((block) => block.message).join("\n")
+}
+
 /** Single best pattern for a message (highest priority, then earlier in {@link CJC_ERROR_PATTERNS}). */
 export function matchCjcErrorPattern(text: string): CjcErrorPattern | null {
+	const message = diagnosticText(text)
 	for (const p of CJC_ERROR_PATTERNS_BY_PRIORITY_DESC) {
-		if (p.pattern.test(text)) return p
+		if (p.pattern.test(message)) return p
 	}
 	return null
 }
 
 /** All matching patterns, one per category, highest priority per category. */
 export function getMatchingCjcPatternsByCategory(text: string): CjcErrorPattern[] {
+	const message = diagnosticText(text)
 	const byCat = new Map<string, CjcErrorPattern>()
 	for (const p of CJC_ERROR_PATTERNS) {
-		if (!p.pattern.test(text)) continue
+		if (!p.pattern.test(message)) continue
 		const cur = byCat.get(p.category)
 		if (!cur) {
 			byCat.set(p.category, p)
@@ -640,7 +710,7 @@ export function analyzeCompileOutput(
  */
 const UNUSED_RE = /unused\s+(?:variable|import|parameter|function)/i
 const REMINDER =
-	" （切记：遇到模糊报错，务必要对其类型或发生错误的用法使用 grep_search 检索 manual/ 与 libs/ 内容查阅修正方案体系！）"
+	" （切记：遇到模糊报错，务必要对其类型或发生错误的用法使用 search_files 检索 manual/ 与 libs/ 内容查阅修正方案体系！）"
 
 export function getErrorFixDirective(errorMessage: string): string {
 	if (UNUSED_RE.test(errorMessage)) {
@@ -650,7 +720,7 @@ export function getErrorFixDirective(errorMessage: string): string {
 	if (matched) {
 		return `${matched.fixDirective ?? matched.suggestion}${REMINDER}`
 	}
-	return "深入报错根源，如果是没见过的编译错误，必须立刻调出 grep_search 前往 CangjieCorpus 语料库寻找相关错误的规范修复手段或 API 改动机制！然后再修代码！"
+	return "深入报错根源，如果是没见过的编译错误，必须立刻用 search_files 前往 CangjieCorpus 语料库寻找相关错误的规范修复手段或 API 改动机制！然后再修代码！"
 }
 
 /**

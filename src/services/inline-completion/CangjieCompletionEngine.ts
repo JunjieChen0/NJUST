@@ -74,7 +74,7 @@ export class CangjieCompletionEngine {
 		const corpusRoot = getBundledCangjieCorpusPath(this.extensionPath)
 		if (corpusRoot && pattern.length >= 2) {
 			try {
-				const corpusHits = await regexSearchFiles(corpusRoot, corpusRoot, pattern, "*.cj")
+				const corpusHits = await regexSearchFiles(corpusRoot, corpusRoot, pattern, "*.md")
 				grepRefs += `### CangjieCorpus\n${truncate(corpusHits, MAX_GREP_CHARS / 2)}\n\n`
 			} catch {
 				// intentionally ignored: regex search over corpus may fail

@@ -29,6 +29,24 @@ func longName(
 		expect(sig).not.toContain("{")
 	})
 
+	it("ends the signature of a function without a body at its own header", () => {
+		const src = "interface A {\n    func one(): Int64\n    func two(): Int64\n}"
+		const one = parseCangjieDefinitions(src).find((d) => d.name === "one")!
+		expect(computeCangjieSignature(src.split("\n"), one)).toBe("func one(): Int64")
+	})
+
+	it.each([
+		["class Child\n/*\n * e.g. Child { <: Old }\n */\n<: Base {\n}", "class Child <: Base"],
+		["class Foo<T> <: Base/*note*/where T <: Bound {\n}", "class Foo<T> <: Base where T <: Bound"],
+		['func f(sep: String = #"\\"#) {\n    let x = 1\n}', 'func f(sep: String = #"\\"#)'],
+		[
+			'func g(url: String = "a//b", run: () -> Unit = { => }): Unit {\n}',
+			'func g(url: String = "a//b", run: () -> Unit = { => }): Unit',
+		],
+	])("takes only the header of %j", (src, signature) => {
+		expect(computeCangjieSignature(src.split("\n"), parseCangjieDefinitions(src)[0]!)).toBe(signature)
+	})
+
 	it("uses single line for var", () => {
 		const src = `package demo
 var x: Int64 = 0
@@ -65,6 +83,34 @@ class Foo<T> { var x = "oops<a>b" }
 		expect(c).toBeDefined()
 		const meta = extractCangjieDeclarationMeta(lines, c!.startLine, "Foo")
 		expect(meta.typeParams).toBe("<T>")
+	})
+
+	it.each([
+		['@When[os == "Linux"] public static func init2(): Unit {}', "init2", ["static"], undefined],
+		["/* n */ @Test public func Test<T>(): Unit {}", "Test", [], "<T>"],
+		["@TestCase[x in [1, 2]] public func testSum(x: Int64) {}", "testSum", [], undefined],
+		["public class `type`<T> {}", "type", [], "<T>"],
+	])("reads %s", (line, name, modifiers, typeParams) => {
+		expect(parseCangjieDefinitions(line)).toMatchObject([{ name }])
+		expect(extractCangjieDeclarationMeta([line], 0, name)).toEqual({ visibility: "public", modifiers, typeParams })
+	})
+
+	it.each([
+		["public enum Color <: ToString {\n    | Red\n    case Red => 1\n}", "Color", undefined],
+		["public class Box<T, (Int64) -> Unit> <: Foo {}", "Box", "<T, (Int64) -> Unit>"],
+	])("does not take '<:' and arrows for brackets in %s", (source, name, typeParams) => {
+		expect(extractCangjieDeclarationMeta(source.split("\n"), 0, name).typeParams).toBe(typeParams)
+	})
+
+	it("reads a declaration behind the end of a comment that starts on another line", () => {
+		const lines = ["/*", " * don't wrap {T}", " * isn't { */ public class Foo<T> <: Bar {", "}"]
+		const [foo] = parseCangjieDefinitions(lines.join("\n"))
+		expect(extractCangjieDeclarationMeta(lines, foo!.startLine, "Foo")).toEqual({
+			visibility: "public",
+			modifiers: [],
+			typeParams: "<T>",
+		})
+		expect(computeCangjieSignature(lines, foo!)).toBe("public class Foo<T> <: Bar")
 	})
 
 	it("joins multi-line type parameter lists after the name", () => {
@@ -163,6 +209,11 @@ func b(): Unit { return }
 		expect(commented).toBeUndefined()
 		expect(defs.find((d) => d.name === "a")).toBeDefined()
 		expect(defs.find((d) => d.name === "b")).toBeDefined()
+	})
+
+	it("finds the function after an unfinished string that ends with a backslash", () => {
+		const src = 'let p = "C:\\\nfunc helper(): Unit {\n}'
+		expect(parseCangjieDefinitions(src).map(({ name }) => name)).toEqual(["p", "helper"])
 	})
 
 	it("ignores keywords after // on the same line as real declarations", () => {

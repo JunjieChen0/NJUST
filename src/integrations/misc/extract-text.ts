@@ -25,7 +25,9 @@ async function extractTextFromIPYNB(filePath: string): Promise<string> {
 
 	for (const cell of notebook.cells) {
 		if ((cell.cell_type === "markdown" || cell.cell_type === "code") && cell.source) {
-			extractedText += cell.source.join("\n") + "\n"
+			// The format allows one string or a list of lines that keep their line endings.
+			const source = Array.isArray(cell.source) ? cell.source.join("") : String(cell.source)
+			extractedText += source.endsWith("\n") ? source : source + "\n"
 		}
 	}
 

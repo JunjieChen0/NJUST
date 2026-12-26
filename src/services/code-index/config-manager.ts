@@ -285,7 +285,7 @@ export class CodeIndexConfigManager {
 	 * CRITICAL CHANGES (require restart):
 	 * - Provider changes (openai -> ollama, etc.)
 	 * - Authentication changes (API keys, base URLs)
-	 * - Vector dimension changes (model changes that affect embedding size)
+	 * - Embedding model or vector dimension changes
 	 * - Qdrant connection changes (URL, API key)
 	 * - Feature enable/disable transitions
 	 *
@@ -407,38 +407,9 @@ export class CodeIndexConfigManager {
 			return true
 		}
 
-		// Vector dimension changes (still important for compatibility)
-		if (this._hasVectorDimensionChanged(prevProvider, prev?.modelId)) {
-			return true
-		}
-
-		return false
-	}
-
-	/**
-	 * Checks if model changes result in vector dimension changes that require restart.
-	 */
-	private _hasVectorDimensionChanged(prevProvider: EmbedderProvider, prevModelId?: string): boolean {
-		const currentProvider = this.embedderProvider
-		const currentModelId = this.modelId ?? getDefaultModelId(currentProvider)
-		const resolvedPrevModelId = prevModelId ?? getDefaultModelId(prevProvider)
-
-		// If model IDs are the same and provider is the same, no dimension change
-		if (prevProvider === currentProvider && resolvedPrevModelId === currentModelId) {
-			return false
-		}
-
-		// Get vector dimensions for both models
-		const prevDimension = getModelDimension(prevProvider, resolvedPrevModelId)
-		const currentDimension = getModelDimension(currentProvider, currentModelId)
-
-		// If we can't determine dimensions, be safe and restart
-		if (prevDimension === undefined || currentDimension === undefined) {
-			return true
-		}
-
-		// Only restart if dimensions actually changed
-		return prevDimension !== currentDimension
+		// Vectors of different models cannot be compared, even when they have the same size.
+		const defaultModelId = getDefaultModelId(this.embedderProvider)
+		return (prev?.modelId ?? defaultModelId) !== (this.modelId ?? defaultModelId)
 	}
 
 	/**

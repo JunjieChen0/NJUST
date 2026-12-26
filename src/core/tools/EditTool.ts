@@ -13,6 +13,7 @@ import { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
 import { fileExistsAtPath } from "../../utils/fs"
+import { saveOpenDocument } from "../../integrations/editor/saveOpenDocument"
 import { EXPERIMENT_IDS, experiments } from "../../shared/experiments"
 import { sanitizeUnifiedDiff, computeDiffStats } from "../diff/stats"
 import type { ToolUse } from "../../shared/tools"
@@ -108,6 +109,15 @@ export class EditTool extends BaseTool<"edit"> {
 			const isWriteProtected = (await task.rooProtectedController?.isWriteProtected(relPath)) || false
 
 			const absolutePath = path.resolve(task.cwd, relPath)
+			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
+			if (isOutsideWorkspace) {
+				task.consecutiveMistakeCount++
+				const action = old_string === "" ? "create" : "edit"
+				const formattedError = `Safety: cannot ${action} file outside workspace: ${getReadablePath(task.cwd, relPath)}`
+				task.recordToolError("edit", formattedError)
+				pushToolResult(formattedError)
+				return
+			}
 			const isCangjieSourceWrite =
 				absolutePath.toLowerCase().endsWith(".cj") &&
 				(task.taskMode === "cangjie" || (await task.cangjieRuntimePolicy.hasCjpmProject()))
@@ -184,16 +194,6 @@ export class EditTool extends BaseTool<"edit"> {
 				const diff = formatResponse.createPrettyPatch(relPath, "", new_string)
 				const sanitizedDiff = sanitizeUnifiedDiff(diff || "")
 				const diffStats = computeDiffStats(sanitizedDiff) || undefined
-				const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
-
-				if (isOutsideWorkspace) {
-					task.consecutiveMistakeCount++
-					const formattedError = `Safety: cannot create file outside workspace: ${getReadablePath(task.cwd, relPath)}`
-					task.recordToolError("edit", formattedError)
-					pushToolResult(formattedError)
-					return
-				}
-
 				const sharedMessageProps: ClineSayTool = {
 					tool: "newFileCreated",
 					path: getReadablePath(task.cwd, relPath),
@@ -285,6 +285,7 @@ export class EditTool extends BaseTool<"edit"> {
 			let currentContentLF: string
 			let originalEol: LineEnding = "\n"
 			try {
+				await saveOpenDocument(absolutePath)
 				currentContent = await fs.readFile(absolutePath, "utf8")
 				originalEol = detectLineEnding(currentContent)
 				currentContentLF = normalizeToLF(currentContent)
@@ -460,15 +461,6 @@ export class EditTool extends BaseTool<"edit"> {
 
 			const sanitizedDiff = sanitizeUnifiedDiff(diff)
 			const diffStats = computeDiffStats(sanitizedDiff) || undefined
-			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
-
-			if (isOutsideWorkspace) {
-				task.consecutiveMistakeCount++
-				const formattedError = `Safety: cannot edit file outside workspace: ${getReadablePath(task.cwd, relPath)}`
-				task.recordToolError("edit", formattedError)
-				pushToolResult(formattedError)
-				return
-			}
 
 			const sharedMessageProps: ClineSayTool = {
 				tool: "appliedDiff",

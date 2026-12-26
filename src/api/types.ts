@@ -3,6 +3,7 @@ import OpenAI from "openai"
 
 import type { ModelInfo } from "@njust-ai/types"
 
+import type { CollectedThinkingBlock } from "./transform/anthropic-stream"
 import type { ApiStream } from "./transform/stream"
 
 export interface SingleCompletionHandler {
@@ -73,6 +74,23 @@ export interface ApiHandler {
 	): ApiStream
 
 	getModel(): { id: string; info: ModelInfo }
+
+	/** Signed thinking blocks of the last response, for providers that must get them back. */
+	getThinkingBlocks?(): CollectedThinkingBlock[]
+
+	/** Whether requests may carry thinking blocks from earlier responses. They are removed otherwise. */
+	replaysThinkingBlocks?(): boolean
+
+	/** Encrypted reasoning of the last response. Only the Responses API issues it, and only it accepts it back. */
+	getEncryptedContent?(): { encrypted_content: string; id?: string } | undefined
+
+	/** Whether requests may carry encrypted reasoning; by default those of handlers with getEncryptedContent. */
+	acceptsEncryptedReasoning?(): boolean
+
+	getResponseId?(): string | undefined
+	getThoughtSignature?(): string | undefined
+	getSummary?(): unknown[] | undefined
+	getReasoningDetails?(): unknown[] | undefined
 
 	/**
 	 * Counts tokens for content blocks

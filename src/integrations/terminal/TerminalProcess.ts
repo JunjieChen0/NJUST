@@ -175,7 +175,8 @@ export class TerminalProcess extends BaseTerminalProcess {
 			// Check for command output start marker
 			if (!commandOutputStarted) {
 				preOutput += data
-				const match = this.matchAfterVsceStartMarkers(data)
+				// The marker can be split across chunks, so search everything received so far.
+				const match = this.matchAfterVsceStartMarkers(preOutput)
 
 				if (match !== undefined) {
 					commandOutputStarted = true
@@ -415,7 +416,7 @@ export class TerminalProcess extends BaseTerminalProcess {
 				// eslint-disable-next-line no-control-regex
 				.replace(/\x1B\[\d*[ABCDEFGHJ]/g, "") // Remove cursor movement: up, down, forward, back
 				// eslint-disable-next-line no-control-regex
-				.replace(/\x1B\[su/g, "") // Remove cursor position save/restore
+				.replace(/\x1B\[[su]/g, "") // Remove cursor position save/restore
 				// eslint-disable-next-line no-control-regex
 				.replace(/\x1B\[\d*[KJ]/g, "") // Remove erase in line/display
 				// eslint-disable-next-line no-control-regex

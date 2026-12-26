@@ -32,11 +32,12 @@ type ContentChunkWithThinking = {
 
 // Type for Mistral tool calls in stream delta
 type MistralToolCall = {
+	index?: number
 	id?: string
 	type?: string
 	function?: {
 		name?: string
-		arguments?: string
+		arguments?: string | Record<string, unknown>
 	}
 }
 
@@ -124,6 +125,8 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			throw apiError
 		}
 
+		const toolCallIndexes = new Map<string, number>()
+		let unindexedCall: number | undefined
 		for await (const event of response) {
 			const delta = event.data.choices[0]?.delta
 
@@ -155,14 +158,30 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			// Mistral SDK provides tool_calls in delta similar to OpenAI format
 			const toolCalls = (delta as { toolCalls?: MistralToolCall[] })?.toolCalls
 			if (toolCalls) {
+				// The SDK fills in 0 for a missing index, so count the calls when none of them has another one.
+				const hasIndexes = toolCalls.some(({ index }) => index)
 				for (let i = 0; i < toolCalls.length; i++) {
 					const toolCall = toolCalls[i]
+					const args = toolCall!.function?.arguments
+					let index = hasIndexes ? (toolCall!.index ?? i) : i
+					// The SDK also fills in "null" for a missing id. A new id under a used index is another call.
+					const id = toolCall!.id === "null" ? undefined : toolCall!.id
+					if (id) {
+						const usedIndexes = [...toolCallIndexes.values()]
+						const isUnindexed = !toolCallIndexes.has(id) && usedIndexes.includes(index)
+						index = toolCallIndexes.get(id) ?? (isUnindexed ? Math.max(...usedIndexes) + 1 : index)
+						toolCallIndexes.set(id, index)
+						if (!hasIndexes) unindexedCall = index
+					} else if (toolCalls.length === 1 && !hasIndexes && unindexedCall !== undefined) {
+						// More arguments for the call before
+						index = unindexedCall
+					}
 					yield {
 						type: "tool_call_partial",
-						index: i,
-						id: toolCall!.id,
+						index,
+						id,
 						name: toolCall!.function?.name,
-						arguments: toolCall!.function?.arguments,
+						arguments: typeof args === "string" || args === undefined ? args : JSON.stringify(args),
 					}
 				}
 			}

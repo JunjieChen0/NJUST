@@ -243,7 +243,13 @@ export class McpConfigWatcherManager {
 	private async updateProjectMcpServers(): Promise<void> {
 		try {
 			const projectMcpPath = await this.host.getProjectMcpPath()
-			if (!projectMcpPath) return
+			if (!projectMcpPath) {
+				// The folder that defined these servers may just have been removed.
+				if (this.host.getProjectConnectionNames().length > 0) {
+					await this.cleanupProjectMcpServers()
+				}
+				return
+			}
 
 			const content = await fs.readFile(projectMcpPath, "utf-8")
 			let config: unknown

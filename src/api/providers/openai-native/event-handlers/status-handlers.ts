@@ -62,13 +62,20 @@ export async function* handleStatusEvent(
 	}
 
 	if (type === "response.failed") {
-		if (event?.error || event?.message) {
-			throw new ApiProviderError(`Response failed: ${event.error?.message || event.message || "Unknown failure"}`)
+		const failure = event?.response?.error || event?.error
+		throw new ApiProviderError(`Response failed: ${failure?.message || event?.message || "Unknown failure"}`)
+	}
+
+	if (type === "response.incomplete") {
+		// The output limit cut the response short, but its tokens are still billed.
+		const usageData = ctx.normalizeUsage(event?.response?.usage, model)
+		if (usageData) {
+			yield usageData
 		}
 		return
 	}
 
-	if (type === "response.incomplete" || type === "response.queued") {
+	if (type === "response.queued") {
 		return
 	}
 }

@@ -1,3 +1,5 @@
+import type { Anthropic } from "@anthropic-ai/sdk"
+
 import { ApiMessage } from "../task-persistence/apiMessages"
 import { ContextHierarchy, findTurnIndex, computeTurnSelfAttentionMean } from "./contextHierarchy"
 
@@ -109,6 +111,24 @@ function compactByToolHeuristic(text: string, toolName: string, maxChars: number
 	return truncateWithHeadTail(text, maxChars)
 }
 
+/**
+ * Compacts the content of a tool_result block. Images are replaced by a note when the
+ * content is over budget: cutting their encoded data would only leave unreadable text.
+ */
+export function compactToolResultContent(
+	content: Anthropic.Messages.ToolResultBlockParam["content"],
+	toolName: string,
+	maxChars: number,
+): Anthropic.Messages.ToolResultBlockParam["content"] {
+	if (content === undefined) return content
+	if (typeof content === "string") return compactByToolHeuristic(content, toolName, maxChars)
+	const encoded = JSON.stringify(content)
+	if (encoded.length <= maxChars) return content
+	if (!Array.isArray(content)) return compactByToolHeuristic(encoded, toolName, maxChars)
+	const text = content.map((block) => (block.type === "text" ? block.text : `[${block.type} omitted]`)).join("\n")
+	return compactByToolHeuristic(text, toolName, maxChars)
+}
+
 function resolveBudgetByTool(
 	block: { name?: string },
 	maxCharsByTool: Record<string, number>,
@@ -184,17 +204,8 @@ export function applyToolResultBudget(
 				agePenaltyLevel,
 				turnImportance,
 			)
-			if (typeof block.content === "string") {
-				const compacted = compactByToolHeuristic(block.content, toolName, budget)
-				if (compacted !== block.content) {
-					blockChanged = true
-					return { ...block, content: compacted }
-				}
-				return block
-			}
-			const encoded = JSON.stringify(block.content)
-			if (encoded.length <= budget) return block
-			const compacted = compactByToolHeuristic(encoded, toolName, budget)
+			const compacted = compactToolResultContent(block.content, toolName, budget)
+			if (compacted === block.content) return block
 			blockChanged = true
 			return { ...block, content: compacted }
 		})

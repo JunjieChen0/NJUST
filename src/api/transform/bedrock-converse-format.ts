@@ -87,6 +87,18 @@ export function convertToBedrockConverseMessages(anthropicMessages: Anthropic.Me
 				} as ContentBlock
 			}
 
+			if (block.type === "thinking") {
+				return {
+					reasoningContent: { reasoningText: { text: block.thinking, signature: block.signature } },
+				} as ContentBlock
+			}
+
+			if (block.type === "redacted_thinking") {
+				return {
+					reasoningContent: { redactedContent: new Uint8Array(Buffer.from(block.data, "base64")) },
+				} as ContentBlock
+			}
+
 			if (messageBlock.type === "tool_use") {
 				// Native-only: keep input as JSON object for Bedrock's toolUse format
 				return {

@@ -57,6 +57,31 @@ export async function updateServerConnectionsWithHub(
 		hub.setIsConnecting(true)
 	}
 
+	try {
+		await reconcileConnections(hub, newServers, source)
+		await hub.notifyWebviewOfServerChanges()
+	} finally {
+		if (manageConnectingState) {
+			hub.setIsConnecting(false)
+		}
+	}
+}
+
+/** Compares with the stored JSON, in which undefined values are missing. */
+function isSameConfig(storedConfig: string, config: McpServerConfig): boolean {
+	return deepEqual(JSON.parse(storedConfig), JSON.parse(JSON.stringify(config)))
+}
+
+/** A server that did not start gets another chance when the settings are loaded again. */
+function hasFailed(connection: McpLifecycleConnection): boolean {
+	return connection.type === "disconnected" && !connection.server.disabled
+}
+
+async function reconcileConnections(
+	hub: McpConnectionLifecycleHost,
+	newServers: Record<string, unknown>,
+	source: McpSource,
+): Promise<void> {
 	// File watchers are not touched here: connectToServer installs a server's
 	// watchers and deleteConnection removes them, so only servers that are added,
 	// removed or changed below get new watchers; unchanged ones keep theirs.
@@ -89,7 +114,7 @@ export async function updateServerConnectionsWithHub(
 			} catch (error) {
 				hub.showErrorMessage(`Failed to connect to new MCP server ${name}`, error)
 			}
-		} else if (!deepEqual(JSON.parse(currentConnection.server.config), config)) {
+		} else if (hasFailed(currentConnection) || !isSameConfig(currentConnection.server.config, validatedConfig)) {
 			try {
 				await hub.deleteConnection(name, source)
 				await hub.connectToServer(name, validatedConfig, source)
@@ -97,12 +122,6 @@ export async function updateServerConnectionsWithHub(
 				hub.showErrorMessage(`Failed to reconnect MCP server ${name}`, error)
 			}
 		}
-	}
-
-	await hub.notifyWebviewOfServerChanges()
-
-	if (manageConnectingState) {
-		hub.setIsConnecting(false)
 	}
 }
 
@@ -114,41 +133,46 @@ export async function restartConnectionWithHub(
 ): Promise<void> {
 	hub.setIsConnecting(true)
 
-	const mcpEnabled = await hub.isMcpEnabled()
+	try {
+		const mcpEnabled = await hub.isMcpEnabled()
 
-	if (!mcpEnabled) {
-		hub.setIsConnecting(false)
-		return
-	}
+		if (!mcpEnabled) {
+			return
+		}
 
-	const connection = hub.findConnection(serverName, source)
-	const config = connection?.server.config
+		const connection = hub.findConnection(serverName, source)
+		const config = connection?.server.config
 
-	if (config) {
-		vscode.window.showInformationMessage(t("mcp:info.server_restarting", { serverName }))
-		connection.server.status = "connecting"
-		connection.server.error = ""
-		await hub.notifyWebviewOfServerChanges()
-		await delay(500) // artificial delay to show user that server is restarting
+		if (config) {
+			vscode.window.showInformationMessage(t("mcp:info.server_restarting", { serverName }))
+			connection.server.status = "connecting"
+			connection.server.error = ""
+			await hub.notifyWebviewOfServerChanges()
+			await delay(500) // artificial delay to show user that server is restarting
 
-		try {
-			await hub.deleteConnection(serverName, connection.server.source)
-			const parsedConfig = JSON.parse(config)
+			// Disabled, changed or deleted in the meantime
+			if (hub.findConnection(serverName, connection.server.source)?.server !== connection.server) return
 
 			try {
-				const validatedConfig = hub.validateServerConfig(parsedConfig, serverName)
-				await hub.connectToServer(serverName, validatedConfig, connection.server.source || "global")
-				vscode.window.showInformationMessage(t("mcp:info.server_connected", { serverName }))
-			} catch (validationError) {
-				hub.showErrorMessage(`Invalid configuration for MCP server "${serverName}"`, validationError)
-			}
-		} catch (error) {
-			hub.showErrorMessage(`Failed to restart ${serverName} MCP server connection`, error)
-		}
-	}
+				await hub.deleteConnection(serverName, connection.server.source)
+				const parsedConfig = JSON.parse(config)
 
-	await hub.notifyWebviewOfServerChanges()
-	hub.setIsConnecting(false)
+				try {
+					const validatedConfig = hub.validateServerConfig(parsedConfig, serverName)
+					await hub.connectToServer(serverName, validatedConfig, connection.server.source || "global")
+					vscode.window.showInformationMessage(t("mcp:info.server_connected", { serverName }))
+				} catch (validationError) {
+					hub.showErrorMessage(`Invalid configuration for MCP server "${serverName}"`, validationError)
+				}
+			} catch (error) {
+				hub.showErrorMessage(`Failed to restart ${serverName} MCP server connection`, error)
+			}
+		}
+
+		await hub.notifyWebviewOfServerChanges()
+	} finally {
+		hub.setIsConnecting(false)
+	}
 }
 
 /** Reloads all servers from disk, or clears connections when MCP is disabled. */

@@ -21,4 +21,8 @@ describe("TaskOutputTool schema", () => {
 		const result = taskOutputTool.inputSchema.safeParse({ taskId: "" })
 		expect(result.success).toBe(false)
 	})
+
+	it("rejects a taskId that points to another folder", () => {
+		expect(taskOutputTool.inputSchema.safeParse({ taskId: "../../other" }).success).toBe(false)
+	})
 })

@@ -85,6 +85,7 @@ vi.mock("../../ThinkingBudget", () => ({
 // Mock react-use
 vi.mock("react-use", () => ({
 	useEvent: vi.fn(),
+	useDebounce: vi.fn(),
 }))
 
 describe("OpenAI-compatible model reset", () => {

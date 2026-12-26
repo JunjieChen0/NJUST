@@ -205,6 +205,7 @@ const ApiOptions = ({
 	const {
 		data: routerModels,
 		refetch: refetchRouterModels,
+		refreshError: routerModelsError,
 		catalog,
 		isFetching: isCatalogFetching,
 		isLoading: isCatalogLoading,
@@ -229,28 +230,12 @@ const ApiOptions = ({
 
 	useDebounce(
 		() => {
-			if (selectedProvider === "ollama") {
-				vscode.postMessage({ type: "requestOllamaModels" })
-			} else if (selectedProvider === "lmstudio") {
-				vscode.postMessage({ type: "requestLmStudioModels" })
-			} else if (selectedProvider === "vscode-lm") {
+			if (selectedProvider === "vscode-lm") {
 				vscode.postMessage({ type: "requestVsCodeLmModels" })
-			} else if (selectedProvider === "litellm") {
-				vscode.postMessage({ type: "requestRouterModels" })
 			}
 		},
 		250,
-		[
-			selectedProvider,
-			apiConfiguration?.requestyApiKey,
-			apiConfiguration?.openAiBaseUrl,
-			apiConfiguration?.openAiApiKey,
-			apiConfiguration?.ollamaBaseUrl,
-			apiConfiguration?.lmStudioBaseUrl,
-			apiConfiguration?.litellmBaseUrl,
-			apiConfiguration?.litellmApiKey,
-			customHeaders,
-		],
+		[selectedProvider],
 	)
 
 	useEffect(() => {
@@ -724,6 +709,11 @@ const ApiOptions = ({
 					{selectedProvider === "litellm" && (
 						<LiteLLM
 							apiConfiguration={apiConfiguration}
+							routerModels={routerModels}
+							refetchRouterModels={refetchRouterModels}
+							isLoadingRouterModels={isCatalogFetching || isCatalogLoading}
+							hasRouterModelsFailed={isCatalogError}
+							routerModelsError={routerModelsError}
 							setApiConfigurationField={setApiConfigurationField}
 							organizationAllowList={organizationAllowList}
 							modelValidationError={modelValidationError}

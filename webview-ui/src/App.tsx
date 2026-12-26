@@ -120,11 +120,15 @@ const App = () => {
 					})
 				}
 
-				if (message.type === "showEditMessageDialog" && message.messageTs && message.text) {
+				if (
+					message.type === "showEditMessageDialog" &&
+					message.messageTs &&
+					(message.text || message.images?.length)
+				) {
 					setEditMessageDialogState({
 						isOpen: true,
 						messageTs: message.messageTs,
-						text: message.text,
+						text: message.text ?? "",
 						hasCheckpoint: message.hasCheckpoint || false,
 						images: message.images || [],
 					})
@@ -269,6 +273,7 @@ const App = () => {
 									type: "editMessageConfirm",
 									messageTs: editMessageDialogState.messageTs,
 									text: editMessageDialogState.text,
+									images: editMessageDialogState.images,
 									restoreCheckpoint,
 								})
 								setEditMessageDialogState((prev) => ({ ...prev, isOpen: false }))

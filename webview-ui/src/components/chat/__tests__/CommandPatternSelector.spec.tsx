@@ -139,6 +139,18 @@ describe("CommandPatternSelector", () => {
 		expect(input.value).toBe("npm install react")
 	})
 
+	it("should allow editing a command named like an object method", () => {
+		render(
+			<TestWrapper>
+				<CommandPatternSelector {...defaultProps} patterns={[{ pattern: "constructor", description: "" }]} />
+			</TestWrapper>,
+		)
+		fireEvent.click(screen.getByText("chat:commandExecution.manageCommands").closest("button")!)
+		fireEvent.click(screen.getByText("constructor"))
+
+		expect(screen.getByDisplayValue("constructor")).toBeInTheDocument()
+	})
+
 	it("should show allowed status for patterns in allowed list", () => {
 		render(
 			<TestWrapper>
@@ -326,6 +338,30 @@ describe("CommandPatternSelector", () => {
 
 		// Check that the callback was called with the edited pattern
 		expect(mockOnAllowPatternChange).toHaveBeenCalledWith("npm install react")
+	})
+
+	it.each(["Enter", "blur"])("keeps an edited pattern after %s, so the narrower pattern is allowed", (how) => {
+		const onAllowPatternChange = vi.fn()
+		render(
+			<TestWrapper>
+				<CommandPatternSelector
+					{...defaultProps}
+					patterns={[{ pattern: "git" }]}
+					onAllowPatternChange={onAllowPatternChange}
+				/>
+			</TestWrapper>,
+		)
+		fireEvent.click(screen.getByRole("button", { name: /manageCommands|Manage/i }))
+		fireEvent.click(screen.getByText("git"))
+		const input = screen.getByDisplayValue("git")
+		fireEvent.change(input, { target: { value: "git status" } })
+
+		if (how === "Enter") fireEvent.keyDown(input, { key: "Enter" })
+		else fireEvent.blur(input)
+
+		const row = screen.getByText("git status").closest(".flex.items-center.gap-2")
+		fireEvent.click(row!.querySelector("button")!)
+		expect(onAllowPatternChange).toHaveBeenCalledWith("git status")
 	})
 
 	it("should cancel edit on Escape key", () => {

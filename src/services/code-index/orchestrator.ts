@@ -18,10 +18,12 @@ export class CodeIndexOrchestrator {
 	private _fileWatcherSubscriptions: vscode.Disposable[] = []
 	private _isProcessing: boolean = false
 	private _abortController: AbortController | null = null
+	/** Signal of the run that owns the watcher and the state, also after it was stopped. */
+	private _currentRun: AbortSignal | undefined
 
 	constructor(
 		private readonly configManager: CodeIndexConfigManager,
-		private readonly stateManager: CodeIndexStateManager,
+		private stateManager: CodeIndexStateManager,
 		private readonly workspacePath: string,
 		private readonly cacheManager: CacheManager,
 		private readonly vectorStore: IVectorStore,
@@ -123,6 +125,7 @@ export class CodeIndexOrchestrator {
 		this._isProcessing = true
 		this._abortController = new AbortController()
 		const signal = this._abortController.signal
+		this._currentRun = signal
 		this.stateManager.setSystemState("Indexing", "Initializing services...")
 
 		// Track whether we successfully connected to Qdrant and started indexing
@@ -131,6 +134,7 @@ export class CodeIndexOrchestrator {
 
 		try {
 			const collectionCreated = await this.vectorStore.initialize()
+			signal.throwIfAborted()
 
 			// Successfully connected to Qdrant
 			indexingStarted = true
@@ -142,6 +146,7 @@ export class CodeIndexOrchestrator {
 			// Check if the collection already has indexed data
 			// If it does, we can skip the full scan and just start the watcher
 			const hasExistingData = await this.vectorStore.hasIndexedData()
+			signal.throwIfAborted()
 
 			if (hasExistingData && !collectionCreated) {
 				// Collection exists with data - run incremental scan to catch any new/changed files
@@ -159,12 +164,15 @@ export class CodeIndexOrchestrator {
 				let cumulativeBlocksFoundSoFar = 0
 				const batchErrors: Error[] = []
 
+				// Requests that were sent before a stop still answer after it.
 				const handleFileParsed = (fileBlockCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksFoundSoFar += fileBlockCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
 
 				const handleBlocksIndexed = (indexedCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksIndexed += indexedCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
@@ -186,10 +194,7 @@ export class CodeIndexOrchestrator {
 				)
 
 				if (signal.aborted) {
-					await this.cacheManager.flush()
-					this.stopWatcher()
-					this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-					return
+					return await this._finishStoppedRun(signal)
 				}
 
 				if (!result) {
@@ -207,9 +212,11 @@ export class CodeIndexOrchestrator {
 				}
 
 				await this._startWatcher()
+				signal.throwIfAborted()
 
 				// Mark indexing as complete after successful incremental scan
 				await this.vectorStore.markIndexingComplete()
+				signal.throwIfAborted()
 
 				this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
 			} else {
@@ -223,12 +230,15 @@ export class CodeIndexOrchestrator {
 				let cumulativeBlocksFoundSoFar = 0
 				const batchErrors: Error[] = []
 
+				// Requests that were sent before a stop still answer after it.
 				const handleFileParsed = (fileBlockCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksFoundSoFar += fileBlockCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
 
 				const handleBlocksIndexed = (indexedCount: number) => {
+					if (signal.aborted) return
 					cumulativeBlocksIndexed += indexedCount
 					this.stateManager.reportBlockIndexingProgress(cumulativeBlocksIndexed, cumulativeBlocksFoundSoFar)
 				}
@@ -249,10 +259,7 @@ export class CodeIndexOrchestrator {
 				)
 
 				if (signal.aborted) {
-					await this.cacheManager.flush()
-					this.stopWatcher()
-					this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-					return
+					return await this._finishStoppedRun(signal)
 				}
 
 				if (!result) {
@@ -300,15 +307,21 @@ export class CodeIndexOrchestrator {
 				}
 
 				await this._startWatcher()
+				signal.throwIfAborted()
 
 				// Mark indexing as complete after successful full scan
 				await this.vectorStore.markIndexingComplete()
+				signal.throwIfAborted()
 
 				this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
 			}
 		} catch (error: unknown) {
+			// Stopping interrupts the scan with an error, but what it has indexed so far stays valid.
+			if (signal.aborted) {
+				return await this._finishStoppedRun(signal)
+			}
+
 			const errorMessage = getErrorMessage(error)
-			// Handle abort gracefully — not an error, just a user-initiated stop
 			if (indexingStarted) {
 				try {
 					await this.vectorStore.clearCollection()
@@ -343,9 +356,25 @@ export class CodeIndexOrchestrator {
 			)
 			this.stopWatcher()
 		} finally {
-			this._isProcessing = false
-			this._abortController = null
+			// A stopped run that ends late must not reset the run that replaced it.
+			if (!this._isReplaced(signal)) {
+				this._isProcessing = false
+				this._abortController = null
+			}
 		}
+	}
+
+	/** Whether a new run or a clearing of the index has started since. */
+	private _isReplaced(signal: AbortSignal): boolean {
+		return this._currentRun !== signal
+	}
+
+	private async _finishStoppedRun(signal: AbortSignal): Promise<void> {
+		if (!this._isReplaced(signal)) await this.cacheManager.flush()
+		// The watcher and the state belong to the new run once there is one.
+		if (this._isReplaced(signal)) return
+		this.stopWatcher()
+		this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
 	}
 
 	/**
@@ -358,6 +387,16 @@ export class CodeIndexOrchestrator {
 			this._abortController = null
 		}
 		this.stopWatcher()
+	}
+
+	/**
+	 * Retires this orchestrator before another one takes over the workspace. A scan that is still
+	 * winding down must not report its state over the new one's.
+	 */
+	public dispose(): void {
+		this._currentRun = undefined
+		this.stateManager = new CodeIndexStateManager()
+		this.stopIndexing()
 	}
 
 	/**
@@ -379,11 +418,11 @@ export class CodeIndexOrchestrator {
 	 * and resetting the cache file.
 	 */
 	public async clearIndexData(): Promise<void> {
+		this._currentRun = undefined
+		this.stopIndexing()
 		this._isProcessing = true
 
 		try {
-			await this.stopWatcher()
-
 			try {
 				if (this.configManager.isFeatureConfigured) {
 					await this.vectorStore.deleteCollection()

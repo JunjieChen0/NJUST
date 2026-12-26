@@ -53,6 +53,7 @@ import {
 	ServerConfigSchema,
 	validateServerConfig as validateServerConfigStandalone,
 } from "./McpHubConfigSchema"
+import { collectPages } from "./mcpPagination"
 import { McpHubFileWatcherManager } from "./McpHubFileWatcherManager"
 import { callToolWithHub, readResourceWithHub } from "./McpHubToolCalls"
 import { refreshToolsWithHub } from "./McpHubToolRefresh"
@@ -114,7 +115,6 @@ export interface McpHubInternal {
 	validateServerConfig(config: unknown, serverName?: string): z.infer<typeof ServerConfigSchema>
 	setProgrammaticUpdateFlag(): void
 	scheduleProgrammaticUpdateFlagReset(): void
-	updateServerConnections(servers: Record<string, unknown>, source: "global" | "project"): Promise<void>
 }
 
 // Enum for disable reasons
@@ -534,11 +534,14 @@ export class McpHub implements IMcpHubService {
 			if (!connection || connection.type !== "connected") {
 				return []
 			}
-			const response = await connection.client.request(
-				{ method: "resources/templates/list" },
-				ListResourceTemplatesResultSchema,
-			)
-			return response?.resourceTemplates || []
+			const { client } = connection
+			return await collectPages(async (params) => {
+				const page = await client.request(
+					{ method: "resources/templates/list", params },
+					ListResourceTemplatesResultSchema,
+				)
+				return { items: page?.resourceTemplates, nextCursor: page?.nextCursor }
+			})
 		} catch (error) {
 			logger.warn("McpHub", `Failed to fetch resource templates from ${serverName}:`, error)
 			TelemetryService.reportError(error, TelemetryEventName.MCP_ERROR)
@@ -574,6 +577,14 @@ export class McpHub implements IMcpHubService {
 			? this.connections.filter((conn) => conn.server.name === name && conn.server.source === source)
 			: this.connections.filter((conn) => conn.server.name === name)
 
+		// Remove the connections before closing them, so that their close events are
+		// recognized as deliberate.
+		this.connections = this.connections.filter((conn) => {
+			if (conn.server.name !== name) return true
+			if (source && conn.server.source !== source) return true
+			return false
+		})
+
 		for (const connection of connections) {
 			try {
 				if (connection.type === "connected") {
@@ -585,13 +596,6 @@ export class McpHub implements IMcpHubService {
 				TelemetryService.reportError(error, TelemetryEventName.MCP_ERROR)
 			}
 		}
-
-		// Remove the connections from the array
-		this.connections = this.connections.filter((conn) => {
-			if (conn.server.name !== name) return true
-			if (source && conn.server.source !== source) return true
-			return false
-		})
 
 		// Remove from sanitized name registry if no more connections with this name exist
 		const remainingConnections = this.connections.filter((conn) => conn.server.name === name)
@@ -657,10 +661,14 @@ export class McpHub implements IMcpHubService {
 
 	public async notifyWebviewOfServerChanges(): Promise<void> {
 		// Get global server order from settings file
-		const settingsPath = await this.getMcpSettingsFilePath()
-		const content = await fs.readFile(settingsPath, "utf-8")
-		const config = JSON.parse(content)
-		const globalServerOrder = Object.keys(config.mcpServers || {})
+		let globalServerOrder: string[] = []
+		try {
+			const content = await fs.readFile(await this.getMcpSettingsFilePath(), "utf-8")
+			globalServerOrder = Object.keys(JSON.parse(content).mcpServers || {})
+		} catch (error) {
+			logger.warn("McpHub", "Error reading global MCP config for server ordering:", error)
+			TelemetryService.reportError(error, TelemetryEventName.MCP_ERROR)
+		}
 
 		// Get project server order if available
 		const projectMcpPath = await this.getProjectMcpPath()

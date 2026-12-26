@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("vscode", () => ({
 	Range: class {
-		constructor(
-			public start: unknown,
-			public end: unknown,
-		) {}
+		public args: unknown[]
+		constructor(...args: unknown[]) {
+			this.args = args
+		}
 	},
 	Position: class {
 		constructor(
@@ -15,7 +15,7 @@ vi.mock("vscode", () => ({
 	},
 	Uri: { file: (p: string) => ({ fsPath: p }) },
 	WorkspaceEdit: class {
-		replace() {}
+		replace = vi.fn()
 		insert() {}
 		delete() {}
 	},
@@ -26,6 +26,7 @@ vi.mock("vscode", () => ({
 	commands: {
 		executeCommand: vi.fn(),
 	},
+	workspace: { textDocuments: [] },
 }))
 
 vi.mock("fs", async () => {
@@ -40,6 +41,7 @@ vi.mock("../../../i18n", () => ({
 	t: (key: string) => key,
 }))
 
+import * as vscode from "vscode"
 import { CangjieEnhancedRenameProvider } from "../CangjieEnhancedRenameProvider"
 
 describe("CangjieEnhancedRenameProvider", () => {
@@ -90,5 +92,26 @@ describe("CangjieEnhancedRenameProvider", () => {
 			const result = provider.prepareRename(doc, { line: 0, character: 1 } as any, {} as any)
 			expect(result).toBe(wordRange)
 		})
+	})
+
+	it("renames uses in string interpolations, but not in text or comments", async () => {
+		const lines = ['println("name is ${name}") // name', "let other = name", "let names = 1"]
+		const doc = {
+			fileName: "/ws/test.cj",
+			uri: { fsPath: "/ws/test.cj" },
+			getWordRangeAtPosition: () => ({}),
+			getText: (range?: unknown) => (range ? "name" : lines.join("\n")),
+		} as any
+		;(vscode.workspace as any).textDocuments = [doc]
+		mockIndex.findReferences.mockReturnValue(
+			lines.flatMap((text, line) =>
+				[...text.matchAll(/name/g)].map(({ index }) => ({ filePath: "/ws/test.cj", line, column: index })),
+			),
+		)
+		const edit: any = await provider.provideRenameEdits(doc, {} as any, "title", {} as any)
+		expect(edit.replace.mock.calls.map(([, range]: any[]) => range.args)).toEqual([
+			[0, 19, 0, 23],
+			[1, 12, 1, 16],
+		])
 	})
 })

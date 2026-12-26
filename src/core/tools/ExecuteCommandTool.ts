@@ -38,7 +38,7 @@ import { normalizeDotSlashCommandForWindowsShell } from "../../utils/hostShellCo
 import { BaseTerminal } from "../../integrations/terminal/BaseTerminal"
 import { wrapAsError } from "../../shared/error-utils"
 import { BaseTool, ToolCallbacks, type ValidationResult } from "./BaseTool"
-import { needsConfirmationInBypass } from "../auto-approval"
+import { formatHighRiskPrompt, needsConfirmationInBypass } from "../auto-approval"
 import { recordSecurityMetric } from "../security/metrics"
 import { checkCommandSafety } from "./helpers/commandSafety"
 import { logger } from "../../shared/logger"
@@ -258,13 +258,15 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 			}
 
 			await reportProgress?.({ icon: "terminal", text: "Waiting for command approval" })
-			const approvalMessage =
-				safetyCheck.requiresConfirmation && (!isBypassMode || requiresConfirmationEvenInBypass)
-					? `[High risk] Confirm before running this command:\n${canonicalCommand}\n\nReasons: ${safetyCheck.reasons.join("; ")}`
-					: canonicalCommand
-
 			if (!isBypassMode || requiresConfirmationEvenInBypass) {
-				const didApprove = await askApproval("command", approvalMessage)
+				const didApprove = safetyCheck.requiresConfirmation
+					? await askApproval(
+							"command",
+							formatHighRiskPrompt(canonicalCommand, safetyCheck.reasons),
+							undefined,
+							true,
+						)
+					: await askApproval("command", canonicalCommand)
 				if (!didApprove) {
 					return
 				}
@@ -1282,12 +1284,20 @@ function formatPersistedOutput(
 ): string {
 	const exitStatus = formatExitStatus(exitDetails)
 	const sizeStr = formatBytes(result.totalBytes)
-	const artifactId = result.artifactPath ? path.basename(result.artifactPath) : ""
+
+	if (!result.artifactPath) {
+		return [
+			`Command executed in '${workingDir}'. ${exitStatus}`,
+			"",
+			`Output (${sizeStr}) could not be saved. Only this preview is available:`,
+			result.preview,
+		].join("\n")
+	}
 
 	return [
 		`Command executed in '${workingDir}'. ${exitStatus}`,
 		"",
-		`Output (${sizeStr}) persisted. Artifact ID: ${artifactId}`,
+		`Output (${sizeStr}) persisted. Artifact ID: ${path.basename(result.artifactPath)}`,
 		"",
 		"Preview:",
 		result.preview,

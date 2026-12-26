@@ -1,7 +1,7 @@
 /** Hard cap on deferred start → resume tool rounds (server and client should stay aligned). */
 export const CLOUD_AGENT_DEFERRED_MAX_ITERATIONS = 50
 
-/** Maximum wall-clock duration (120 seconds) for the entire deferred loop to prevent the server from keeping it running indefinitely. */
+/** Maximum duration (120 seconds, not counting time spent waiting for the user's approval) of the entire deferred loop, so the server cannot keep it running indefinitely. */
 export const CLOUD_AGENT_DEFERRED_MAX_DURATION_MS = 120_000
 
 /** Maximum automatic recovery attempts when a deferred session expires (HTTP 404). */

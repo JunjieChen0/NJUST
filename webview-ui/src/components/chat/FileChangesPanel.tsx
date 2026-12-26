@@ -21,17 +21,26 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 	const { t } = useTranslation()
 	const [panelExpanded, setPanelExpanded] = useState(false)
 	const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
-	const [finalContentByPath, setFinalContentByPath] = useState<Record<string, string | null>>({})
-	const pendingPathsRef = useRef<Set<string>>(new Set())
-
-	// Reset expanded file rows and final content cache when switching to a different task
-	useEffect(() => {
-		setExpandedPaths(new Set())
-		setFinalContentByPath({})
-		pendingPathsRef.current = new Set()
-	}, [clineMessages])
+	const [finalContentByPath, setFinalContentByPath] = useState<ReadonlyMap<string, string | null>>(new Map())
+	const requestedPathsRef = useRef<Set<string>>(new Set())
+	const requestIdRef = useRef(crypto.randomUUID())
 
 	const fileChanges = useMemo(() => fileChangesFromMessages(clineMessages), [clineMessages])
+	const taskTs = clineMessages?.[0]?.ts
+	const messageCount = clineMessages?.length
+
+	// Collapse the file rows when switching to a different task
+	useEffect(() => {
+		setExpandedPaths(new Set())
+		setFinalContentByPath(new Map())
+	}, [taskTs])
+
+	// Read the files again after a task switch or a new message: an edit is listed once it is approved,
+	// and only a message after it shows that the file has been written.
+	useEffect(() => {
+		requestedPathsRef.current = new Set()
+		requestIdRef.current = crypto.randomUUID() // Answers that are still under way are out of date
+	}, [taskTs, messageCount])
 
 	// Group by path so we show one row per file (multiple edits to same file combined for display)
 	const byPath = useMemo(() => {
@@ -72,25 +81,24 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 			if (!entries?.length) continue
 			const originalContent = entries[0]!.originalContent
 			const lookupPath = path.startsWith("./") ? path.slice(2) : path
-			if (
-				originalContent !== undefined &&
-				!(lookupPath in finalContentByPath) &&
-				!pendingPathsRef.current.has(lookupPath)
-			) {
-				pendingPathsRef.current.add(lookupPath)
-				vscode.postMessage({ type: "readFileContent", text: lookupPath })
+			if (originalContent !== undefined && !requestedPathsRef.current.has(lookupPath)) {
+				requestedPathsRef.current.add(lookupPath)
+				vscode.postMessage({ type: "readFileContent", text: lookupPath, requestId: requestIdRef.current })
 			}
 		}
-	}, [expandedPaths, byPath, finalContentByPath])
+	}, [expandedPaths, byPath, messageCount])
 
 	// Listen for fileContent responses
 	useEffect(() => {
 		const handler = (event: MessageEvent) => {
 			const message: ExtensionMessage = event.data
-			if (message.type === "fileContent" && message.fileContent?.path != null) {
+			if (
+				message.type === "fileContent" &&
+				message.fileContent?.path != null &&
+				message.requestId === requestIdRef.current
+			) {
 				const fc = message.fileContent
-				pendingPathsRef.current.delete(fc.path)
-				setFinalContentByPath((prev) => ({ ...prev, [fc.path]: fc.content ?? null }))
+				setFinalContentByPath((prev) => new Map(prev).set(fc.path, fc.content ?? null))
 			}
 		}
 		window.addEventListener("message", handler)
@@ -135,7 +143,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 					{Array.from(byPath.entries()).map(([path, entries]) => {
 						const originalContent = entries[0]!.originalContent
 						const lookupPath = path.startsWith("./") ? path.slice(2) : path
-						const finalContent = finalContentByPath[lookupPath]
+						const finalContent = finalContentByPath.get(lookupPath)
 						const hasMergedDiff =
 							originalContent !== undefined && finalContent != null && finalContent !== ""
 						const displayDiff = hasMergedDiff

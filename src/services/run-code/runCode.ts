@@ -47,9 +47,9 @@ function quotePath(p: string): string {
 				`Please rename the file to remove special characters like &, |, ;, <, >, $, \`, !.`,
 		)
 	}
-	// Escape double quotes and backticks to prevent breaking out of the quoted string.
-	const escaped = p.replace(/"/g, '\\"').replace(/`/g, "\\`")
-	return `"${escaped}"`
+	// Quotes and backticks were rejected above. Where a backslash is not the separator it is part of the name
+	// and has to be escaped: at the end of the path it would otherwise escape the closing quote.
+	return `"${path.sep === "\\" ? p : p.replace(/\\/g, "\\\\")}"`
 }
 
 /**
@@ -86,6 +86,12 @@ function commandPath(hostPath: string, workspacePath: string, target: RunExecuti
  */
 function chain(...cmds: string[]): string {
 	return cmds.join(" && ")
+}
+
+/** The user's default shell may be another one, which would not understand the command. */
+function windowsShellFor(command: string): string | undefined {
+	if (command.includes("&&")) return "cmd.exe"
+	return command.startsWith("& ") ? "powershell.exe" : undefined
 }
 
 function findProjectRoot(startDir: string, markers: string[]): string | undefined {
@@ -140,7 +146,7 @@ function buildPythonConfig(filePath: string, workDir: string, target: RunExecuti
 	if (fs.existsSync(path.join(fileDir, "__main__.py"))) {
 		const pkgDir = path.dirname(fileDir)
 		const pkgName = path.basename(fileDir)
-		return { command: `python -m ${pkgName}`, cwd: pkgDir }
+		return { command: `python -m ${quotePath(pkgName)}`, cwd: pkgDir }
 	}
 
 	return { command: `python ${quotePath(executableFilePath)}` }
@@ -272,7 +278,7 @@ function buildJavaConfig(filePath: string, _workDir: string, target: RunExecutio
 
 	const gradleRoot = findProjectRoot(fileDir, ["build.gradle", "build.gradle.kts"])
 	if (gradleRoot) {
-		const wrapper = target === "host-windows" ? "gradlew.bat" : "./gradlew"
+		const wrapper = target === "host-windows" ? ".\\gradlew.bat" : "./gradlew"
 		const cmd = fs.existsSync(path.join(gradleRoot, target === "host-windows" ? "gradlew.bat" : "gradlew"))
 			? wrapper
 			: "gradle"
@@ -298,7 +304,7 @@ function buildGoConfig(filePath: string, workDir: string, target: RunExecutionTa
 	const goModRoot = findProjectRoot(fileDir, ["go.mod"])
 	if (goModRoot) {
 		const relDir = path.relative(goModRoot, fileDir) || "."
-		return { command: `go run ./${relDir.replace(/\\/g, "/")}`, cwd: goModRoot }
+		return { command: `go run ${quotePath(`./${relDir.replace(/\\/g, "/")}`)}`, cwd: goModRoot }
 	}
 
 	const goFiles = listSourceFiles(fileDir, [".go"])
@@ -399,7 +405,7 @@ function buildKotlinConfig(filePath: string, _workDir: string, target: RunExecut
 
 	const gradleRoot = findProjectRoot(fileDir, ["build.gradle", "build.gradle.kts"])
 	if (gradleRoot) {
-		const wrapper = target === "host-windows" ? "gradlew.bat" : "./gradlew"
+		const wrapper = target === "host-windows" ? ".\\gradlew.bat" : "./gradlew"
 		const cmd = fs.existsSync(path.join(gradleRoot, target === "host-windows" ? "gradlew.bat" : "gradlew"))
 			? wrapper
 			: "gradle"
@@ -648,9 +654,8 @@ export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): 
 		}
 
 		const hostCwd = config.cwd || workDir
-		// For Docker targets, convert host path to container path explicitly.
-		// toExecutionPath validates the path is within workspace AND returns the mapped path.
-		const cwd = target === "docker-linux" ? toExecutionPath(hostCwd, workDir, target) : hostCwd
+		// Validates that the folder is inside the workspace. The Docker runner maps the host path itself.
+		const cwd = toExecutionPath(hostCwd, workDir, target)
 
 		const request = {
 			executionId: sandboxExecId,
@@ -658,7 +663,7 @@ export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): 
 			resourceScopeId,
 			command: config.command,
 			workspacePath: workDir,
-			cwd,
+			cwd: hostCwd,
 			timeoutMs: sandboxBackend === "docker" ? 120_000 : 0,
 			source: "user" as const,
 			environment: config.env,
@@ -707,7 +712,7 @@ export async function runActiveEditorCode(outputChannel: vscode.OutputChannel): 
 				name: `Run: ${path.basename(filePath)}`,
 				cwd,
 				env: config.env,
-				shellPath: target === "host-windows" && config.command.includes("&&") ? "cmd.exe" : undefined,
+				shellPath: target === "host-windows" ? windowsShellFor(config.command) : undefined,
 			})
 			terminal.show()
 			stopTracking = sandboxService.trackExternalTerminalExecution(

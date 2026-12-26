@@ -38,11 +38,14 @@ vi.mock("fs/promises", () => ({
 vi.mock("../../../tree-sitter/languageParser")
 vi.mock("../../../tree-sitter/markdownParser")
 
+const deleteTree = vi.fn()
+
 const mockLanguageParser = {
 	js: {
 		parser: {
 			parse: vi.fn(function (content: string) {
 				return {
+					delete: deleteTree,
 					rootNode: {
 						text: content,
 						startPosition: { row: 0 },
@@ -166,6 +169,17 @@ describe("CodeParser", () => {
 
 			const result = await parser["parseContent"]("test.js", "const test = 123", "hash")
 			expect(result).toBeDefined()
+		})
+
+		it("frees the syntax tree, also when a query fails", async () => {
+			await parser["parseContent"]("test.js", "const test = 123", "hash")
+			expect(deleteTree).toHaveBeenCalledTimes(1)
+
+			mockLanguageParser.js.query.captures.mockImplementationOnce(() => {
+				throw new Error("query failed")
+			})
+			await expect(parser["parseContent"]("test.js", "const test = 123", "hash")).rejects.toThrow("query failed")
+			expect(deleteTree).toHaveBeenCalledTimes(2)
 		})
 
 		it("throws when the language parser fails to load", async () => {

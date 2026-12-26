@@ -11,7 +11,13 @@ import { formatResponse } from "../prompts/responses"
 import { t } from "../../i18n"
 import type { ToolUse, ToolResponse } from "../../shared/tools"
 import { ignoreAbortError } from "../../utils/errorHandling"
-import { toolNamesMatch } from "../../utils/mcp-name"
+import {
+	buildMcpToolName,
+	MCP_TOOL_PREFIX,
+	MCP_TOOL_SEPARATOR,
+	toolNamesMatch,
+	sanitizeMcpName,
+} from "../../utils/mcp-name"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { logger } from "../../shared/logger"
@@ -32,6 +38,22 @@ type ValidationResult =
 			toolName: string
 			parsedArguments?: Record<string, unknown>
 	  }
+
+/**
+ * Finds the tool whose shortened function name the model used. Returns nothing when several tools share
+ * that name, or when the requested name is itself cut off, since either could run the wrong tool.
+ */
+function findToolByFunctionName<T extends { name: string }>(
+	serverName: string,
+	toolName: string,
+	tools: readonly T[],
+): T | undefined {
+	const functionName = buildMcpToolName(serverName, toolName)
+	const parts = [MCP_TOOL_PREFIX, sanitizeMcpName(serverName), sanitizeMcpName(toolName)]
+	if (functionName !== parts.join(MCP_TOOL_SEPARATOR)) return undefined
+	const matches = tools.filter((t) => toolNamesMatch(buildMcpToolName(serverName, t.name), functionName))
+	return matches.length === 1 ? matches[0] : undefined
+}
 
 export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 	readonly name = "use_mcp_tool" as const
@@ -151,7 +173,10 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 
 			// Get all servers to find the specific one
 			const servers = mcpHub.getAllServers()
-			const server = servers.find((s) => s.name === serverName)
+			// The same order as the hub uses for the call: project servers come first.
+			const server =
+				servers.find((s) => s.name === serverName && s.source === "project") ??
+				servers.find((s) => s.name === serverName)
 
 			if (!server) {
 				// Fail fast: server not found
@@ -188,7 +213,10 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 			}
 
 			// Check if the requested tool exists (using fuzzy matching to handle model mangling of hyphens)
-			const tool = server.tools.find((t) => toolNamesMatch(t.name, toolName))
+			// The model may also know the tool by its shortened name without special characters.
+			const tool =
+				server.tools.find((t) => toolNamesMatch(t.name, toolName)) ??
+				findToolByFunctionName(serverName, toolName, server.tools)
 
 			if (!tool) {
 				// Tool not found - provide list of available tools

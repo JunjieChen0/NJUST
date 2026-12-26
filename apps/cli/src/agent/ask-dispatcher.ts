@@ -75,6 +75,12 @@ export interface AskDispatcherOptions {
 	 * In TUI mode, the TUI handles asks directly.
 	 */
 	disabled?: boolean
+
+	/**
+	 * Whether to answer follow-up questions with the default instead of prompting,
+	 * because the terminal carries structured output.
+	 */
+	silent?: boolean
 }
 
 /**
@@ -101,6 +107,7 @@ export class AskDispatcher {
 	private exitOnError: boolean
 	private allowProtectedWrite: boolean
 	private disabled: boolean
+	private silent: boolean
 
 	/**
 	 * Track which asks have been handled to avoid duplicates.
@@ -116,6 +123,7 @@ export class AskDispatcher {
 		this.exitOnError = options.exitOnError ?? false
 		this.allowProtectedWrite = options.allowProtectedWrite ?? false
 		this.disabled = options.disabled ?? false
+		this.silent = options.silent ?? false
 	}
 
 	// ===========================================================================
@@ -322,6 +330,11 @@ export class AskDispatcher {
 		const firstSuggestion = suggestions.length > 0 ? suggestions[0] : null
 		const defaultAnswer = firstSuggestion?.answer ?? ""
 
+		if (this.silent) {
+			this.sendFollowupResponse(defaultAnswer)
+			return { handled: true, response: "messageResponse" }
+		}
+
 		if (this.nonInteractive) {
 			// Use timeout prompt in non-interactive mode
 			const timeoutMs = FOLLOWUP_TIMEOUT_SECONDS * 1000
@@ -333,14 +346,13 @@ export class AskDispatcher {
 				defaultAnswer,
 			)
 
-			let responseText = result.value.trim()
-			responseText = this.resolveNumberedSuggestion(responseText, suggestions)
-
+			// The default is an answer, not a number to pick one, even if it looks like that.
 			if (result.timedOut || result.cancelled) {
 				this.outputManager.output(`[Using default: ${defaultAnswer || "(empty)"}]`)
+				this.sendFollowupResponse(defaultAnswer)
+			} else {
+				this.sendFollowupResponse(this.resolveNumberedSuggestion(result.value.trim(), suggestions))
 			}
-
-			this.sendFollowupResponse(responseText)
 			return { handled: true, response: "messageResponse" }
 		}
 
@@ -674,8 +686,9 @@ export class AskDispatcher {
 		input: string,
 		suggestions: Array<{ answer: string; mode?: string | null }>,
 	): string {
-		const num = parseInt(input, 10)
-		if (!isNaN(num) && num >= 1 && num <= suggestions.length) {
+		// Only a bare number picks a suggestion; "3 retries" is an answer of its own.
+		const num = /^\d+$/.test(input) ? Number(input) : 0
+		if (num >= 1 && num <= suggestions.length) {
 			const selectedSuggestion = suggestions[num - 1]
 			if (selectedSuggestion) {
 				const selected = selectedSuggestion.answer || String(selectedSuggestion)

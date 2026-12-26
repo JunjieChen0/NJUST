@@ -77,8 +77,6 @@ export class GrepTool extends BaseTool<"grep"> {
 		const pattern = params.pattern
 		const relDirPath = params.path && params.path.trim().length > 0 ? params.path : "."
 		const include = params.include || undefined
-		const _exclude = params.exclude || undefined
-		const _contextLines = params.contextLines
 
 		task.consecutiveMistakeCount = 0
 
@@ -94,20 +92,10 @@ export class GrepTool extends BaseTool<"grep"> {
 		}
 
 		try {
-			// Build file pattern: combine include/exclude
-			const filePattern = include
-			// Note: ripgrep --glob supports negation with '!' prefix
-			// If exclude is provided but no include, we still pass exclude as a negated glob
-			// However regexSearchFiles only supports a single glob; for exclude we would need
-			// to extend it. For now, use include as the file pattern.
-
-			const results = await regexSearchFiles(
-				task.cwd,
-				absolutePath,
-				pattern,
-				filePattern,
-				task.rooIgnoreController,
-			)
+			const results = await regexSearchFiles(task.cwd, absolutePath, pattern, include, task.rooIgnoreController, {
+				exclude: params.exclude || undefined,
+				contextLines: params.contextLines,
+			})
 
 			const completeMessage = JSON.stringify({ ...sharedMessageProps, content: results } satisfies ClineSayTool)
 			const didApprove = await askApproval("tool", completeMessage)

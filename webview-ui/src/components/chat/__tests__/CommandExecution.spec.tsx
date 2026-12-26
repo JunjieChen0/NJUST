@@ -109,6 +109,20 @@ describe("CommandExecution", () => {
 		expect(selector).toHaveTextContent("npm install express")
 	})
 
+	it("offers patterns of the command only, not of the warning around it", () => {
+		const text =
+			"[High risk] Confirm before running this command:\nrm -rf build\n\nReasons: file deletion; recursive"
+		render(
+			<ExtensionStateWrapper>
+				<CommandExecution executionId="test-1" text={text} isProtected />
+			</ExtensionStateWrapper>,
+		)
+
+		const selector = screen.getByTestId("command-pattern-selector")
+		expect(selector).toHaveTextContent("rm -rf build")
+		expect(selector).not.toHaveTextContent(/High risk|Reasons|recursive/)
+	})
+
 	it("should handle allow command change", () => {
 		render(
 			<ExtensionStateWrapper>

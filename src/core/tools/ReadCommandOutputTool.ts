@@ -1,5 +1,6 @@
 import * as fs from "fs/promises"
 import * as path from "path"
+import { StringDecoder } from "string_decoder"
 import { z } from "zod"
 
 import { validateRegexPattern } from "../../utils/safeRegex"
@@ -36,6 +37,11 @@ interface ReadCommandOutputParams {
 	 * Limits the amount of data returned in a single request.
 	 */
 	limit?: number
+}
+
+/** Shortens text to a number of UTF-8 bytes without splitting a character. */
+function cutToBytes(text: string, maxBytes: number): string {
+	return new StringDecoder("utf8").write(Buffer.from(text, "utf8").subarray(0, maxBytes))
 }
 
 /**
@@ -331,6 +337,7 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 
 		const fileHandle = await fs.open(artifactPath, "r")
 		const matches: Array<{ lineNumber: number; content: string }> = []
+		const decoder = new TextDecoder() // Keeps characters that are split between two chunks
 		let totalMatchBytes = 0
 		let lineNumber = 0
 		let partialLine = "" // Holds incomplete line from previous chunk
@@ -347,7 +354,7 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 					break
 				}
 
-				const chunk = buffer.slice(0, result.bytesRead).toString("utf8")
+				const chunk = decoder.decode(buffer.subarray(0, result.bytesRead), { stream: true })
 				bytesRead += result.bytesRead
 
 				// Combine with partial line from previous chunk
@@ -367,6 +374,8 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 						// Stop if we've exceeded the byte limit
 						if (totalMatchBytes + lineBytes > limit) {
 							hitLimit = true
+							// One very long line must not look like "no matches".
+							if (matches.length === 0) matches.push({ lineNumber, content: cutToBytes(line, limit) })
 							break
 						}
 
@@ -377,12 +386,14 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 			}
 
 			// Process any remaining partial line at end of file
+			partialLine += decoder.decode()
 			if (!hitLimit && partialLine.length > 0) {
 				lineNumber++
 				if (regex.test(partialLine)) {
 					const lineBytes = Buffer.byteLength(partialLine, "utf8")
-					if (totalMatchBytes + lineBytes <= limit) {
-						matches.push({ lineNumber, content: partialLine })
+					hitLimit = totalMatchBytes + lineBytes > limit
+					if (!hitLimit || matches.length === 0) {
+						matches.push({ lineNumber, content: cutToBytes(partialLine, limit) })
 					}
 				}
 			}
@@ -407,7 +418,9 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 
 		const content = [
 			`[Command Output: ${artifactId}] (search: "${pattern}")`,
-			`Total matches: ${matches.length} | Showing first ${matches.length}`,
+			hitLimit
+				? `Showing the first ${matches.length} matches; the size limit was reached, use a narrower search to see others`
+				: `Total matches: ${matches.length}`,
 			"",
 			matchedLines,
 		].join("\n")

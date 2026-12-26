@@ -8,6 +8,7 @@ vi.mock("@njust-ai/telemetry", () => ({
 }))
 
 import { truncateConversation, MAX_CONSECUTIVE_COMPACT_FAILURES } from "../index"
+import { getEffectiveApiHistory } from "../../condense"
 import type { ApiMessage } from "../../task-persistence/apiMessages"
 
 function makeMsg(role: string, content: string, index: number): ApiMessage {
@@ -46,6 +47,17 @@ describe("truncateConversation", () => {
 		const result = truncateConversation(messages, 0.4, "task-1")
 		expect(result.messages.length).toBeGreaterThan(messages.length)
 		expect(result.messagesRemoved).toBeGreaterThan(0)
+	})
+
+	it("keeps the newest summary when only recent messages are left to hide", () => {
+		const summary = (index: number) => ({ ...makeMsg("user", `summary ${index}`, index), isSummary: true })
+		const recent = [2, 3, 4, 5, 6, 7].map((i) => makeMsg(i % 2 ? "user" : "assistant", `m${i}`, i))
+		const result = truncateConversation([summary(0), summary(1), ...recent], 0.5, "task-1")
+
+		const visible = result.messages.filter((m) => !m.truncationParent && !m.isTruncationMarker)
+		expect(visible.map((m) => m.content)).toEqual(["summary 0", "summary 1", "m6", "m7"])
+		expect(result.messagesRemoved).toBe(4)
+		expect(result.messages.findIndex((m) => m.isTruncationMarker)).toBe(6)
 	})
 
 	it("does not remove the first message", () => {
@@ -209,5 +221,30 @@ describe("truncateConversation", () => {
 		const taggedMessages = result.messages.filter((msg) => msg.truncationParent === result.truncationId)
 
 		expect(result.messagesRemoved).toBe(taggedMessages.length)
+	})
+
+	it("never separates a tool call from its result in a short conversation with a summary", () => {
+		const result = (toolId: string, ts: number): ApiMessage => ({
+			role: "user",
+			content: [{ type: "tool_result", tool_use_id: toolId, content: "ok" }],
+			ts,
+		})
+		const messages: ApiMessage[] = [
+			{ ...makeMsg("user", "summary", 0), isSummary: true, condenseId: "c" },
+			makeMsg("user", "restored files", 1),
+			makeToolUseMsg("assistant", "read_file", "t1", 2),
+			result("t1", 3),
+			makeToolUseMsg("assistant", "read_file", "t2", 4),
+			result("t2", 5),
+		]
+
+		const truncated = truncateConversation(messages, 0.5, "task-1")
+
+		const visible = truncated.messages.filter((m) => !m.truncationParent && !m.isTruncationMarker)
+		expect(visible).toEqual([messages[0], messages[4], messages[5]])
+		expect(truncated.messagesRemoved).toBe(3)
+		// Histories that were saved with a separated pair have to work as well
+		const saved = truncated.messages.map((m) => (m.ts === 3 ? messages[3]! : m))
+		expect(getEffectiveApiHistory(saved)).not.toContainEqual(messages[3])
 	})
 })

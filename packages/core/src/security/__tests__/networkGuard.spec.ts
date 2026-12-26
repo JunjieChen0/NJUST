@@ -57,4 +57,20 @@ describe("assertPublicIp", () => {
 	it("accepts public 172.32.x (not private range)", () => {
 		expect(() => assertPublicIp("172.32.0.1")).not.toThrow()
 	})
+
+	it.each([
+		"100.64.0.1",
+		"100.100.100.200",
+		"100.127.255.255",
+		"64:ff9b::10.0.0.1",
+		"64:ff9b::7f00:1",
+		"64:ff9b::0.0.0.1",
+		"64:ff9b::",
+	])("rejects the shared or translated private address %s", (ip) => {
+		expect(() => assertPublicIp(ip)).toThrow()
+	})
+
+	it.each(["100.63.0.1", "100.128.0.1", "64:ff9b::8.8.8.8"])("accepts the public address %s", (ip) => {
+		expect(() => assertPublicIp(ip)).not.toThrow()
+	})
 })

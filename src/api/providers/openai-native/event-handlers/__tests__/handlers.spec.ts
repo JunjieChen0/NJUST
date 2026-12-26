@@ -676,11 +676,12 @@ describe("handleStatusEvent", () => {
 			)
 		})
 
-		it("should not throw when no error details", async () => {
+		it("should throw without error details as well", async () => {
 			const ctx = createMockCtx()
 			const event: ResponsesStreamEvent = { type: "response.failed" }
-			const chunks = await collectChunks(handleStatusEvent(event, createMockModel(), ctx))
-			expect(chunks).toHaveLength(0)
+			await expect(collectChunks(handleStatusEvent(event, createMockModel(), ctx))).rejects.toThrow(
+				"Unknown failure",
+			)
 		})
 	})
 

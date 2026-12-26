@@ -24,8 +24,10 @@ import {
 } from "@njust-ai/core/providers"
 import { TelemetryService } from "@njust-ai/telemetry"
 
+import { ThinkingBlockCollector, type CollectedThinkingBlock } from "../transform/anthropic-stream"
 import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
+import { isClaude5OrLater, requiresAdaptiveThinking } from "../../shared/claude-models"
 import { logger } from "../../shared/logger"
 import { Package } from "../../shared/package"
 import { getModelParams } from "../transform/model-params"
@@ -251,11 +253,11 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	async completePrompt(prompt: string): Promise<string> {
 		try {
 			const modelConfig = this.getModel()
-			const isBedrockClaudeOpus47 = this.parseBaseModelId(modelConfig.id) === "anthropic.claude-opus-4-7"
+			const adaptiveThinkingOnly = requiresAdaptiveThinking(this.parseBaseModelId(modelConfig.id))
 
 			const inferenceConfig: BedrockInferenceConfig = {
 				maxTokens: modelConfig.maxTokens || (modelConfig.info.maxTokens as number),
-				...(!isBedrockClaudeOpus47 && {
+				...(!adaptiveThinkingOnly && {
 					temperature: modelConfig.temperature ?? (this.options.modelTemperature as number),
 				}),
 			}
@@ -284,22 +286,9 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			const command = new ConverseCommand(payload)
 			const response = await this.client.send(command)
 
-			if (
-				response?.output?.message?.content &&
-				response.output.message.content.length > 0 &&
-				response.output.message.content[0]!.text &&
-				response.output.message.content[0]!.text.trim().length > 0
-			) {
-				try {
-					return response.output.message.content[0]!.text
-				} catch (parseError) {
-					logger.error("Bedrock", "Failed to parse Bedrock response", {
-						ctx: "bedrock",
-						error: parseError instanceof Error ? parseError : String(parseError),
-					})
-				}
-			}
-			return ""
+			// Reasoning models put a reasoning block in front of the text.
+			const textBlock = response?.output?.message?.content?.find((block) => block.text?.trim())
+			return textBlock?.text ?? ""
 		} catch (error) {
 			// Use the extracted error handling method for all errors
 			const errorResult = this.handleBedrockError(error, false) // false for non-streaming context
@@ -337,6 +326,16 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		return enhancedError
 	}
 
+	getThinkingBlocks(): CollectedThinkingBlock[] {
+		return this.replaysThinkingBlocks() ? (this.lastThinkingBlocks?.getBlocks() ?? []) : []
+	}
+
+	/** See AnthropicHandler.replaysThinkingBlocks; other model families on Bedrock do not sign their reasoning. */
+	replaysThinkingBlocks(): boolean {
+		const { id, reasoning } = this.getModel()
+		return reasoning !== undefined && id.includes("claude") && !isClaude5OrLater(id)
+	}
+
 	/**
 	 * Adapter exposing the private members the extracted converse helpers need.
 	 */
@@ -369,6 +368,8 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			setCostModelConfig: (model: BedrockConverseModel) => {
 				this.costModelConfig = model
 			},
+			startThinkingBlocks: () => (this.lastThinkingBlocks = new ThinkingBlockCollector()),
+			replaysThinkingBlocks: () => this.replaysThinkingBlocks(),
 			getPreviousCachePointPlacements: (conversationId) => this.previousCachePointPlacements[conversationId],
 			setPreviousCachePointPlacements: (conversationId, placements) => {
 				this.previousCachePointPlacements[conversationId] = placements
@@ -402,6 +403,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	 *
 	 *************************************************************************************/
 
+	private lastThinkingBlocks: ThinkingBlockCollector | undefined
 	private costModelConfig: { id: BedrockModelId | string; info: ModelInfo } = {
 		id: "",
 		info: { maxTokens: 0, contextWindow: 0, supportsPromptCache: false, supportsImages: false },

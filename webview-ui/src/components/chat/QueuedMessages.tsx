@@ -15,6 +15,10 @@ interface QueuedMessagesProps {
 	onUpdate: (index: number, newText: string) => void
 }
 
+// Not inline: React would call a new ref on every render and move the cursor while the user types
+const moveCursorToEnd = (textarea: HTMLTextAreaElement | null) =>
+	textarea?.setSelectionRange(textarea.value.length, textarea.value.length)
+
 export const QueuedMessages = ({ queue, onRemove, onUpdate }: QueuedMessagesProps) => {
 	const { t } = useTranslation("chat")
 	const [editingStates, setEditingStates] = useState<Record<string, { isEditing: boolean; value: string }>>({})
@@ -54,15 +58,7 @@ export const QueuedMessages = ({ queue, onRemove, onUpdate }: QueuedMessagesProp
 								<div className="flex-grow px-2 py-1 wrap-anywhere">
 									{editState.isEditing ? (
 										<textarea
-											ref={(textarea) => {
-												if (textarea) {
-													// Set cursor at the end
-													textarea.setSelectionRange(
-														textarea.value.length,
-														textarea.value.length,
-													)
-												}
-											}}
+											ref={moveCursorToEnd}
 											value={editState.value}
 											onChange={(e) => setEditState(message.id, true, e.target.value)}
 											onBlur={() => handleSaveEdit(index, message.id, editState.value)}

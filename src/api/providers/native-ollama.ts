@@ -47,8 +47,8 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 				)
 
 				// Process tool result messages FIRST since they must follow the tool use messages
-				const toolResultImages: string[] = []
 				toolMessages.forEach((toolMessage) => {
+					const toolResultImages: string[] = []
 					// The Anthropic SDK allows tool results to be a string or an array of text and image blocks, enabling rich and structured content. In contrast, the Ollama SDK only supports tool results as a single string, so we map the Anthropic tool result parts into one concatenated string to maintain compatibility.
 					let content: string
 
@@ -153,7 +153,6 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 
 export class NativeOllamaHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
-	private client: Ollama | undefined
 	protected models: Record<string, ModelInfo> = {}
 
 	constructor(options: ApiHandlerOptions) {
@@ -161,28 +160,30 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		this.options = options
 	}
 
-	private ensureClient(): Ollama {
-		if (!this.client) {
-			try {
-				const clientOptions: OllamaOptions = {
-					host: this.options.ollamaBaseUrl || "http://localhost:11434",
-					// Note: The ollama npm package handles timeouts internally
-				}
-
-				// Add API key if provided (for Ollama cloud or authenticated instances)
-				if (this.options.ollamaApiKey) {
-					clientOptions.headers = {
-						Authorization: `Bearer ${this.options.ollamaApiKey}`,
-					}
-				}
-
-				this.client = new Ollama(clientOptions)
-			} catch (error: unknown) {
-				const message = getErrorMessage(error)
-				throw new Error(`Error creating Ollama client: ${redactApiSecrets(message)}`)
+	/** One client per request, because the SDK takes no signal and cannot stop a request that waits for its first answer. */
+	private createClient(signal?: AbortSignal): Ollama {
+		try {
+			const clientOptions: OllamaOptions = {
+				host: this.options.ollamaBaseUrl || "http://localhost:11434",
+				// Note: The ollama npm package handles timeouts internally
 			}
+			if (signal) {
+				clientOptions.fetch = (input, init) =>
+					fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal })
+			}
+
+			// Add API key if provided (for Ollama cloud or authenticated instances)
+			if (this.options.ollamaApiKey) {
+				clientOptions.headers = {
+					Authorization: `Bearer ${this.options.ollamaApiKey}`,
+				}
+			}
+
+			return new Ollama(clientOptions)
+		} catch (error: unknown) {
+			const message = getErrorMessage(error)
+			throw new Error(`Error creating Ollama client: ${redactApiSecrets(message)}`)
 		}
-		return this.client
 	}
 
 	/**
@@ -220,7 +221,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const client = this.ensureClient()
+		const client = this.createClient(metadata?.signal)
 		const { id: modelId } = await this.fetchModel()
 		const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
 
@@ -249,7 +250,6 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				chatOptions.num_ctx = this.options.ollamaNumCtx
 			}
 
-			// Create the actual API request promise
 			const stream = await client.chat({
 				model: modelId,
 				messages: ollamaMessages,
@@ -258,25 +258,21 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				tools: this.convertToolsToOllama(metadata?.tools),
 			})
 
-			// Bridge AbortSignal to Ollama client — the SDK doesn't accept
-			// signal directly, but exposes abort() on the client.
-			if (metadata?.signal) {
-				if (metadata.signal.aborted) {
-					client.abort()
-				} else {
-					metadata.signal.addEventListener("abort", () => client.abort(), { once: true })
-				}
-			}
-
 			let totalInputTokens = 0
 			let totalOutputTokens = 0
 			// Track tool calls across chunks (Ollama may send complete tool_calls in final chunk)
 			let toolCallIndex = 0
+			// Tool call ids must stay unique across the whole conversation, not just this response.
+			const requestId = crypto.randomUUID().slice(0, 8)
 			// Track tool call IDs for emitting end events
 			const toolCallIds: string[] = []
 
 			try {
 				for await (const chunk of stream) {
+					if (chunk.message.thinking) {
+						yield { type: "reasoning", text: chunk.message.thinking }
+					}
+
 					if (typeof chunk.message.content === "string" && chunk.message.content.length > 0) {
 						// Process content through matcher for reasoning detection
 						for (const matcherChunk of matcher.update(chunk.message.content)) {
@@ -288,7 +284,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 					if (chunk.message.tool_calls && chunk.message.tool_calls.length > 0) {
 						for (const toolCall of chunk.message.tool_calls) {
 							// Generate a unique ID for this tool call
-							const toolCallId = `ollama-tool-${toolCallIndex}`
+							const toolCallId = `ollama-tool-${requestId}-${toolCallIndex}`
 							toolCallIds.push(toolCallId)
 							yield {
 								type: "tool_call_partial",
@@ -383,7 +379,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 
 	async completePrompt(prompt: string): Promise<string> {
 		try {
-			const client = this.ensureClient()
+			const client = this.createClient()
 			const { id: modelId } = await this.fetchModel()
 			const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
 

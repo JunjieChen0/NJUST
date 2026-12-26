@@ -341,15 +341,19 @@ async function parseFile(
 	try {
 		// Parse the file content into an Abstract Syntax Tree (AST)
 		const tree = parser.parse(fileContent)
+		try {
+			// Apply the query to the AST and get the captures
+			const captures = tree ? query.captures(tree.rootNode) : []
 
-		// Apply the query to the AST and get the captures
-		const captures = tree ? query.captures(tree.rootNode) : []
+			// Split the file content into individual lines
+			const lines = fileContent.split("\n")
 
-		// Split the file content into individual lines
-		const lines = fileContent.split("\n")
-
-		// Process the captures
-		return processCaptures(captures, lines, extLang)
+			// Process the captures
+			return processCaptures(captures, lines, extLang)
+		} finally {
+			// Syntax trees live in WebAssembly memory, which is not garbage collected.
+			tree?.delete()
+		}
 	} catch (error) {
 		logger.error("TreeSitter", `Error parsing file:`, error)
 		TelemetryService.reportError(error, TelemetryEventName.PARSER_ERROR)

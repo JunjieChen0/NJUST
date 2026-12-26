@@ -33,20 +33,24 @@ export async function toggleServerDisabledWithHub(
 		if (connection) {
 			try {
 				connection.server.disabled = disabled
+				// The file of a project can have changed in a way that the user refused, so its server
+				// keeps the configuration it was listed with. Otherwise re-read the updated file.
+				const readUpdatedConfig = async () =>
+					serverSource === "project"
+						? hub.validateServerConfig({ ...JSON.parse(connection.server.config), disabled }, serverName)
+						: await readServerConfigFromFileWithHub(hub, serverName, serverSource)
 
-				// If disabling a connected server, disconnect it
-				if (disabled && connection.server.status === "connected") {
+				// Disconnect the server, or stop the file watchers that would restart one that failed
+				if (disabled) {
 					// Clean up file watchers when disabling
 					hub.removeFileWatchersForServer(serverName, serverSource)
 					await hub.deleteConnection(serverName, serverSource)
 					// Re-add as a disabled connection
-					// Re-read config from file to get updated disabled state
-					const updatedConfig = await readServerConfigFromFileWithHub(hub, serverName, serverSource)
+					const updatedConfig = await readUpdatedConfig()
 					await hub.connectToServer(serverName, updatedConfig, serverSource)
-				} else if (!disabled && connection.server.status === "disconnected") {
+				} else if (connection.server.status === "disconnected") {
 					// If enabling a disabled server, connect it
-					// Re-read config from file to get updated disabled state
-					const updatedConfig = await readServerConfigFromFileWithHub(hub, serverName, serverSource)
+					const updatedConfig = await readUpdatedConfig()
 					await hub.deleteConnection(serverName, serverSource)
 					// When re-enabling, file watchers will be set up in connectToServer
 					await hub.connectToServer(serverName, updatedConfig, serverSource)
@@ -86,17 +90,15 @@ export async function readServerConfigFromFileWithHub(
 		configPath = await hub.getMcpSettingsFilePath()
 	}
 
-	// Ensure the settings file exists and is accessible
+	let content: string
 	try {
-		await fs.access(configPath)
+		content = await fs.readFile(configPath, "utf-8")
 	} catch (error) {
 		logger.error("McpHub", "Settings file not accessible:", error)
 		TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)
 		throw new Error("Settings file not accessible")
 	}
 
-	// Read and parse the config file
-	const content = await fs.readFile(configPath, "utf-8")
 	const config = JSON.parse(content)
 
 	// Validate the config structure
@@ -194,6 +196,8 @@ export async function updateServerTimeoutWithHub(
 
 		// Update the server config in the appropriate file
 		await updateServerConfigWithHub(hub, serverName, { timeout }, connection.server.source || "global")
+		// The file watcher ignores this change, and tool calls read the timeout from here.
+		connection.server.config = JSON.stringify({ ...JSON.parse(connection.server.config || "{}"), timeout })
 
 		await hub.notifyWebviewOfServerChanges()
 	} catch (error) {
@@ -231,7 +235,7 @@ export async function deleteServerWithHub(
 			configPath = await hub.getMcpSettingsFilePath()
 		}
 
-		const remainingServers = await mcpConfigMutex.runExclusive(async () => {
+		const isDeleted = await mcpConfigMutex.runExclusive(async () => {
 			const content = await fs.readFile(configPath, "utf-8").catch((error: unknown) => {
 				throw new Error("Settings file not accessible", { cause: error })
 			})
@@ -246,16 +250,23 @@ export async function deleteServerWithHub(
 				config.mcpServers = {}
 			}
 
-			if (!config.mcpServers[serverName]) return undefined
+			if (!config.mcpServers[serverName]) return false
 
 			delete config.mcpServers[serverName]
-			await safeWriteJson(configPath, config, { prettyPrint: true })
-			return config.mcpServers
+			// The file watcher would ask again for the project servers that the user refused to start.
+			hub.setProgrammaticUpdateFlag()
+			try {
+				await safeWriteJson(configPath, config, { prettyPrint: true })
+			} finally {
+				hub.scheduleProgrammaticUpdateFlagReset()
+			}
+			return true
 		})
 
-		if (remainingServers) {
-			// Update server connections with the correct source
-			await hub.updateServerConnections(remainingServers, serverSource)
+		if (isDeleted) {
+			// Leave the other servers alone: the file can contain some that the user refused to start
+			await hub.deleteConnection(serverName, serverSource)
+			await hub.notifyWebviewOfServerChanges()
 
 			vscode.window.showInformationMessage(t("mcp:info.server_deleted", { serverName }))
 		} else {

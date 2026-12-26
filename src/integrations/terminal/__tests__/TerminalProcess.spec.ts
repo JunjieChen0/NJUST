@@ -94,6 +94,39 @@ describe("TerminalProcess", () => {
 			expect(terminalProcess.isHot).toBe(false)
 		})
 
+		it("recognizes a start marker that is split across two chunks", async () => {
+			let output: string | undefined
+			terminalProcess.on("completed", (value) => (output = value))
+			mockStream = (async function* () {
+				yield "\x1b]633;"
+				yield "C\x07Hello\n"
+				yield "\x1b]633;D\x07"
+				terminalProcess.emit("shell_execution_complete", { exitCode: 0 })
+			})()
+
+			const runPromise = terminalProcess.run("test command")
+			terminalProcess.emit("stream_available", mockStream)
+			await runPromise
+
+			expect(output).toBe("Hello\n")
+		})
+
+		it("removes cursor save and restore sequences", async () => {
+			let output: string | undefined
+			terminalProcess.on("completed", (value) => (output = value))
+			mockStream = (async function* () {
+				yield "\x1b]633;C\x07\x1b[sHello\x1b[u\n"
+				yield "\x1b]633;D\x07"
+				terminalProcess.emit("shell_execution_complete", { exitCode: 0 })
+			})()
+
+			const runPromise = terminalProcess.run("test command")
+			terminalProcess.emit("stream_available", mockStream)
+			await runPromise
+
+			expect(output).toBe("Hello\n")
+		})
+
 		it("handles terminals without shell integration", async () => {
 			// Temporarily suppress the expected console.warn for this test
 			const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(function () {})

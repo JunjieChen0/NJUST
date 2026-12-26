@@ -91,7 +91,10 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 					}
 				}
 			})
-			this.initPromise = this.initializeClient()
+			// getClient() tries again when a request needs the client, and reports the failure then.
+			this.initPromise = this.initializeClient().catch((error) => {
+				logger.debug("VsCodeLm", "Initial client creation failed:", error)
+			})
 		} catch (error) {
 			// Ensure cleanup if constructor fails
 			this.dispose()

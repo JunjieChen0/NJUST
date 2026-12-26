@@ -129,8 +129,8 @@ export async function consumeApiStream(config: ConsumeStreamConfig): Promise<Str
 			cacheWrites: cacheWriteTokens,
 			cacheReads: cacheReadTokens,
 			cost: totalCost ?? costResult.totalCost,
-			cancelReason,
-			streamingFailedMessage,
+			// Usage found after the stream was cancelled must not erase why it stopped.
+			...(cancelReason ? { cancelReason, streamingFailedMessage } : {}),
 		} satisfies import("@njust-ai/types").ClineApiReqInfo)
 	}
 

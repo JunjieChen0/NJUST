@@ -53,7 +53,7 @@ function firstExisting(paths: string[]): string | undefined {
 }
 
 /**
- * Discover TeX Live Windows `bin\win32` latexmk (e.g. C:\texlive\2024\bin\win32\latexmk.exe).
+ * Discover TeX Live on Windows: `bin\windows` since 2023, `bin\win32` before.
  */
 function findTexliveWin32(tool: "latexmk.exe" | "pdflatex.exe"): string | undefined {
 	if (!isWin) return undefined
@@ -67,8 +67,10 @@ function findTexliveWin32(tool: "latexmk.exe" | "pdflatex.exe"): string | undefi
 				.sort()
 				.reverse()
 			for (const y of years) {
-				const candidate = path.join(root, y, "bin", "win32", tool)
-				if (fs.existsSync(candidate)) return candidate
+				const candidate = firstExisting(
+					["windows", "win32"].map((platform) => path.join(root, y, "bin", platform, tool)),
+				)
+				if (candidate) return candidate
 			}
 		} catch {
 			// intentionally ignored: directory listing may fail

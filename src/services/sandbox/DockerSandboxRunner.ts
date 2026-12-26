@@ -53,6 +53,7 @@ import type { DockerStatus } from "./SandboxPolicy"
 import { detectWindowsSpecificCommand } from "./commandCompatibility"
 import { ConcurrencyGate } from "./ConcurrencyGate"
 import { BoundedOutput } from "./BoundedOutput"
+import { isMissingContainerError, isProcessAlive } from "./dockerState"
 
 const execFileAsync = promisify(execFile)
 
@@ -62,17 +63,6 @@ const LABEL_PREFIX = "njust-ai.sandbox"
 /** Generate a unique instance ID for this extension window/process. */
 function generateInstanceId(): string {
 	return `${process.pid}-${Date.now().toString(36)}`
-}
-
-/** Check if a process with the given PID is still alive. */
-function isProcessAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0)
-		return true
-	} catch (error) {
-		logger.debug("DockerSandboxRunner", "Process is not alive", { pid, error })
-		return false
-	}
 }
 
 /** Timeout for Docker CLI commands (detect, create, rm). */
@@ -613,6 +603,11 @@ export class DockerSandboxRunner implements CommandRunner {
 				(executionError instanceof CommandTimeoutError || executionError instanceof CommandCancelledError)
 			) {
 				await this.evictAndRemoveContainer(key, container.containerId, executionError)
+			}
+
+			// For example deleted outside the extension: replace it on the next run.
+			if (container && executionError instanceof ContainerStartFailedError) {
+				this.unusableContainers.add(container.containerId)
 			}
 
 			if (
@@ -1207,7 +1202,7 @@ export class DockerSandboxRunner implements CommandRunner {
 			)
 			return stdout.trim() === "false"
 		} catch (error) {
-			if (this.isMissingContainerError(error)) return true
+			if (isMissingContainerError(error)) return true
 			logger.warn("DockerSandboxRunner", "Unable to verify container stopped", {
 				containerId: containerId.slice(0, 12),
 				error,
@@ -1221,7 +1216,6 @@ export class DockerSandboxRunner implements CommandRunner {
 			await this.removeContainer(containerId)
 			return true
 		} catch (error) {
-			if (this.isMissingContainerError(error)) return true
 			logger.warn("DockerSandboxRunner", "Unable to remove aborted container creation", {
 				containerId: containerId.slice(0, 12),
 				error,
@@ -1230,18 +1224,18 @@ export class DockerSandboxRunner implements CommandRunner {
 		}
 	}
 
-	private isMissingContainerError(error: unknown): boolean {
-		const detail = error as { message?: string; stderr?: string }
-		return /no such (?:container|object)/i.test(`${detail.message ?? ""}\n${detail.stderr ?? ""}`)
-	}
-
 	/**
 	 * Remove a container forcefully.
 	 */
 	private async removeContainer(containerId: string): Promise<void> {
-		await execFileAsync("docker", ["rm", "-f", containerId], {
-			timeout: DOCKER_CLI_TIMEOUT_MS,
-		})
+		try {
+			await execFileAsync("docker", ["rm", "-f", containerId], {
+				timeout: DOCKER_CLI_TIMEOUT_MS,
+			})
+		} catch (error) {
+			if (!isMissingContainerError(error)) throw error
+			logger.debug("DockerSandboxRunner", "Container was already removed", { containerId, error })
+		}
 		logger.info("DockerSandboxRunner", "container_removed", {
 			containerId: containerId.slice(0, 12),
 		})

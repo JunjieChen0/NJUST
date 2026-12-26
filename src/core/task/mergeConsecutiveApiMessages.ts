@@ -35,8 +35,8 @@ export function mergeConsecutiveApiMessages(messages: ApiMessage[], options?: { 
 			prev.role === msg.role &&
 			mergeRoles.has(msg.role) &&
 			// Allow merging regular messages into a summary (API-only shaping),
-			// but never merge a summary into something else.
-			!msg.isSummary &&
+			// but never merge a summary into something other than an earlier summary.
+			(!msg.isSummary || prev.isSummary) &&
 			!prev.isTruncationMarker &&
 			!msg.isTruncationMarker
 

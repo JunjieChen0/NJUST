@@ -1,46 +1,86 @@
 /**
  * Pure helpers for extracting Cangjie import package prefixes from source text.
- * Shared by prompt context and symbol index (no vscode dependency).
+ * Used for prompt context (no vscode dependency).
  */
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 
-const IMPORT_REGEX = /^\s*import\s+([\w.]+)\.\*?\s*$/gm
-const IMPORT_BRACE_REGEX = /^\s*import\s+([\w.]+)\s*(?=\{)/gm
-const FROM_IMPORT_REGEX = /^\s*from\s+([\w.]+)\s+import\s+/gm
+/** `import a.b.*`, `import a.B as C`, `import a.b.{C, d.*}`, `import {a.b.C, d.*}`, each with an optional access modifier. */
+const IMPORT_RE =
+	/^[ \t]*(?:(?:public|protected|internal|private)[ \t]+)?import[ \t]+(?:([\w.]+(?:\*)?)[ \t]*)?(\{[^}]*\}|as[ \t]+\w+)?/gm
+const FROM_IMPORT_RE = /^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+/gm
 
-/** Package prefixes like `std.io`, `foo.bar` (no trailing dot). */
-export function extractCangjieImportPackagePrefixes(content: string): string[] {
-	const imports: string[] = []
-	let match: RegExpExecArray | null
+const PACKAGE_RE = /^\s*(?:(?:public|protected|internal)\s+)?(?:macro\s+)?package\s+([\w.]+)/m
 
-	IMPORT_REGEX.lastIndex = 0
-	while ((match = IMPORT_REGEX.exec(content)) !== null) {
-		imports.push(match[1]!)
-	}
+/** The package a file declares, ignoring comments and strings. */
+export function extractCangjiePackageName(content: string): string | undefined {
+	return maskCangjieSource(content).match(PACKAGE_RE)?.[1]
+}
 
-	IMPORT_BRACE_REGEX.lastIndex = 0
-	while ((match = IMPORT_BRACE_REGEX.exec(content)) !== null) {
-		imports.push(match[1]!.replace(/\.+$/, ""))
-	}
+/** Packages a dotted path may refer to: whether `a.b.c` names a package or a declaration is not visible here. */
+function packagesOfPath(importPath: string): string[] {
+	if (importPath.endsWith(".*")) return [importPath.slice(0, -2)]
+	const lastDot = importPath.lastIndexOf(".")
+	if (lastDot === -1) return [importPath]
+	const parent = importPath.slice(0, lastDot)
+	const isTypeName = /^[A-Z]/.test(importPath.slice(lastDot + 1))
+	return isTypeName ? [parent] : [importPath, ...(parent === "std" ? [] : [parent])]
+}
 
-	FROM_IMPORT_REGEX.lastIndex = 0
-	while ((match = FROM_IMPORT_REGEX.exec(content)) !== null) {
-		imports.push(match[1]!)
-	}
+/** The items of a group such as `{a.B, c.* , D as E}`; `alias` includes the word `as`. */
+function parseImportGroup(braces: string): Array<{ path: string; alias: string }> {
+	return [...braces.matchAll(/([\w.]+\*?|\*)(\s+as\s+[\w.*]+)?/g)].map(([, path, alias = ""]) => ({
+		path: path!,
+		alias,
+	}))
+}
 
-	return [...new Set(imports)]
+export interface ImportGroupEdit {
+	start: number
+	end: number
+	text: string
 }
 
 /**
- * True if `posixRelPath` (forward slashes) plausibly belongs to package `pkg` (`a.b.c` → `a/b/c`).
- * Avoids substring false positives (e.g. `utils` vs `my_utils`).
+ * Changes group imports such as `import a.{B, C}` and `import {a.B, c.D}`. `mapPath` returns the full
+ * paths that replace one full path. Items that no longer fit the prefix of their group get a line of their own.
  */
-export function posixPathMatchesImportPackage(posixRelPath: string, pkg: string): boolean {
-	const norm = posixRelPath.replace(/\\/g, "/").replace(/^\/+/, "")
-	const needle = pkg.replace(/\./g, "/")
-	if (!needle) return false
-	if (norm === needle) return true
-	if (norm.startsWith(needle + "/")) return true
-	if (norm.includes("/" + needle + "/")) return true
-	if (norm.endsWith("/" + needle)) return true
-	return false
+export function rewriteImportGroups(source: string, mapPath: (path: string) => string[]): ImportGroupEdit[] {
+	const groups = maskCangjieSource(source).matchAll(
+		/^([ \t]*(?:\w+[ \t]+)?import\s+)(?:([\w.]+)\s*\.\s*)?(\{[^}]*\})/gm,
+	)
+	const edits: ImportGroupEdit[] = []
+	for (const { index, 0: whole, 1: lead = "", 2: parent, 3: braces = "" } of groups) {
+		// The indentation can be a comment, which is blank here
+		const keyword = lead.trimStart()
+		const start = index + lead.length - keyword.length
+		const prefix = parent ? `${parent}.` : ""
+		const before = parseImportGroup(braces).map(({ path, alias }) => ({ path: prefix + path, alias }))
+		const after = before.flatMap(({ path, alias }) => mapPath(path).map((mapped) => ({ path: mapped, alias })))
+		if (JSON.stringify(after) === JSON.stringify(before)) continue
+
+		const inGroup = after.filter(({ path }) => path.startsWith(prefix))
+		const items = inGroup.map(({ path, alias }) => path.slice(prefix.length) + alias).join(", ")
+		const lines = [
+			...(items ? [`${keyword}${prefix}{${items}}`] : []),
+			...after.filter((item) => !inGroup.includes(item)).map(({ path, alias }) => `${keyword}${path}${alias}`),
+		]
+		edits.push({ start, end: index + whole.length, text: lines.join("\n") })
+	}
+	return edits
+}
+
+/** Every imported path, such as `a.b.*` or `a.B`; `alias` is empty unless it is renamed. */
+export function extractCangjieImports(source: string): Array<{ path: string; alias: string }> {
+	return [...maskCangjieSource(source).matchAll(IMPORT_RE)].flatMap(([, importPath, rest = ""]) => {
+		if (!rest.startsWith("{")) return importPath ? [{ path: importPath, alias: rest }] : []
+		const prefix = importPath ? `${importPath.replace(/\.+$/, "")}.` : ""
+		return parseImportGroup(rest).map(({ path, alias }) => ({ path: prefix + path, alias }))
+	})
+}
+
+/** Package prefixes like `std.io`, `foo.bar` (no trailing dot). */
+export function extractCangjieImportPackagePrefixes(source: string): string[] {
+	const packages = extractCangjieImports(source).flatMap(({ path }) => packagesOfPath(path))
+	const legacy = [...maskCangjieSource(source).matchAll(FROM_IMPORT_RE)].map((match) => match[1]!)
+	return [...new Set([...packages, ...legacy])]
 }

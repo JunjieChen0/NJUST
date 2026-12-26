@@ -1,5 +1,7 @@
-import * as path from "path"
+import actualPath, * as path from "path"
 import fs from "fs/promises"
+
+import * as vscode from "vscode"
 
 import type { MockedFunction } from "vitest"
 
@@ -51,6 +53,7 @@ vi.mock("../../../utils/pathUtils", () => ({
 
 vi.mock("../../../utils/path", () => ({
 	getReadablePath: vi.fn().mockReturnValue("test/path.txt"),
+	arePathsEqual: (a: string, b: string) => a === b,
 }))
 
 vi.mock("../../diff/stats", () => ({
@@ -64,6 +67,7 @@ vi.mock("../../diff/stats", () => ({
 }))
 
 vi.mock("vscode", () => ({
+	workspace: { textDocuments: [] },
 	window: {
 		showWarningMessage: vi.fn().mockResolvedValue(undefined),
 	},
@@ -296,6 +300,23 @@ describe("editTool", () => {
 	})
 
 	describe("replace_all", () => {
+		it("saves unsaved editor changes before reading the file", async () => {
+			const save = vi.fn().mockResolvedValue(true)
+			const document = {
+				isDirty: true,
+				uri: { scheme: "file", fsPath: actualPath.resolve("/", testFilePath) },
+				save,
+			}
+			const documents = asMock<unknown[]>(vscode.workspace.textDocuments)
+			documents.push(document)
+
+			await executeEditTool()
+			documents.pop()
+
+			expect(save).toHaveBeenCalledTimes(1)
+			expect(save.mock.invocationCallOrder[0]).toBeLessThan(mockedFsReadFile.mock.invocationCallOrder[0]!)
+		})
+
 		it("replaces all occurrences when replace_all is true", async () => {
 			await executeEditTool(
 				{ old_string: "Line", new_string: "Row", replace_all: "true" },
@@ -456,6 +477,16 @@ describe("editTool", () => {
 			expect(mockHandleError).toHaveBeenCalledWith("edit", expect.any(Error))
 			expect(mockTask.diffViewProvider.reset).toHaveBeenCalled()
 		})
+	})
+
+	it.each(["", "old text"])("tells nothing about files outside the workspace (old_string: %j)", async (oldString) => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+
+		const result = await executeEditTool({ old_string: oldString })
+
+		expect(result).toContain("outside workspace")
+		expect(mockedFileExistsAtPath).not.toHaveBeenCalled()
+		expect(mockTask.diffViewProvider.editType).toBeUndefined()
 	})
 
 	describe("file tracking", () => {

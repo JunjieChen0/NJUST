@@ -26,17 +26,20 @@ export async function fetchAnthropicModels(options: ListModelsOptions = {}): Pro
 		if (!Array.isArray(json.data)) throw new SyntaxError("Invalid Anthropic model list")
 		for (const item of json.data) {
 			if (!item || typeof item.id !== "string") continue
+			// The API does not report prompt caching; every Claude model it lists supports it.
+			const supportsPromptCache =
+				item.capabilities?.prompt_cache?.supported ?? (item.id.startsWith("claude-") || undefined)
 			models[item.id] = {
 				maxTokens: item.max_tokens ?? undefined,
 				contextWindow: item.max_input_tokens ?? 200_000,
 				supportsImages: item.capabilities?.image_input?.supported ?? undefined,
-				supportsPromptCache: item.capabilities?.prompt_cache?.supported ?? false,
+				supportsPromptCache: supportsPromptCache ?? false,
 				supportsReasoningBudget: item.capabilities?.thinking?.supported ?? undefined,
 				...(typeof item.deprecated === "boolean" ? { deprecated: item.deprecated } : {}),
 				estimatedFields: [
 					...(item.max_input_tokens ? [] : ["contextWindow"]),
 					...(item.max_tokens ? [] : ["maxTokens"]),
-					...(typeof item.capabilities?.prompt_cache?.supported === "boolean" ? [] : ["supportsPromptCache"]),
+					...(typeof supportsPromptCache === "boolean" ? [] : ["supportsPromptCache"]),
 				],
 				metadataSource: "api",
 				pricingUnknown: true,

@@ -64,83 +64,43 @@ describe("CangjieInlayHintsProvider", () => {
 		expect(result).toEqual([])
 	})
 
-	it("generates type hint for var declaration with type", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([
-			{ kind: "var", name: "x", startLine: 0, signature: "var x: Int = 42" },
-		])
-		const doc = createMockDocument(["var x: Int = 42"])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toHaveLength(1)
-		// Regex captures trailing space: ":\s*(\S[\w<>, ]*)" matches ": Int "
-		expect(result[0].label).toMatch(/^: Int/)
-		expect(result[0].kind).toBe(1) // Type
-		expect(result[0].paddingLeft).toBe(true)
+	async function hintsFor(lines: string[]) {
+		mockParseCangjieDefinitions.mockReturnValue(
+			lines.map((line, i) => {
+				const [, kind, name] = line.match(/(let|var) `?(\w+)/)!
+				return { kind, name, startLine: i, endLine: i }
+			}),
+		)
+		const hints = await provider.provideInlayHints(
+			createMockDocument(lines),
+			{} as any,
+			{ isCancellationRequested: false } as any,
+		)
+		return hints.map((hint) => `${hint.position.line}:${hint.position.character}${String(hint.label)}`)
+	}
+
+	it("shows the type a literal gives to a declaration without one", async () => {
+		expect(
+			await hintsFor([
+				"var count = 42",
+				'let t = "hi"',
+				"let ratio = 1.5 // note",
+				"private var on = true",
+				'let url = "https://a.b"',
+				"let `type` = 1",
+			]),
+		).toEqual(["0:9: Int64", "1:5: String", "2:9: Float64", "3:14: Bool", "4:7: String", "5:10: Int64"])
 	})
 
-	it("generates type hint for let declaration with type", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([
-			{ kind: "let", name: "name", startLine: 0, signature: 'let name: String = "hello"' },
-		])
-		const doc = createMockDocument(['let name: String = "hello"'])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toHaveLength(1)
-		expect(result[0].label).toMatch(/^: String/)
-	})
-
-	it("generates type hint for complex generic type", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([
-			{ kind: "let", name: "map", startLine: 0, signature: "let map: Map<String, Int> = {}" },
-		])
-		const doc = createMockDocument(["let map: Map<String, Int> = {}"])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toHaveLength(1)
-		expect(result[0].label).toMatch(/^: Map<String, Int>/)
-	})
-
-	it("does not generate hint when signature has no type", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([{ kind: "var", name: "x", startLine: 0, signature: "var x = 42" }])
-		const doc = createMockDocument(["var x = 42"])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toEqual([])
-	})
-
-	it("does not generate hint when definition has no signature", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([{ kind: "var", name: "x", startLine: 0 }])
-		const doc = createMockDocument(["var x = 42"])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toEqual([])
-	})
-
-	it("does not generate hint when name not found in line", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([
-			{ kind: "var", name: "nonexistent", startLine: 0, signature: "var nonexistent: Int = 42" },
-		])
-		const doc = createMockDocument(["var x: Int = 42"])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toEqual([])
-	})
-
-	it("generates hints for multiple declarations", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([
-			{ kind: "let", name: "a", startLine: 0, signature: "let a: Int = 1" },
-			{ kind: "let", name: "b", startLine: 1, signature: 'let b: String = "hi"' },
-		])
-		const doc = createMockDocument(["let a: Int = 1", 'let b: String = "hi"'])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toHaveLength(2)
-		expect(result[0].label).toMatch(/^: Int/)
-		expect(result[1].label).toMatch(/^: String/)
-	})
-
-	it("correctly positions hint after variable name", async () => {
-		mockParseCangjieDefinitions.mockReturnValue([
-			{ kind: "let", name: "x", startLine: 0, signature: "let x: Int = 42" },
-		])
-		const doc = createMockDocument(["let x: Int = 42"])
-		const result = await provider.provideInlayHints(doc, {} as any, { isCancellationRequested: false } as any)
-		expect(result).toHaveLength(1)
-		// "let x" -> name "x" starts at index 4, ends at index 5
-		expect(result[0].position.line).toBe(0)
-		expect(result[0].position.character).toBe(5) // after "x"
+	it("does not repeat a written type or guess that of an expression", async () => {
+		expect(
+			await hintsFor([
+				"let x: Int64 = 42",
+				"let y = make(a: 1)",
+				"let z = 1 + 2",
+				'let s = "a" + b("c")',
+				"var w: Bool",
+			]),
+		).toEqual([])
 	})
 })

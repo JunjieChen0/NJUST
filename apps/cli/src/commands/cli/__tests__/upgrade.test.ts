@@ -295,6 +295,77 @@ describe("downloadAndVerify", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true })
 	})
 
+	it.each([
+		["the server reports an error", 500, new Headers()],
+		["the size is wrong", 200, new Headers({ "content-length": "999" })],
+	])("closes the connection when %s", async (_case, status, headers) => {
+		const cancel = vi.fn()
+		const response = new Response(new ReadableStream({ cancel }), { status, headers })
+
+		await expect(
+			downloadAndVerify(
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
+				"a".repeat(64),
+				100,
+				os.tmpdir(),
+				(async () => response) as typeof fetch,
+			),
+		).rejects.toThrow()
+		expect(cancel).toHaveBeenCalled()
+	})
+
+	it.each([
+		["the latest version", (fetchImpl: typeof fetch) => getLatestCliVersion(fetchImpl)],
+		["the manifest", (fetchImpl: typeof fetch) => fetchManifest("0.2.0", fetchImpl)],
+	])("closes the connection when asking for %s fails", async (_case, request) => {
+		const cancel = vi.fn()
+		const response = new Response(new ReadableStream({ cancel }), { status: 502 })
+
+		await expect(request(async () => response)).rejects.toThrow("HTTP 502")
+		expect(cancel).toHaveBeenCalled()
+	})
+
+	it("closes a stalled connection when the file cannot be written", async () => {
+		const cancel = vi.fn()
+		const response = new Response(new ReadableStream({ cancel }))
+
+		await expect(
+			downloadAndVerify(
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
+				"a".repeat(64),
+				100,
+				path.join(os.tmpdir(), "missing-directory-for-test"),
+				(async () => response) as typeof fetch,
+			),
+		).rejects.toThrow("ENOENT")
+		expect(cancel).toHaveBeenCalled()
+	})
+
+	it("rejects when the connection breaks during the download", async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "test-"))
+		let pulls = 0
+		const body = new ReadableStream({
+			pull(controller) {
+				if (pulls++ === 0) controller.enqueue(new TextEncoder().encode("hello"))
+				else controller.error(new Error("connection reset"))
+			},
+		})
+		const response = asMock<Response>({ ok: true, status: 200, body, headers: new Headers() })
+
+		await expect(
+			downloadAndVerify(
+				"https://github.com/JunjieChen0/NJUST/releases/download/cli-v0.2.0/test.tar.gz",
+				"a".repeat(64),
+				100,
+				tmpDir,
+				(async () => response) as typeof fetch,
+			),
+		).rejects.toThrow("connection reset")
+		expect(await fs.readdir(tmpDir)).toEqual([])
+
+		await fs.rm(tmpDir, { recursive: true, force: true })
+	})
+
 	it("rejects when downloaded file size does not match", async () => {
 		const os = await import("os")
 		const fs = await import("fs/promises")

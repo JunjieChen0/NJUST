@@ -4,6 +4,8 @@ import { logger } from "../../../shared/logger"
 
 import type { ITransportStrategy, TransportCallbacks, TransportServerConfig } from "./ITransportStrategy"
 
+const HANDSHAKE_TIMEOUT_MS = 15_000
+
 export class SseTransportStrategy implements ITransportStrategy {
 	readonly type = "sse"
 
@@ -32,19 +34,41 @@ export class SseTransportStrategy implements ITransportStrategy {
 			// indefinite hang when the endpoint is unresponsive.
 			eventSourceInit: {
 				fetch: (url: string | URL, init: RequestInit) => {
-					const headers = new Headers({ ...(init?.headers || {}), ...(config.headers || {}) })
+					// The SDK passes a Headers object, which object spread would silently empty.
+					const headers = new Headers(init?.headers)
+					for (const [key, value] of Object.entries(config.headers ?? {})) {
+						headers.set(key, value)
+					}
 					const controller = new AbortController()
-					const timeoutId = setTimeout(() => controller.abort(), 15_000)
+					const timeoutId = setTimeout(() => controller.abort(), HANDSHAKE_TIMEOUT_MS)
 					return fetch(url, {
 						...init,
 						headers,
-						signal: controller.signal,
+						// Keep the caller's signal: it closes the stream.
+						signal: init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal,
 					}).finally(() => clearTimeout(timeoutId))
 				},
 			},
 		}
 
 		const transport = new SSEClientTransport(new URL(config.url!), sseOptions)
+
+		// The SDK waits for the server's "endpoint" event without a limit, also after the response has begun.
+		const start = transport.start.bind(transport)
+		transport.start = async () => {
+			let timeoutId: NodeJS.Timeout | undefined
+			const timeout = new Promise<never>((_, reject) => {
+				timeoutId = setTimeout(
+					() => reject(new Error(`SSE server "${name}" did not complete the handshake in time`)),
+					HANDSHAKE_TIMEOUT_MS,
+				)
+			})
+			try {
+				await Promise.race([start(), timeout])
+			} finally {
+				clearTimeout(timeoutId)
+			}
+		}
 
 		transport.onerror = async (error) => {
 			logger.error("McpHub", `SSE transport error for "${name}":`, error)

@@ -35,8 +35,15 @@ export class QdrantVectorStore implements IVectorStore {
 	 * Creates a new Qdrant vector store
 	 * @param workspacePath Path to the workspace
 	 * @param url Optional URL to the Qdrant server
+	 * @param embeddingModel Identifies the model that creates the vectors
 	 */
-	constructor(workspacePath: string, url: string, vectorSize: number, apiKey?: string) {
+	constructor(
+		workspacePath: string,
+		url: string,
+		vectorSize: number,
+		apiKey?: string,
+		private readonly embeddingModel?: string,
+	) {
 		// Parse the URL to determine the appropriate QdrantClient configuration
 		const parsedUrl = this.parseQdrantUrl(url)
 
@@ -198,10 +205,12 @@ export class QdrantVectorStore implements IVectorStore {
 					existingVectorSize = 0 // Fallback for unrecognized configuration
 				}
 
-				if (existingVectorSize === this.vectorSize) {
-					created = false // Exists and correct
+				if (existingVectorSize === this.vectorSize && !(await this.wasCreatedByOtherModel())) {
+					// An empty collection is as good as new: it was created by a run that was stopped before
+					// the caller could drop the hashes of the files, which would then never be indexed again.
+					created = collectionInfo.points_count === 0
 				} else {
-					// Exists but wrong vector size, recreate with enhanced error handling
+					// Exists but wrong vector size or vectors of another model, recreate with enhanced error handling
 					created = await this._recreateCollectionWithNewDimension(existingVectorSize)
 				}
 			}
@@ -228,6 +237,15 @@ export class QdrantVectorStore implements IVectorStore {
 				t("embeddings:vectorStore.qdrantConnectionFailed", { qdrantUrl: this.qdrantUrl, errorMessage }),
 			)
 		}
+	}
+
+	/** Vectors of different models cannot be compared, even when they have the same size. */
+	private async wasCreatedByOtherModel(): Promise<boolean> {
+		if (!this.embeddingModel) return false
+		const metadataId = uuidv5("__indexing_metadata__", QDRANT_CODE_BLOCK_NAMESPACE)
+		const [metadata] = await this.client.retrieve(this.collectionName, { ids: [metadataId] })
+		const indexedModel = metadata?.payload?.embedding_model
+		return typeof indexedModel === "string" && indexedModel !== this.embeddingModel
 	}
 
 	/**
@@ -674,6 +692,7 @@ export class QdrantVectorStore implements IVectorStore {
 						payload: {
 							type: "metadata",
 							indexing_complete: true,
+							...(this.embeddingModel && { embedding_model: this.embeddingModel }),
 							completed_at: Date.now(),
 						},
 					},
@@ -706,6 +725,7 @@ export class QdrantVectorStore implements IVectorStore {
 						payload: {
 							type: "metadata",
 							indexing_complete: false,
+							...(this.embeddingModel && { embedding_model: this.embeddingModel }),
 							started_at: Date.now(),
 						},
 					},

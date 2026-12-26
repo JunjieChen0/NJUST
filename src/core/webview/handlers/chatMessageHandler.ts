@@ -17,6 +17,8 @@ import { writePrivateTempFile } from "../../../utils/privateTempFile"
 import { openMention } from "../../mentions"
 import { RooIgnoreController } from "../../ignore/RooIgnoreController"
 import { isPathOutsideWorkspace } from "../../../utils/pathUtils"
+import { resolveRealPathFollowingLinks } from "../../../utils/resolveRealPath"
+import { getStorageBasePath } from "../../../utils/storage"
 import { generateSystemPrompt } from "../generateSystemPrompt"
 import {
 	getWhisperCredentialsFromProviderSettings,
@@ -29,6 +31,7 @@ import { t } from "../../../i18n"
 import { MessageRouter, type MessageHandlerContext } from "./MessageRouter"
 import { resolveIncomingImages } from "./shared-utils"
 import { getErrorMessage } from "../../../shared/error-utils"
+import { logger } from "../../../shared/logger"
 
 export function registerChatHandlers(router: MessageRouter): void {
 	router.register("customInstructions", handleCustomInstructions)
@@ -101,11 +104,26 @@ function handleOpenImage(context: MessageHandlerContext, message: WebviewMessage
 	void openImage(message.text!, { values: message.values })
 }
 
+/** A generated image is shown through a webview URI, so its content has to be read from the file. */
+async function resolveImageDataUri({ dataUri, text: imagePath }: WebviewMessage): Promise<string | undefined> {
+	if (!imagePath || dataUri?.startsWith("data:") || isPathOutsideWorkspace(imagePath)) {
+		return dataUri
+	}
+	try {
+		const content = await fs.readFile(imagePath)
+		return `data:image/${path.extname(imagePath).slice(1)};base64,${content.toString("base64")}`
+	} catch (error) {
+		logger.warn("ChatMessageHandler", `Could not read the image to save: ${imagePath}`, error)
+		return dataUri
+	}
+}
+
 async function handleSaveImage(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	if (message.dataUri) {
-		const matches = message.dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
+	const dataUri = await resolveImageDataUri(message)
+	if (dataUri) {
+		const matches = dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
 		if (!matches) {
-			void saveImage(message.dataUri, vscode.Uri.file(""))
+			void saveImage(dataUri, vscode.Uri.file(""))
 			return
 		}
 		const format = matches[1]
@@ -121,7 +139,7 @@ async function handleSaveImage(context: MessageHandlerContext, message: WebviewM
 			},
 		)
 
-		const savedUri = await saveImage(message.dataUri, defaultUri)
+		const savedUri = await saveImage(dataUri, defaultUri)
 
 		if (savedUri) {
 			await saveLastExportPath(context.provider.contextProxy, "lastImageSavePath", savedUri)
@@ -129,55 +147,66 @@ async function handleSaveImage(context: MessageHandlerContext, message: WebviewM
 	}
 }
 
-function handleOpenFile(context: MessageHandlerContext, message: WebviewMessage): void {
+/** Verification logs and delivery diffs are linked from the chat but stored with the task. */
+async function isVerificationArtifact(context: MessageHandlerContext, filePath: string): Promise<boolean> {
+	const basePath = await getStorageBasePath(context.provider.context.globalStorageUri.fsPath)
+	try {
+		const tasksPath = resolveRealPathFollowingLinks(path.join(basePath, "tasks"))
+		const relativePath = path.relative(tasksPath, resolveRealPathFollowingLinks(path.resolve(filePath)))
+		const [taskId, folder, ...rest] = relativePath.split(path.sep)
+		return (
+			taskId !== ".." &&
+			!path.isAbsolute(relativePath) &&
+			(folder === "verification-logs" || folder === "delivery-diffs") &&
+			rest.length === 1
+		)
+	} catch (error) {
+		logger.debug("ChatMessageHandler", "Could not resolve the path", error)
+		return false
+	}
+}
+
+async function canOpenFile(context: MessageHandlerContext, filePath: string): Promise<boolean> {
+	return !isPathOutsideWorkspace(filePath) || (await isVerificationArtifact(context, filePath))
+}
+
+async function handleOpenFile(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	if (!message.text) return
 	let filePath: string = message.text
 	if (!path.isAbsolute(filePath)) {
 		filePath = path.join(context.getCurrentCwd(), filePath)
 	}
-	if (isPathOutsideWorkspace(filePath)) {
+	if (!(await canOpenFile(context, filePath))) {
 		const errorMessage = `Access denied: Path is outside the workspace: ${filePath}`
 		vscode.window.showErrorMessage(errorMessage)
 		return
 	}
-	void openFile(filePath, message.values as { create?: boolean; content?: string; line?: number })
+	const options = message.values as { create?: boolean; content?: string; line?: number } | undefined
+	// Files outside the workspace are only shown, never created
+	void openFile(filePath, isPathOutsideWorkspace(filePath) ? { ...options, create: false } : options)
 }
 
 async function handleReadFileContent(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider, getCurrentCwd } = context
 	const relPath = message.text || ""
-	if (!relPath) {
+	const reply = (content: string | null, error?: string) =>
 		void provider.postMessageToWebview({
 			type: "fileContent",
-			fileContent: { path: relPath, content: null, error: "No path provided" },
+			fileContent: { path: relPath, content, ...(error && { error }) },
+			...(message.requestId && { requestId: message.requestId }),
 		})
-		return
-	}
+	if (!relPath) return reply(null, "No path provided")
+
 	try {
 		const cwd = getCurrentCwd()
-		if (!cwd) {
-			void provider.postMessageToWebview({
-				type: "fileContent",
-				fileContent: { path: relPath, content: null, error: "No workspace path available" },
-			})
-			return
-		}
+		if (!cwd) return reply(null, "No workspace path available")
+
 		const absPath = path.resolve(cwd, relPath)
-		if (isPathOutsideWorkspace(absPath)) {
-			void provider.postMessageToWebview({
-				type: "fileContent",
-				fileContent: { path: relPath, content: null, error: "Path is outside workspace" },
-			})
-			return
-		}
-		const content = await fs.readFile(absPath, "utf-8")
-		void provider.postMessageToWebview({ type: "fileContent", fileContent: { path: relPath, content } })
+		if (isPathOutsideWorkspace(absPath)) return reply(null, "Path is outside workspace")
+
+		reply(await fs.readFile(absPath, "utf-8"))
 	} catch (err) {
-		const errorMsg = getErrorMessage(err)
-		void provider.postMessageToWebview({
-			type: "fileContent",
-			fileContent: { path: relPath, content: null, error: errorMsg },
-		})
+		reply(null, getErrorMessage(err))
 	}
 }
 

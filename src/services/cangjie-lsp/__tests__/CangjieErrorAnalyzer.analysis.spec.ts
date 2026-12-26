@@ -57,7 +57,7 @@ describe("CangjieErrorAnalyzer - analysis functions", () => {
 
 		it("returns generic directive for unknown errors", () => {
 			const result = getErrorFixDirective("some completely unknown error xyz")
-			expect(result).toContain("grep_search")
+			expect(result).toContain("search_files")
 		})
 	})
 

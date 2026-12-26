@@ -115,5 +115,7 @@
 	"costs": {
 		"own": "Own",
 		"subtasks": "Subtasks"
-	}
+	},
+	"dismiss": "Dismiss",
+	"dismissAndDontShowAgain": "Dismiss and don't show again"
 }

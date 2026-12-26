@@ -21,85 +21,7 @@ import { RooProtectedController } from "../../core/protect/RooProtectedControlle
 import { RooIgnoreController } from "../../core/ignore/RooIgnoreController"
 import type { IPathValidator, IWriteProtector } from "../cloud-agent/interfaces/IPathAccessController"
 import { createPerRequestResourceLimits } from "./ResourceLimitsService"
-
-// ── Token-bucket rate limiter (no external deps) ──────────────────────────
-
-class RateLimiter {
-	private tokens: number
-	private lastRefill: number
-
-	constructor(
-		private maxTokens: number,
-		private refillRate: number,
-	) {
-		this.tokens = maxTokens
-		this.lastRefill = Date.now()
-	}
-
-	tryConsume(): boolean {
-		const now = Date.now()
-		const elapsed = (now - this.lastRefill) / 1000
-		this.tokens = Math.min(this.maxTokens, this.tokens + elapsed * this.refillRate)
-		this.lastRefill = now
-		if (this.tokens >= 1) {
-			this.tokens--
-			return true
-		}
-		return false
-	}
-}
-
-/**
- * Per-IP rate limiter with automatic entry expiration.
- * Each IP gets an independent token bucket. Stale entries (no activity
- * for {@link IP_ENTRY_TTL_MS}) are pruned periodically to prevent
- * unbounded memory growth from scanning attacks.
- */
-class PerIpRateLimiter {
-	private buckets = new Map<string, { limiter: RateLimiter; lastSeen: number }>()
-	private cleanupTimer: ReturnType<typeof setInterval> | null = null
-
-	constructor(
-		private maxTokens: number,
-		private refillRate: number,
-	) {
-		// Prune stale entries every 10 minutes
-		this.cleanupTimer = setInterval(() => this.pruneStale(), 10 * 60 * 1000)
-		// Allow the timer to not prevent process exit
-		if (this.cleanupTimer && typeof this.cleanupTimer === "object" && "unref" in this.cleanupTimer) {
-			this.cleanupTimer.unref()
-		}
-	}
-
-	tryConsume(ip: string): boolean {
-		let entry = this.buckets.get(ip)
-		if (!entry) {
-			entry = { limiter: new RateLimiter(this.maxTokens, this.refillRate), lastSeen: Date.now() }
-			this.buckets.set(ip, entry)
-		}
-		entry.lastSeen = Date.now()
-		return entry.limiter.tryConsume()
-	}
-
-	private pruneStale(): void {
-		const now = Date.now()
-		for (const [ip, entry] of this.buckets) {
-			if (now - entry.lastSeen > IP_ENTRY_TTL_MS) {
-				this.buckets.delete(ip)
-			}
-		}
-	}
-
-	dispose(): void {
-		if (this.cleanupTimer) {
-			clearInterval(this.cleanupTimer)
-			this.cleanupTimer = null
-		}
-		this.buckets.clear()
-	}
-}
-
-const IP_ENTRY_TTL_MS = 30 * 60 * 1000 // 30 minutes — align with session idle TTL
+import { PerIpRateLimiter, RateLimiter } from "./rateLimiter"
 
 interface RooToolsMcpServerOptions {
 	workspacePath: string
@@ -629,18 +551,20 @@ export class RooToolsMcpServer {
 	private async parseBody(req: http.IncomingMessage): Promise<unknown> {
 		return new Promise((resolve, reject) => {
 			const MAX_BODY_SIZE = 10 * 1024 * 1024 // 10MB limit
-			let data = ""
+			const chunks: Buffer[] = []
 			let size = 0
-			req.on("data", (chunk) => {
+			req.on("data", (chunk: Buffer) => {
 				size += chunk.length
 				if (size > MAX_BODY_SIZE) {
 					req.destroy()
 					reject(new Error("Request body too large"))
 					return
 				}
-				data += chunk
+				chunks.push(chunk)
 			})
 			req.on("end", () => {
+				// Decode at once: a character can be split across chunks.
+				const data = Buffer.concat(chunks).toString("utf8")
 				try {
 					resolve(data ? JSON.parse(data) : undefined)
 				} catch {
@@ -910,10 +834,12 @@ export class RooToolsMcpServer {
 				}
 			}
 
+			let isInitialized = false
 			const transport = new StreamableHTTPServerTransport({
 				sessionIdGenerator: () => randomUUID(),
 				onsessioninitialized: (sid) => {
 					// Convert pending slot to formal entry
+					isInitialized = true
 					releasePendingSlot()
 					if (this.stopping) {
 						void transport.close().catch((error) => {
@@ -952,13 +878,17 @@ export class RooToolsMcpServer {
 				const mcpServer = this.createMcpServer(() => transport.sessionId)
 				await mcpServer.connect(transport)
 				await transport.handleRequest(req, res, body)
-			} catch (err) {
-				// Release pending slot if transport setup fails and onsessioninitialized never fired
-				if (!transport.sessionId) {
+			} finally {
+				// The transport can also reject the request with an HTTP error instead of throwing.
+				if (!isInitialized) {
 					releasePendingSlot()
 				}
-				throw err
 			}
+			return
+		}
+
+		if (sessionId) {
+			this.rejectSessionId(sessionId, res)
 			return
 		}
 
@@ -972,11 +902,22 @@ export class RooToolsMcpServer {
 		)
 	}
 
+	/** MCP clients start a new session when they receive 404 for the ID of an expired one. */
+	private rejectSessionId(sessionId: string | undefined, res: http.ServerResponse): void {
+		res.writeHead(sessionId ? 404 : 400, { "Content-Type": "application/json" })
+		res.end(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				error: { code: -32001, message: sessionId ? "Session not found" : "Missing session ID" },
+				id: null,
+			}),
+		)
+	}
+
 	private async handleGet(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
 		const sessionId = req.headers["mcp-session-id"] as string | undefined
 		if (!sessionId || !this.transports.has(sessionId)) {
-			res.writeHead(400, { "Content-Type": "application/json" })
-			res.end(JSON.stringify({ error: "Invalid or missing session ID" }))
+			this.rejectSessionId(sessionId, res)
 			return
 		}
 
@@ -998,8 +939,7 @@ export class RooToolsMcpServer {
 	private async handleDelete(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
 		const sessionId = req.headers["mcp-session-id"] as string | undefined
 		if (!sessionId || !this.transports.has(sessionId)) {
-			res.writeHead(400, { "Content-Type": "application/json" })
-			res.end(JSON.stringify({ error: "Invalid or missing session ID" }))
+			this.rejectSessionId(sessionId, res)
 			return
 		}
 

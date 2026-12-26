@@ -467,10 +467,7 @@ async function handleFlushRouterModels(_context: MessageHandlerContext, message:
 
 async function handleRequestRouterModels(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider } = context
-	const { apiConfiguration: savedConfiguration } = await provider.getState()
-	const apiConfiguration = message.apiConfiguration
-		? providerSettingsSchema.parse(message.apiConfiguration)
-		: savedConfiguration
+	const apiConfiguration = await getRequestedApiConfiguration(context, message)
 	const requestedProvider = typeof message?.values?.provider === "string" ? message.values.provider : undefined
 	const providerFilter = requestedProvider ? toRouterName(requestedProvider) : undefined
 	const shouldRefresh = message?.values?.refresh === true
@@ -490,6 +487,15 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 				"njust-ai": {},
 			}
 
+	const reportFetchError = (routerName: string, error: unknown): void => {
+		void provider.postMessageToWebview({
+			type: "singleRouterModelFetchResponse",
+			success: false,
+			error: error instanceof Error ? error.message : String(error),
+			values: { provider: routerName, requestId },
+		})
+	}
+
 	const getProviderModels = async (options: GetModelsOptions): Promise<ModelRecord> => {
 		const oldProviders = [
 			"openrouter",
@@ -507,7 +513,9 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 				source: "legacy-cache",
 				stale: true,
 			}
-			return shouldRefresh ? refreshModels(options) : getModels(options)
+			return shouldRefresh
+				? refreshModels(options, (error) => reportFetchError(options.provider, error))
+				: getModels(options)
 		}
 
 		const catalog = await resolveProviderCatalog(options.provider, {
@@ -675,12 +683,13 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 		},
 	]
 
+	// The values in the message come from the settings form and may not be saved yet, so they win.
 	const litellmApiKey =
-		apiConfiguration.litellmApiKey ||
-		(typeof message?.values?.litellmApiKey === "string" ? message.values.litellmApiKey : undefined)
+		(typeof message?.values?.litellmApiKey === "string" && message.values.litellmApiKey) ||
+		apiConfiguration.litellmApiKey
 	const litellmBaseUrl =
-		apiConfiguration.litellmBaseUrl ||
-		(typeof message?.values?.litellmBaseUrl === "string" ? message.values.litellmBaseUrl : undefined)
+		(typeof message?.values?.litellmBaseUrl === "string" && message.values.litellmBaseUrl) ||
+		apiConfiguration.litellmBaseUrl
 	if (litellmApiKey && litellmBaseUrl) {
 		if (message?.values?.litellmApiKey || message?.values?.litellmBaseUrl) {
 			await flushModels({ provider: "litellm", apiKey: litellmApiKey, baseUrl: litellmBaseUrl }, true)
@@ -705,15 +714,9 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 		if (result.status === "fulfilled") {
 			routerModels[routerName] = result.value.models
 		} else {
-			const errorMessage = result.reason instanceof Error ? result.reason.message : String(result.reason)
 			logger.error("SettingsMessageHandler", `Error fetching models for ${routerName}:`, result.reason)
 			routerModels[routerName] = {}
-			void provider.postMessageToWebview({
-				type: "singleRouterModelFetchResponse",
-				success: false,
-				error: errorMessage,
-				values: { provider: routerName },
-			})
+			reportFetchError(routerName, result.reason)
 		}
 	})
 
@@ -728,10 +731,17 @@ async function handleRequestRouterModels(context: MessageHandlerContext, message
 	})
 }
 
-async function handleRequestOllamaModels(context: MessageHandlerContext, _message: WebviewMessage): Promise<void> {
+/** The connection being edited in the settings form when the message carries it, else the saved one. */
+async function getRequestedApiConfiguration({ provider }: MessageHandlerContext, message: WebviewMessage) {
+	return message.apiConfiguration
+		? providerSettingsSchema.parse(message.apiConfiguration)
+		: (await provider.getState()).apiConfiguration
+}
+
+async function handleRequestOllamaModels(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider } = context
-	const { apiConfiguration: ollamaApiConfig } = await provider.getState()
 	try {
+		const ollamaApiConfig = await getRequestedApiConfiguration(context, message)
 		const ollamaOptions = {
 			provider: "ollama" as const,
 			baseUrl: ollamaApiConfig.ollamaBaseUrl,
@@ -739,26 +749,26 @@ async function handleRequestOllamaModels(context: MessageHandlerContext, _messag
 		}
 		await flushModels(ollamaOptions, true)
 		const ollamaModels = await getModels(ollamaOptions)
-		if (Object.keys(ollamaModels).length > 0) {
-			void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels })
-		}
+		void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels, requestId: message.requestId })
 	} catch (error) {
 		debugLog("Ollama models fetch failed:", error)
+		// Without an answer the settings page would wait for its timeout and keep showing the last list
+		void provider.postMessageToWebview({ type: "ollamaModels", ollamaModels: {}, requestId: message.requestId })
 	}
 }
 
-async function handleRequestLmStudioModels(context: MessageHandlerContext, _message: WebviewMessage): Promise<void> {
+async function handleRequestLmStudioModels(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
 	const { provider } = context
-	const { apiConfiguration: lmStudioApiConfig } = await provider.getState()
 	try {
+		const lmStudioApiConfig = await getRequestedApiConfiguration(context, message)
 		const lmStudioOptions = { provider: "lmstudio" as const, baseUrl: lmStudioApiConfig.lmStudioBaseUrl }
 		await flushModels(lmStudioOptions, true)
 		const lmStudioModels = await getModels(lmStudioOptions)
-		if (Object.keys(lmStudioModels).length > 0) {
-			void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels })
-		}
+		void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels, requestId: message.requestId })
 	} catch (error) {
 		debugLog("LM Studio models fetch failed:", error)
+		// Without an answer the settings page would wait for its timeout and keep showing the last list
+		void provider.postMessageToWebview({ type: "lmStudioModels", lmStudioModels: {}, requestId: message.requestId })
 	}
 }
 

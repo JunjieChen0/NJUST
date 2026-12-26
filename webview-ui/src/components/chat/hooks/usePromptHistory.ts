@@ -1,4 +1,5 @@
 import { ClineMessage, HistoryItem } from "@njust-ai/types"
+import deepEqual from "fast-deep-equal"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 interface UsePromptHistoryProps {
@@ -71,11 +72,16 @@ export const usePromptHistory = ({
 
 	// Update prompt history when filtered history changes and reset navigation
 	useEffect(() => {
+		// A streaming reply rebuilds the list all the time. Navigation, and the draft it holds,
+		// must survive that as long as the prompts are the same.
+		if (deepEqual(promptHistory, filteredPromptHistory)) {
+			return
+		}
 		setPromptHistory(filteredPromptHistory)
 		// Reset navigation state when switching between history sources
 		setHistoryIndex(-1)
 		setTempInput("")
-	}, [filteredPromptHistory])
+	}, [filteredPromptHistory, promptHistory])
 
 	// Reset history navigation when user types (but not when we're setting it programmatically)
 	const resetOnInputChange = useCallback(() => {

@@ -56,6 +56,7 @@ function createDelegationHost(overrides: Partial<IDelegationHost> = {}): IDelega
 		log: vi.fn(),
 		stack: { pop: vi.fn().mockResolvedValue(undefined) },
 		handleModeSwitch: vi.fn(),
+		restoreTaskModeAndProfile: vi.fn(),
 		createTask: vi.fn(),
 		getTaskWithId: vi.fn(),
 		updateTaskHistory: vi.fn(),
@@ -101,7 +102,14 @@ describe("History resume delegation - parent metadata transitions", () => {
 		const getTaskWithId = vi.fn(async (id: string) => ({
 			historyItem:
 				id === "parent-1"
-					? { id, status: "delegated", awaitingChildId: "child-1", childIds: ["child-1"], task: "Parent" }
+					? {
+							id,
+							status: "delegated",
+							awaitingChildId: "child-1",
+							childIds: ["child-1"],
+							task: "Parent",
+							mode: "ask",
+						}
 					: { id, status: "active", task: "Child" },
 		}))
 		const provider = createDelegationHost({
@@ -136,6 +144,10 @@ describe("History resume delegation - parent metadata transitions", () => {
 			parent.resumeAfterDelegation.mock.invocationCallOrder[0],
 		)
 		expect(parent.isPaused).toBe(false)
+		expect(provider.restoreTaskModeAndProfile).toHaveBeenCalledWith(expect.objectContaining({ mode: "ask" }))
+		expect(parent.waitForTaskLoopIdle.mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(provider.restoreTaskModeAndProfile).mock.invocationCallOrder[0]!,
+		)
 		expect(noteBuildResult).toHaveBeenCalledWith("cjpm build", false, "error: type mismatch")
 	})
 

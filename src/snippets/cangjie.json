@@ -1,21 +1,12 @@
 {
 	"Main Function": {
 		"prefix": "main",
-		"body": [
-			"main(): Int64 {",
-			"\t${0:println(\"Hello, Cangjie!\")}",
-			"\treturn 0",
-			"}"
-		],
+		"body": ["main(): Int64 {", "\t${0:println(\"Hello, Cangjie!\")}", "\treturn 0", "}"],
 		"description": "Main entry point"
 	},
 	"Main Simple": {
 		"prefix": "mainsimple",
-		"body": [
-			"main() {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["main() {", "\t${0}", "}"],
 		"description": "Main entry point (Unit return)"
 	},
 	"Package Declaration": {
@@ -30,29 +21,17 @@
 	},
 	"Function": {
 		"prefix": "func",
-		"body": [
-			"func ${1:name}(${2:param}: ${3:Int64}): ${4:Unit} {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["func ${1:name}(${2:param}: ${3:Int64}): ${4:Unit} {", "\t${0}", "}"],
 		"description": "Function declaration"
 	},
 	"Public Function": {
 		"prefix": "pfunc",
-		"body": [
-			"public func ${1:name}(${2:param}: ${3:Int64}): ${4:Unit} {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["public func ${1:name}(${2:param}: ${3:Int64}): ${4:Unit} {", "\t${0}", "}"],
 		"description": "Public function declaration"
 	},
 	"Generic Function": {
 		"prefix": "gfunc",
-		"body": [
-			"func ${1:name}<${2:T}>(${3:a}: ${2:T}): ${2:T} {",
-			"\t${0:return ${3:a}}",
-			"}"
-		],
+		"body": ["func ${1:name}<${2:T}>(${3:a}: ${2:T}): ${2:T} {", "\t${0:return ${3:a}}", "}"],
 		"description": "Generic function declaration"
 	},
 	"Class": {
@@ -89,12 +68,7 @@
 	},
 	"Abstract Class": {
 		"prefix": "aclass",
-		"body": [
-			"abstract class ${1:ClassName} {",
-			"\tpublic func ${2:method}(): ${3:Unit}",
-			"\t${0}",
-			"}"
-		],
+		"body": ["abstract class ${1:ClassName} {", "\tpublic func ${2:method}(): ${3:Unit}", "\t${0}", "}"],
 		"description": "Abstract class"
 	},
 	"Struct": {
@@ -114,12 +88,7 @@
 	},
 	"Interface": {
 		"prefix": "interface",
-		"body": [
-			"interface ${1:IName} {",
-			"\tfunc ${2:method}(): ${3:Unit}",
-			"\t${0}",
-			"}"
-		],
+		"body": ["interface ${1:IName} {", "\tfunc ${2:method}(): ${3:Unit}", "\t${0}", "}"],
 		"description": "Interface declaration"
 	},
 	"Implement Interface": {
@@ -135,13 +104,7 @@
 	},
 	"Enum": {
 		"prefix": "enum",
-		"body": [
-			"enum ${1:EnumName} {",
-			"\t| ${2:VariantA}",
-			"\t| ${3:VariantB}",
-			"\t${0}",
-			"}"
-		],
+		"body": ["enum ${1:EnumName} {", "\t| ${2:VariantA}", "\t| ${3:VariantB}", "\t${0}", "}"],
 		"description": "Enum declaration"
 	},
 	"Enum with Data": {
@@ -157,13 +120,7 @@
 	},
 	"Extend": {
 		"prefix": "extend",
-		"body": [
-			"extend ${1:TypeName} {",
-			"\tpublic func ${2:method}(): ${3:Unit} {",
-			"\t\t${0}",
-			"\t}",
-			"}"
-		],
+		"body": ["extend ${1:TypeName} {", "\tpublic func ${2:method}(): ${3:Unit} {", "\t\t${0}", "\t}", "}"],
 		"description": "Type extension"
 	},
 	"Extend with Interface": {
@@ -179,21 +136,12 @@
 	},
 	"Property (get)": {
 		"prefix": "prop",
-		"body": [
-			"public prop ${1:name}: ${2:Int64} {",
-			"\tget() { ${0} }",
-			"}"
-		],
+		"body": ["public prop ${1:name}: ${2:Int64} {", "\tget() { ${0} }", "}"],
 		"description": "Read-only property"
 	},
 	"Property (get/set)": {
 		"prefix": "propmut",
-		"body": [
-			"public mut prop ${1:name}: ${2:Int64} {",
-			"\tget() { ${3} }",
-			"\tset(value) { ${0} }",
-			"}"
-		],
+		"body": ["public mut prop ${1:name}: ${2:Int64} {", "\tget() { ${3} }", "\tset(value) { ${0} }", "}"],
 		"description": "Mutable property with getter and setter"
 	},
 	"Let Variable": {
@@ -208,49 +156,27 @@
 	},
 	"If": {
 		"prefix": "if",
-		"body": [
-			"if (${1:condition}) {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["if (${1:condition}) {", "\t${0}", "}"],
 		"description": "If statement"
 	},
 	"If-Else": {
 		"prefix": "ifelse",
-		"body": [
-			"if (${1:condition}) {",
-			"\t${2}",
-			"} else {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["if (${1:condition}) {", "\t${2}", "} else {", "\t${0}", "}"],
 		"description": "If-else statement"
 	},
 	"For-In Loop": {
 		"prefix": "for",
-		"body": [
-			"for (${1:i} in ${2:0..10}) {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["for (${1:i} in ${2:0..10}) {", "\t${0}", "}"],
 		"description": "For-in loop with range"
 	},
 	"For-In Inclusive": {
 		"prefix": "forinc",
-		"body": [
-			"for (${1:i} in ${2:0}..=${3:10}) {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["for (${1:i} in ${2:0}..=${3:10}) {", "\t${0}", "}"],
 		"description": "For-in loop with inclusive range"
 	},
 	"While Loop": {
 		"prefix": "while",
-		"body": [
-			"while (${1:condition}) {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["while (${1:condition}) {", "\t${0}", "}"],
 		"description": "While loop"
 	},
 	"Match": {
@@ -266,23 +192,12 @@
 	},
 	"Match with Where": {
 		"prefix": "matchw",
-		"body": [
-			"match (${1:value}) {",
-			"\tcase ${2:n} where ${3:n > 0} => ${4}",
-			"\tcase _ => ${0}",
-			"}"
-		],
+		"body": ["match (${1:value}) {", "\tcase ${2:n} where ${3:n > 0} => ${4}", "\tcase _ => ${0}", "}"],
 		"description": "Pattern matching with where clause"
 	},
 	"Try-Catch": {
 		"prefix": "try",
-		"body": [
-			"try {",
-			"\t${1}",
-			"} catch (e: ${2:Exception}) {",
-			"\t${0:println(e.message)}",
-			"}"
-		],
+		"body": ["try {", "\t${1}", "} catch (e: ${2:Exception}) {", "\t${0:println(e.message)}", "}"],
 		"description": "Try-catch block"
 	},
 	"Try-Catch-Finally": {
@@ -300,21 +215,12 @@
 	},
 	"Spawn": {
 		"prefix": "spawn",
-		"body": [
-			"spawn { =>",
-			"\t${0}",
-			"}"
-		],
+		"body": ["spawn { =>", "\t${0}", "}"],
 		"description": "Spawn a new thread"
 	},
 	"Spawn with Result": {
 		"prefix": "spawnr",
-		"body": [
-			"let ${1:future} = spawn {",
-			"\t${2}",
-			"}",
-			"let ${3:result} = ${1:future}.get()"
-		],
+		"body": ["let ${1:future} = spawn {", "\t${2}", "}", "let ${3:result} = ${1:future}.get()"],
 		"description": "Spawn thread and get result"
 	},
 	"Lambda": {
@@ -324,11 +230,7 @@
 	},
 	"Lambda (no params)": {
 		"prefix": "lambda0",
-		"body": [
-			"{ =>",
-			"\t${0}",
-			"}"
-		],
+		"body": ["{ =>", "\t${0}", "}"],
 		"description": "Lambda with no parameters"
 	},
 	"Println": {
@@ -371,12 +273,7 @@
 	},
 	"Test Case": {
 		"prefix": "testcase",
-		"body": [
-			"@TestCase",
-			"func ${1:testName}() {",
-			"\t${0:@Assert(1 + 1 == 2)}",
-			"}"
-		],
+		"body": ["@TestCase", "func ${1:testName}() {", "\t${0:@Assert(1 + 1 == 2)}", "}"],
 		"description": "Single test case"
 	},
 	"Test File": {
@@ -399,21 +296,12 @@
 	},
 	"Init": {
 		"prefix": "init",
-		"body": [
-			"public init(${1:param}: ${2:Int64}) {",
-			"\tthis.${1:param} = ${1:param}",
-			"\t${0}",
-			"}"
-		],
+		"body": ["public init(${1:param}: ${2:Int64}) {", "\tthis.${1:param} = ${1:param}", "\t${0}", "}"],
 		"description": "Constructor (init)"
 	},
 	"Synchronized Block": {
 		"prefix": "sync",
-		"body": [
-			"synchronized(${1:lock}) {",
-			"\t${0}",
-			"}"
-		],
+		"body": ["synchronized(${1:lock}) {", "\t${0}", "}"],
 		"description": "Synchronized block"
 	},
 	"Type Alias": {
@@ -423,29 +311,19 @@
 	},
 	"Macro Declaration": {
 		"prefix": "macro",
-		"body": [
-			"public macro ${1:MacroName}(input: Tokens): Tokens {",
-			"\t${0:return input}",
-			"}"
-		],
+		"body": ["public macro ${1:MacroName}(input: Tokens): Tokens {", "\t${0:return input}", "}"],
 		"description": "Macro declaration"
 	},
 	"File Header": {
 		"prefix": "header",
-		"body": [
-			"package ${1:my_app}",
-			"",
-			"import ${2:std.console}.*",
-			"",
-			"${0}"
-		],
+		"body": ["package ${1:my_app}", "", "import ${2:std.console}.*", "", "${0}"],
 		"description": "File header with package and import"
 	},
 	"cjpm.toml Executable": {
 		"prefix": "cjpmexe",
 		"body": [
 			"[package]",
-			"cjc-version = \"${1:0.55.3}\"",
+			"cjc-version = \"${1:1.0.5}\"",
 			"name = \"${2:my_app}\"",
 			"version = \"${3:1.0.0}\"",
 			"output-type = \"executable\"",
@@ -461,10 +339,10 @@
 		"prefix": "cjpmlib",
 		"body": [
 			"[package]",
-			"cjc-version = \"${1:0.55.3}\"",
+			"cjc-version = \"${1:1.0.5}\"",
 			"name = \"${2:my_lib}\"",
 			"version = \"${3:1.0.0}\"",
-			"output-type = \"staticlib\"",
+			"output-type = \"static\"",
 			"src-dir = \"src\"",
 			"target-dir = \"target\""
 		],
@@ -474,17 +352,20 @@
 		"prefix": "httpserver",
 		"body": [
 			"import std.net.*",
-			"import std.io.*",
-			"import std.console.*",
 			"",
 			"main(): Int64 {",
-			"\tlet server = ServerSocket(${1:8080})",
-			"\tprintln(\"Listening on port ${1:8080}…\")",
+			"\tlet server = TcpServerSocket(bindAt: ${1:8080})",
+			"\tserver.bind()",
+			"\tprintln(\"Listening on port ${1:8080}\")",
 			"\twhile (true) {",
 			"\t\tlet client = server.accept()",
 			"\t\tspawn {",
-			"\t\t\t${0:// handle client}",
-			"\t\t\tclient.close()",
+			"\t\t\ttry (connection = client) {",
+			"\t\t\t\tlet request = Array<Byte>(4096, repeat: 0)",
+			"\t\t\t\tconnection.read(request)",
+			"\t\t\t\tlet body = ${0:\"Hello, Cangjie!\"}",
+			"\t\t\t\tconnection.write(\"HTTP/1.1 200 OK\\r\\nContent-Length: \\${body.size}\\r\\nConnection: close\\r\\n\\r\\n\\${body}\".toArray())",
+			"\t\t\t}",
 			"\t\t}",
 			"\t}",
 			"\treturn 0",
@@ -495,18 +376,14 @@
 	"CLI Tool": {
 		"prefix": "clitool",
 		"body": [
-			"import std.console.*",
-			"import std.env.*",
-			"",
-			"main(): Int64 {",
-			"\tlet args = getArgs()",
-			"\tif (args.size < 2) {",
+			"main(args: Array<String>): Int64 {",
+			"\tif (args.isEmpty()) {",
 			"\t\tprintln(\"Usage: ${1:mytool} <command>\")",
 			"\t\treturn 1",
 			"\t}",
-			"\tmatch (args[1]) {",
+			"\tmatch (args[0]) {",
 			"\t\tcase \"help\" => println(\"${1:mytool} - help\")",
-			"\t\tcase _ => println(\"Unknown: \\\\(args[1])\")",
+			"\t\tcase command => println(\"Unknown: \\${command}\")",
 			"\t}",
 			"\treturn 0",
 			"}"
@@ -518,12 +395,16 @@
 		"body": [
 			"import std.sync.*",
 			"",
-			"let ${1:mutex} = ReentrantMutex()",
-			"var ${2:counter} = 0",
+			"class ${1:Counter} {",
+			"\tprivate let mutex = Mutex()",
+			"\tprivate var ${2:value} = 0",
 			"",
-			"${1:mutex}.lock()",
-			"${2:counter}++",
-			"${1:mutex}.unlock()"
+			"\tpublic func ${3:increment}(): Unit {",
+			"\t\tsynchronized(mutex) {",
+			"\t\t\t${2:value}++${0}",
+			"\t\t}",
+			"\t}",
+			"}"
 		],
 		"description": "Mutex-protected shared state"
 	},
@@ -533,12 +414,14 @@
 			"import std.fs.*",
 			"import std.io.*",
 			"",
-			"let file = File(\"${1:path/to/file}\", OpenOption.Open(true, false))",
-			"let reader = BufferedReader(file)",
-			"while (let line = reader.readLine()) {",
-			"\t${0:println(line)}",
-			"}",
-			"reader.close()"
+			"func ${1:printLines}(path: String): Unit {",
+			"\ttry (file = File(path, OpenMode.Read)) {",
+			"\t\tlet reader = StringReader(file)",
+			"\t\twhile (let Some(line) <- reader.readln()) {",
+			"\t\t\t${0:println(line)}",
+			"\t\t}",
+			"\t}",
+			"}"
 		],
 		"description": "Read file line by line"
 	},
@@ -547,10 +430,12 @@
 		"body": [
 			"import std.collection.*",
 			"",
-			"var ${1:map} = HashMap<${2:String}, ${3:Int64}>()",
-			"${1:map}[\"${4:key}\"] = ${5:0}",
-			"for ((k, v) in ${1:map}) {",
-			"\t${0:println(\"\\\\(k): \\\\(v)\")}",
+			"func ${1:printEntries}(): Unit {",
+			"\tlet map = HashMap<${2:String}, ${3:Int64}>()",
+			"\tmap.add(${4:\"key\"}, ${5:0})",
+			"\tfor ((key, value) in map) {",
+			"\t\t${0:println(\"\\${key\\}: \\${value\\}\")}",
+			"\t}",
 			"}"
 		],
 		"description": "HashMap creation and iteration"
@@ -559,17 +444,14 @@
 		"prefix": "singleton",
 		"body": [
 			"class ${1:Singleton} {",
-			"\tprivate static var _instance: ?${1:Singleton} = None",
+			"\tprivate static let INSTANCE = ${1:Singleton}()",
+			"",
 			"\tprivate init() {}",
 			"",
-			"\tstatic func getInstance(): ${1:Singleton} {",
-			"\t\tif (let inst = _instance) {",
-			"\t\t\treturn inst",
-			"\t\t}",
-			"\t\tlet inst = ${1:Singleton}()",
-			"\t\t_instance = inst",
-			"\t\treturn inst",
+			"\tpublic static func getInstance(): ${1:Singleton} {",
+			"\t\treturn INSTANCE",
 			"\t}",
+			"\t${0}",
 			"}"
 		],
 		"description": "Thread-safe singleton pattern"

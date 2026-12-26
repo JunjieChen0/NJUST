@@ -24,6 +24,7 @@ vi.mock("vscode", () => ({
 	},
 	workspace: {
 		workspaceFolders: [],
+		textDocuments: [],
 		onDidSaveTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
 		getWorkspaceFolder: vi.fn(),
 		createFileSystemWatcher: vi.fn().mockReturnValue({
@@ -162,7 +163,7 @@ import {
 	recordLearnedFix,
 	recordLearnedFailure,
 } from "../../../core/prompts/sections/cangjie-context"
-import { analyzeCompileOutput } from "../CangjieErrorAnalyzer"
+import { normalizeErrorPattern, analyzeCompileOutput } from "../CangjieErrorAnalyzer"
 import { safeUnlink } from "../safeUnlink"
 
 describe("CangjieCompileGuard", () => {
@@ -295,6 +296,18 @@ describe("CangjieCompileGuard", () => {
 			expect(result.errorLocations[0]).toEqual({ file: "src/main.cj", line: 10, col: 5 })
 			expect(result.errorLocations[1]).toEqual({ file: "src/util.cj", line: 20, col: 3 })
 			expect(result.errorCount).toBe(2)
+		})
+
+		it("does not report warnings of a failed build as errors", async () => {
+			const stderr = "warning: unused variable:'a'\n ==> a.cj:1:1:\n\nerror: mismatched types\n ==> b.cj:2:2:\n"
+			// Node.js repeats stderr in the message
+			const err = Object.assign(new Error(`Command failed: cjpm build\n${stderr}`), { stdout: "", stderr })
+			mockExecFile.mockRejectedValueOnce(err)
+
+			const result = await (guard as any).execBuild("/usr/bin/cjpm", ["build"], "/ws")
+
+			expect(result.errorLocations).toEqual([{ file: "b.cj", line: 2, col: 2 }])
+			expect(normalizeErrorPattern).toHaveBeenLastCalledWith("mismatched types")
 		})
 
 		it("stores normalized error messages in lastErrors map on failure", async () => {
@@ -533,6 +546,28 @@ describe("CangjieCompileGuard", () => {
 			expect(result.formatted).toBe(true)
 			expect(result.output).toBe("File formatted")
 			expect(fs.writeFileSync).toHaveBeenCalledWith("/test/file.cj", "formatted code", "utf-8")
+		})
+
+		it("does not overwrite a file that changed while cjfmt ran", async () => {
+			mockExecFile.mockResolvedValue({ stdout: "", stderr: "" })
+			vi.mocked(fs.existsSync).mockReturnValue(true)
+			let sourceReads = 0
+			vi.mocked(fs.readFileSync).mockImplementation((p: any) =>
+				String(p).includes("cjfmt_guard_") ? "formatted" : `source ${sourceReads++}`,
+			)
+
+			expect((await guard.formatFile("/test/file.cj")).formatted).toBe(false)
+
+			vi.mocked(fs.readFileSync).mockImplementation((p: any) =>
+				String(p).includes("cjfmt_guard_") ? "formatted" : "source",
+			)
+			vi.mocked(vscode.workspace as any).textDocuments = [{ fileName: "/test/file.cj", isDirty: true }]
+			try {
+				expect((await guard.formatFile("/test/file.cj")).formatted).toBe(false)
+			} finally {
+				vi.mocked(vscode.workspace as any).textDocuments = []
+			}
+			expect(fs.writeFileSync).not.toHaveBeenCalled()
 		})
 
 		it("returns formatted false when file is already formatted", async () => {
@@ -824,45 +859,6 @@ describe("CangjieCompileGuard", () => {
 
 			await (guard2 as any).runDebouncedPostSavePipeline("/ws")
 			expect(onBuild).toHaveBeenCalledWith({ cwd: "/ws", docUri: { fsPath: "/ws/src/main.cj" } })
-		})
-	})
-
-	// ── formatDirtyCangjieFiles ──
-
-	describe("formatDirtyCangjieFiles", () => {
-		it("returns 0 when no editors are open", async () => {
-			vi.mocked(vscode.window as any).visibleTextEditors = []
-			const count = await guard.formatDirtyCangjieFiles()
-			expect(count).toBe(0)
-		})
-
-		it("skips non-cangjie files", async () => {
-			vi.mocked(vscode.window as any).visibleTextEditors = [
-				{
-					document: {
-						languageId: "typescript",
-						fileName: "test.ts",
-						isDirty: true,
-					},
-				},
-			]
-			const count = await guard.formatDirtyCangjieFiles()
-			expect(count).toBe(0)
-			expect(mockExecFile).not.toHaveBeenCalled()
-		})
-
-		it("skips clean (non-dirty) cangjie files", async () => {
-			vi.mocked(vscode.window as any).visibleTextEditors = [
-				{
-					document: {
-						languageId: "cangjie",
-						fileName: "test.cj",
-						isDirty: false,
-					},
-				},
-			]
-			const count = await guard.formatDirtyCangjieFiles()
-			expect(count).toBe(0)
 		})
 	})
 

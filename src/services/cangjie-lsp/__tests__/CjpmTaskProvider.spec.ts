@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 vi.mock("vscode", () => ({
 	tasks: {
@@ -57,9 +57,13 @@ vi.mock("fs", async () => {
 })
 
 vi.mock("../cangjieToolUtils", () => ({
+	buildCangjieToolEnv: vi.fn().mockReturnValue({}),
 	resolveCangjieToolPath: vi.fn().mockReturnValue(undefined),
 }))
 
+import * as fs from "fs"
+import * as vscode from "vscode"
+import { resolveCangjieToolPath } from "../cangjieToolUtils"
 import { CjpmTaskProvider } from "../CjpmTaskProvider"
 
 describe("CjpmTaskProvider", () => {
@@ -90,6 +94,40 @@ describe("CjpmTaskProvider", () => {
 			const task = { definition: { type: "cjpm", command: "build" }, scope: undefined } as any
 			const result = provider.resolveTask(task)
 			expect(result).toBeUndefined()
+		})
+	})
+
+	describe("with an installed cjpm", () => {
+		const folder = { uri: { fsPath: "/ws" }, name: "ws", index: 0 }
+
+		beforeEach(() => {
+			vi.mocked(resolveCangjieToolPath).mockReturnValue("/sdk/cjpm")
+		})
+
+		afterEach(() => {
+			vi.mocked(resolveCangjieToolPath).mockReturnValue(undefined)
+			vi.mocked(fs.existsSync).mockReturnValue(false)
+			;(vscode.workspace as any).workspaceFolders = []
+		})
+
+		it("names tasks so that `cjpm: build` finds them", async () => {
+			;(vscode.workspace as any).workspaceFolders = [folder]
+			vi.mocked(fs.existsSync).mockReturnValue(true)
+			const tasks = await provider.provideTasks()
+			const labels = tasks.map((task) => `${task.source}: ${task.name}`)
+			expect(labels).toEqual(expect.arrayContaining(["cjpm: build", "cjpm: build (debug)", "cjpm: test"]))
+		})
+
+		it("keeps the definition object, which VS Code requires", () => {
+			const definition = { type: "cjpm", command: "build", args: ["-g"] }
+			const task = { definition, scope: folder, name: "mine" } as any
+			expect(provider.resolveTask(task)?.definition).toBe(definition)
+		})
+
+		it("runs a workspace-scoped task in the first folder", () => {
+			;(vscode.workspace as any).workspaceFolders = [folder]
+			const task = { definition: { type: "cjpm", command: "build" }, scope: 2, name: "mine" } as any
+			expect(provider.resolveTask(task)?.scope).toBe(folder)
 		})
 	})
 

@@ -1,4 +1,5 @@
-import { render, screen } from "@/utils/test-utils"
+import { fireEvent, render, screen } from "@/utils/test-utils"
+import { vscode } from "@src/utils/vscode"
 
 import MarkdownBlock from "../MarkdownBlock"
 
@@ -15,6 +16,32 @@ vi.mock("@src/context/ExtensionStateContext", () => ({
 }))
 
 describe("MarkdownBlock", () => {
+	it.each([
+		["src/a.ts", "./src/a.ts", undefined],
+		["a.ts:12", "./a.ts", { line: 12 }],
+		["D:/work/a.ts:3", "D:/work/a.ts", { line: 3 }],
+		["D:\\work\\a.ts", "D:\\work\\a.ts", undefined],
+		["file:///D:/work/a.ts", "D:/work/a.ts", undefined],
+		["file:///d%3A/work/a.ts", "d:/work/a.ts", undefined],
+		["FILE:///D:/work/a.ts", "D:/work/a.ts", undefined],
+		["src\\a.ts:12", "./src\\a.ts", { line: 12 }],
+		["file:///home/a.ts", "/home/a.ts", undefined],
+		["file:///d%3A/My%20Project/a.ts", "d:/My Project/a.ts", undefined],
+		["D:/我的项目/a.ts:3", "D:/我的项目/a.ts", { line: 3 }],
+	])("opens the local file behind the link %s", (link, text, values) => {
+		vi.mocked(vscode.postMessage).mockClear()
+		render(<MarkdownBlock markdown={`[code](${link})`} />)
+		fireEvent.click(screen.getByText("code"))
+		expect(vscode.postMessage).toHaveBeenCalledWith({ type: "openFile", text, values })
+	})
+
+	it.each(["javascript:alert(1)", "mailto:a@example.com", "#heading"])("does not open %s as a file", (link) => {
+		vi.mocked(vscode.postMessage).mockClear()
+		render(<MarkdownBlock markdown={`[code](${link})`} />)
+		fireEvent.click(screen.getByText("code"))
+		expect(vscode.postMessage).not.toHaveBeenCalled()
+	})
+
 	it("should correctly handle URLs with trailing punctuation", async () => {
 		const markdown = "Check out this link: https://example.com."
 		const { container } = render(<MarkdownBlock markdown={markdown} />)

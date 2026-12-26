@@ -13,6 +13,10 @@ describe("matchCjcErrorPattern", () => {
 		expect(result!.category).toBe("类型不匹配")
 	})
 
+	it("does not take the expected type of a mismatch for a syntax error", () => {
+		expect(matchCjcErrorPattern("expected 'Int64', found 'Struct-String'")?.category).not.toBe("语法解析错误")
+	})
+
 	it("returns null for plain English text without error patterns", () => {
 		const result = matchCjcErrorPattern("everything compiled successfully")
 		expect(result).toBeNull()
@@ -22,6 +26,47 @@ describe("matchCjcErrorPattern", () => {
 		const result = matchCjcErrorPattern("foreign function 'malloc' not found in linked library")
 		expect(result).toBeDefined()
 		expect(result!.category).toBe("FFI 链接/声明")
+	})
+})
+
+describe("messages printed by cjc 1.0", () => {
+	it.each([
+		["mismatched types", "类型不匹配"],
+		["'append' is not a member of class 'ArrayList<Int64>'", "成员不存在"],
+		["cannot use mutable function on immutable value", "mut 函数限制"],
+		["cannot assign to immutable value", "不可变变量赋值"],
+		["value type recursive detected: 'N->N'", "递归结构体"],
+		["lambda capturing mutable variables needs to be called directly", "spawn 捕获可变引用"],
+		["call to 'super' must be first expression in constructor of class 'B'", "init 初始化顺序错误"],
+		["the uninitialized member variable 'x' is not initialized in the constructor of class", "变量未初始化"],
+		["extra argument given for parameter list '(Int64)' in call", "函数参数数量错误"],
+		["'redef' cannot be used to modify an instance 'function'", "redef/override 混淆"],
+		["super class 'A' is not inheritable", "父类不可继承"],
+		["can not access field 'x'", "访问控制（精确）"],
+		["invalid binary operator '+' on type 'Int32' and 'Int64'", "运算符未重载"],
+		["unclosed delimiter: '('", "语法解析错误"],
+		["expected ')' here", "语法解析错误"],
+		["expected '<NL>' here", "语法解析错误"],
+	])("%s", (message, category) => {
+		expect(matchCjcErrorPattern(message)?.category).toBe(category)
+	})
+
+	it("judges the message, not the quoted source line or a warning next to the error", () => {
+		const output = [
+			"warning: unused variable:'b'",
+			" ==> src/main.cj:2:5:",
+			"  | ",
+			"2 |     let b = 1",
+			"  |         ^ unused variable",
+			"  | ",
+			"error: undeclared identifier 'foo'",
+			" ==> src/main.cj:3:21:",
+			"  | ",
+			'3 |     let s: String = "${foo}" // private',
+			"  |                        ^^^ ",
+		].join("\n")
+
+		expect(getMatchingCjcPatternsByCategory(output).map((p) => p.category)).toEqual(["未找到符号"])
 	})
 })
 

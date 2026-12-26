@@ -31,6 +31,7 @@ function isPrivateIPv4(ip: string): boolean {
 	if (a === 10) return true
 	if (a === 127) return true
 	if (a === 0) return true
+	if (a === 100 && b >= 64 && b <= 127) return true // carrier-grade NAT, also used by VPNs and cloud metadata
 	if (a === 169 && b === 254) return true
 	if (a === 172 && b >= 16 && b <= 31) return true
 	if (a === 192 && b === 168) return true
@@ -45,15 +46,21 @@ function isBlockedIPv6(ip: string): boolean {
 	if ((Number.parseInt(normalized.split(":")[0]!, 16) & 0xffc0) === 0xfe80) return true // fe80::/10
 	if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true // unique-local
 	if (normalized.startsWith("ff")) return true // multicast
-	if (normalized.startsWith("::ffff:")) {
-		const words = normalized
-			.slice(7)
-			.split(":")
-			.map((word) => Number.parseInt(word, 16))
-		if (words.length === 2)
-			return isPrivateIPv4([words[0]! >>> 8, words[0]! & 255, words[1]! >>> 8, words[1]! & 255].join("."))
+	// IPv4 addresses inside IPv6: IPv4-mapped and NAT64
+	const words = expandIPv6(normalized)
+	const prefix = words.slice(0, 6).join(":")
+	if (prefix === "0:0:0:0:0:ffff" || prefix === "64:ff9b:0:0:0:0") {
+		const [high, low] = words.slice(6).map((word) => Number.parseInt(word, 16)) as [number, number]
+		return isPrivateIPv4([high >>> 8, high & 255, low >>> 8, low & 255].join("."))
 	}
 	return false
+}
+
+/** The eight groups of a normalized address, with the "::" written out. */
+function expandIPv6(normalized: string): string[] {
+	const [head, tail] = normalized.split("::").map((part) => (part ? part.split(":") : []))
+	if (!tail) return head!
+	return [...head!, ...Array<string>(8 - head!.length - tail.length).fill("0"), ...tail]
 }
 
 export function assertPublicIp(ip: string): void {

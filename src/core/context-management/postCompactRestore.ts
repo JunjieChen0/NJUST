@@ -1,4 +1,4 @@
-import * as fs from "fs"
+import { readFileWithStats } from "../../utils/readFileWithStats"
 import { ApiMessage } from "../task-persistence/apiMessages"
 
 /** Maximum number of files to restore after compaction */
@@ -9,6 +9,9 @@ export const POST_COMPACT_TOKEN_BUDGET = 50_000
 
 /** Maximum tokens per individual restored file */
 export const POST_COMPACT_MAX_TOKENS_PER_FILE = 5_000
+
+/** Larger files are not read again: that would block the extension host */
+export const POST_COMPACT_MAX_FILE_BYTES = 2_000_000
 
 /** Maximum tokens per restored skill content */
 export const POST_COMPACT_MAX_TOKENS_PER_SKILL = 5_000
@@ -26,6 +29,8 @@ type AsyncAgentStatus = {
 export type RestoreOptions = {
 	/** Paths of recently accessed files to re-inject after compaction */
 	recentFiles?: string[]
+	/** Token budget for the restored files; POST_COMPACT_TOKEN_BUDGET is the upper limit */
+	tokenBudget?: number
 	/** Active skill names/paths with their content to restore */
 	activeSkills?: Array<{ name: string; path?: string; content: string }>
 	/** MCP instructions delta to re-announce */
@@ -116,18 +121,18 @@ export function postCompactRestore(messages: ApiMessage[], options?: RestoreOpti
 			? collectReadToolFilePaths(options.preservedMessages)
 			: new Set<string>()
 
+		const fileBudget = Math.min(POST_COMPACT_TOKEN_BUDGET, options.tokenBudget ?? POST_COMPACT_TOKEN_BUDGET)
 		let fileTokensUsed = 0
 		const filesToRestore = options.recentFiles
 			.filter((f) => !preservedPaths.has(f))
 			.slice(0, POST_COMPACT_MAX_FILES_TO_RESTORE)
 		for (const filePath of filesToRestore) {
-			if (fileTokensUsed >= POST_COMPACT_TOKEN_BUDGET) break
+			if (fileTokensUsed >= fileBudget) break
 			try {
-				const content = fs.readFileSync(filePath, "utf-8")
-				const remainingBudget = Math.min(
-					POST_COMPACT_MAX_TOKENS_PER_FILE,
-					POST_COMPACT_TOKEN_BUDGET - fileTokensUsed,
-				)
+				const { content } = readFileWithStats(filePath, POST_COMPACT_MAX_FILE_BYTES)
+				// Too large, or images, PDF files and other binary content
+				if (content === undefined || /[\0\uFFFD]/.test(content)) continue
+				const remainingBudget = Math.min(POST_COMPACT_MAX_TOKENS_PER_FILE, fileBudget - fileTokensUsed)
 				const truncated = truncateToTokenBudget(content, remainingBudget)
 				const tokens = estimateTokens(truncated)
 				fileTokensUsed += tokens

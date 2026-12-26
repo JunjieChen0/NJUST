@@ -183,8 +183,11 @@ export class DiffViewProvider {
 			// Preserve empty last line if original content had one.
 			const hasEmptyLastLine = this.originalContent?.endsWith("\n")
 
-			if (hasEmptyLastLine && !accumulatedContent.endsWith("\n")) {
+			// An emptied file stays empty.
+			if (hasEmptyLastLine && accumulatedContent && !accumulatedContent.endsWith("\n")) {
 				accumulatedContent += "\n"
+				// Otherwise the added line break would be reported as an edit by the user.
+				this.newContent = accumulatedContent
 			}
 
 			// Apply the final content.
@@ -212,7 +215,7 @@ export class DiffViewProvider {
 		userEdits: string | undefined
 		finalContent: string | undefined
 	}> {
-		if (!this.relPath || !this.newContent || !this.activeDiffEditor) {
+		if (!this.relPath || this.newContent === undefined || !this.activeDiffEditor) {
 			return { newProblemsMessage: undefined, userEdits: undefined, finalContent: undefined }
 		}
 

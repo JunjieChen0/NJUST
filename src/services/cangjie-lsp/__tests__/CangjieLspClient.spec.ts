@@ -36,7 +36,7 @@ const {
 	mockWorkspaceFolders: [] as Array<{ uri: { fsPath: string } }>,
 	mockOpenDocCallbacks: [] as Array<(doc: any) => void>,
 	mockConfigChangeCallbacks: [] as Array<(e: any) => void>,
-	mockStateChangeCallbacks: [] as Array<(e: { newState: number }) => void>,
+	mockStateChangeCallbacks: [] as Array<(e: { oldState: number; newState: number }) => void>,
 	mockClientInstances: [] as Array<{
 		start: ReturnType<typeof vi.fn>
 		stop: ReturnType<typeof vi.fn>
@@ -133,7 +133,7 @@ vi.mock("vscode-languageclient/node", () => ({
 			start: vi.fn().mockResolvedValue(undefined),
 			stop: vi.fn().mockResolvedValue(undefined),
 			isRunning: vi.fn().mockReturnValue(true),
-			onDidChangeState: vi.fn(function (cb: (e: { newState: number }) => void) {
+			onDidChangeState: vi.fn(function (cb: (e: { oldState: number; newState: number }) => void) {
 				mockStateChangeCallbacks.push(cb)
 				return { dispose: vi.fn() }
 			}),
@@ -146,6 +146,9 @@ vi.mock("vscode-languageclient/node", () => ({
 		return instance
 	}),
 	TransportKind: { stdio: 0 },
+	State: { Stopped: 1, Running: 2, Starting: 3 },
+	CloseAction: { DoNotRestart: 1, Restart: 2 },
+	ErrorAction: { Continue: 1, Shutdown: 2 },
 }))
 
 vi.mock("path", () => {
@@ -181,6 +184,7 @@ vi.mock("../../../shared/error-utils", () => ({
 }))
 
 import * as vscode from "vscode"
+import { LanguageClient } from "vscode-languageclient/node"
 import {
 	CangjieLspClient,
 	detectCangjieHome,
@@ -262,9 +266,9 @@ describe("detectCangjieHome", () => {
 		expect(detectCangjieHome("/sdk/bin/LSPServer")).toBe("/sdk")
 	})
 
-	it("derives home from serverPath parent when lib dir exists", () => {
-		mockExistsSync.mockImplementation((p: string) => p === "/sdk/bin/LSPServer" || p === "/sdk/lib")
-		expect(detectCangjieHome("/sdk/bin/LSPServer")).toBe("/sdk")
+	it("does not take the tools folder, which has its own lib, for the SDK root", () => {
+		mockExistsSync.mockImplementation((p: string) => ["/sdk/tools/lib", "/sdk/lib", "/sdk/bin/cjc"].includes(p))
+		expect(detectCangjieHome("/sdk/tools/bin/LSPServer")).toBe("/sdk")
 	})
 
 	it("derives home from serverPath grandparent when runtime dir exists there", () => {
@@ -584,7 +588,7 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		expect(instance.stop).toHaveBeenCalled()
 	})
 
-	it("dispose forces stop after 5s timeout when client.stop() hangs", async () => {
+	it("dispose forces stop after 3s timeout when client.stop() hangs", async () => {
 		mockExistsSync.mockReturnValue(true)
 		mockTextDocuments.push({
 			languageId: "cangjie",
@@ -600,7 +604,7 @@ describe("CangjieLspClient stop() / dispose()", () => {
 
 		const disposePromise = client.dispose()
 		// Should not resolve before timeout
-		vi.advanceTimersByTime(4999)
+		vi.advanceTimersByTime(2999)
 		await Promise.resolve()
 		let resolved = false
 		void disposePromise.then(() => {
@@ -609,11 +613,94 @@ describe("CangjieLspClient stop() / dispose()", () => {
 		await Promise.resolve()
 		expect(resolved).toBe(false)
 
-		// After 5s timeout, should resolve
+		// After 3s timeout, should resolve
 		vi.advanceTimersByTime(2)
 		await disposePromise
 		expect(resolved).toBe(true)
 		vi.useRealTimers()
+	})
+
+	it("restarts although the server never finished starting, and stops it when it does", async () => {
+		mockExistsSync.mockReturnValue(true)
+		vi.useFakeTimers()
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		await client.start()
+		let finishStarting = () => {}
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			const starting = new Promise<void>((resolve) => (finishStarting = resolve))
+			const instance = {
+				state: 3 /* Starting */,
+				start: vi.fn(() => starting),
+				stop: vi.fn().mockResolvedValue(undefined),
+				isRunning: vi.fn().mockReturnValue(true),
+				onDidChangeState: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+			}
+			mockClientInstances.push(instance)
+			return asMock<LanguageClient>(instance)
+		})
+		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })
+		void client.start()
+		await vi.advanceTimersByTimeAsync(0)
+		const stuck = mockClientInstances.at(-1)
+
+		const restarting = client.restart()
+		await vi.advanceTimersByTimeAsync(3000)
+		await restarting
+		expect(mockClientInstances.at(-1)).not.toBe(stuck)
+		const state = client.state
+
+		finishStarting()
+		await vi.advanceTimersByTimeAsync(0)
+		expect(stuck.stop).toHaveBeenCalledTimes(1)
+		expect(client.state).toBe(state)
+		await client.dispose()
+		vi.useRealTimers()
+	})
+
+	it("reports nothing about a start that fails while it is being stopped", async () => {
+		mockExistsSync.mockReturnValue(true)
+		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })
+		let failStarting = (_error: Error) => {}
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			const starting = new Promise<void>((_, reject) => (failStarting = reject))
+			return asMock<LanguageClient>({
+				state: 3 /* Starting */,
+				start: vi.fn(() => starting),
+				isRunning: vi.fn().mockReturnValue(false),
+				onDidChangeState: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+			})
+		})
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		const states: string[] = []
+		client.onStateChange((state) => states.push(state))
+		vi.mocked(vscode.window.showErrorMessage).mockClear()
+		const starting = client.start()
+		await Promise.resolve()
+
+		const stopping = client.stop()
+		failStarting(new Error("wrong executable"))
+		await Promise.all([starting, stopping])
+
+		expect(states).toEqual(["starting", "stopped"])
+		expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
+	})
+
+	it("leaves one server behind when restarts overlap, and none after dispose", async () => {
+		mockExistsSync.mockReturnValue(true)
+		mockTextDocuments.push({ languageId: "cangjie", fileName: "main.cj" })
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		await client.start()
+
+		await Promise.all([client.restart(), client.restart()])
+		expect(mockClientInstances).toHaveLength(3)
+		expect(mockClientInstances.map(({ stop }) => stop.mock.calls.length)).toEqual([1, 1, 0])
+
+		// The restart waits for the running server to stop when the extension shuts down
+		const restarting = client.restart()
+		await client.dispose()
+		await restarting
+		await client.restart()
+		expect(mockClientInstances).toHaveLength(3)
 	})
 
 	it("restart resets auto-restart count and restarts", async () => {
@@ -673,7 +760,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 				start: vi.fn().mockRejectedValue(new Error("spawn failure")),
 				stop: vi.fn().mockResolvedValue(undefined),
 				isRunning: vi.fn().mockReturnValue(false),
-				onDidChangeState: vi.fn(function (cb: (e: { newState: number }) => void) {
+				onDidChangeState: vi.fn(function (cb: (e: { oldState: number; newState: number }) => void) {
 					mockStateChangeCallbacks.push(cb)
 					return { dispose: vi.fn() }
 				}),
@@ -699,6 +786,133 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		mockedLangClient.mockImplementation(originalImpl ?? (() => ({}) as any))
 	})
 
+	async function startRunningClient() {
+		mockExistsSync.mockReturnValue(true)
+		mockTextDocuments.push({
+			languageId: "cangjie",
+			fileName: "main.cj",
+			uri: { fsPath: "/proj/main.cj", toString: () => "/proj/main.cj" },
+		})
+		const client = new CangjieLspClient({ appendLine: vi.fn() } as any)
+		await client.start()
+		return client
+	}
+	const crash = () => mockStateChangeCallbacks.at(-1)!({ oldState: 2, newState: 1 })
+
+	it("gives up on a server that starts and crashes right away", async () => {
+		await startRunningClient()
+
+		for (let i = 0; i < 4; i++) {
+			crash()
+			await vi.advanceTimersByTimeAsync(10_000)
+		}
+
+		expect(mockClientInstances).toHaveLength(4)
+		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
+	})
+
+	it("is not shown as running when the server crashes right after it was initialized", async () => {
+		const client = await startRunningClient()
+		const { LanguageClient } = await import("vscode-languageclient/node")
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			return asMock<LanguageClient>({
+				start: () => Promise.resolve(crash()),
+				stop: vi.fn().mockResolvedValue(undefined),
+				onDidChangeState: (callback: (e: { oldState: number; newState: number }) => void) => {
+					mockStateChangeCallbacks.push(callback)
+					return { dispose: vi.fn() }
+				},
+			})
+		})
+
+		const restarting = client.restart()
+		await vi.advanceTimersByTimeAsync(0)
+		await restarting
+
+		expect(client.state).toBe("error")
+	})
+
+	it("closes a connection that keeps failing", async () => {
+		await startRunningClient()
+		const { error } = mockCapturedClientOptions.at(-1)!.errorHandler
+		expect([1, 3, 4].map((count) => error(new Error("write"), undefined, count).action)).toEqual([1, 1, 2])
+	})
+
+	it("stays silent when a start fails because of dispose", async () => {
+		const client = await startRunningClient()
+		const onActivated = vi.fn()
+		client.onCangjieActivated(onActivated)
+		onActivated.mockClear()
+		const { LanguageClient } = await import("vscode-languageclient/node")
+		let failStart = (_error: Error) => {}
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			return asMock<LanguageClient>({
+				start: () => new Promise<void>((_resolve, reject) => (failStart = reject)),
+				stop: vi.fn().mockResolvedValue(undefined),
+				onDidChangeState: () => ({ dispose: vi.fn() }),
+			})
+		})
+
+		const restarting = client.restart()
+		await vi.advanceTimersByTimeAsync(0)
+		await client.dispose()
+		failStart(new Error("stopped"))
+		await restarting
+
+		expect(mockShowErrorMessage).not.toHaveBeenCalled()
+		expect(onActivated).not.toHaveBeenCalled()
+	})
+
+	it("reports a failed start once and does not try it again", async () => {
+		const client = await startRunningClient()
+		const { LanguageClient } = await import("vscode-languageclient/node")
+		vi.mocked(LanguageClient).mockImplementationOnce(function () {
+			return asMock<LanguageClient>({
+				start: async () => {
+					mockStateChangeCallbacks.at(-1)!({ oldState: 3, newState: 1 })
+					throw new Error("spawn ENOENT")
+				},
+				stop: vi.fn(),
+				onDidChangeState: (cb: (typeof mockStateChangeCallbacks)[number]) => {
+					mockStateChangeCallbacks.push(cb)
+					return { dispose: vi.fn() }
+				},
+			})
+		})
+
+		await client.restart()
+		await vi.advanceTimersByTimeAsync(30_000)
+
+		expect(mockShowErrorMessage).toHaveBeenCalledTimes(1)
+		expect((client as any).restartTimer).toBeUndefined()
+	})
+
+	it("counts attempts afresh after a long stable run", async () => {
+		const client = await startRunningClient()
+		;(client as any).autoRestartCount = 3
+		await vi.advanceTimersByTimeAsync(60_000)
+
+		crash()
+
+		expect((client as any).autoRestartCount).toBe(1)
+	})
+
+	it("still reacts to setting changes after an automatic restart", async () => {
+		await startRunningClient()
+		mockConfigChangeCallbacks.length = 0
+
+		crash()
+		await vi.advanceTimersByTimeAsync(2_000)
+
+		expect(mockConfigChangeCallbacks).toHaveLength(1)
+	})
+
+	it("leaves restarting a crashed server to scheduleAutoRestart", async () => {
+		await startRunningClient()
+
+		expect(mockCapturedClientOptions[0].errorHandler.closed()).toEqual({ action: 1, handled: true })
+	})
+
 	it("stops auto-restarting after max attempts and shows manual restart button", async () => {
 		mockExistsSync.mockReturnValue(true)
 		mockTextDocuments.push({
@@ -714,7 +928,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 
 		// Trigger crash
 		const cb = mockStateChangeCallbacks[mockStateChangeCallbacks.length - 1]
-		cb({ newState: 1 })
+		cb({ oldState: 2, newState: 1 })
 
 		expect(mockShowErrorMessage).toHaveBeenCalledWith(
 			expect.stringContaining("errors.cangjie_lsp.lsp_crashed_repeatedly"),
@@ -738,7 +952,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 
 		// Trigger crash
 		const cb = mockStateChangeCallbacks[mockStateChangeCallbacks.length - 1]
-		cb({ newState: 1 })
+		cb({ oldState: 2, newState: 1 })
 
 		// Wait for showErrorMessage promise
 		await Promise.resolve()
@@ -758,7 +972,7 @@ describe("CangjieLspClient scheduleAutoRestart", () => {
 		await client.start()
 
 		const cb = mockStateChangeCallbacks[mockStateChangeCallbacks.length - 1]
-		cb({ newState: 1 })
+		cb({ oldState: 2, newState: 1 })
 		expect((client as any).restartTimer).toBeDefined()
 
 		await client.stop()
@@ -811,7 +1025,7 @@ describe("CangjieLspClient configuration changes", () => {
 		const event = { affectsConfiguration: (key: string) => key.includes("cangjieLsp") }
 		mockConfigChangeCallbacks.forEach((cb) => cb(event))
 		// Wait for the internal restart chain to complete
-		await (client as any).configRestartChain
+		await (client as any).restartChain
 
 		// Should have stopped old and started new
 		expect(mockClientInstances.length).toBeGreaterThan(startCount)
@@ -835,7 +1049,7 @@ describe("CangjieLspClient configuration changes", () => {
 		mockConfigChangeCallbacks.forEach((cb) => cb(event))
 
 		// Wait for the chain to settle
-		await (client as any).configRestartChain
+		await (client as any).restartChain
 
 		// Should have 3 more instances (one per restart), not 6 (overlapping)
 		expect(mockClientInstances.length).toBe(startCount + 3)

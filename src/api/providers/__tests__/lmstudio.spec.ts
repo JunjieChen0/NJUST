@@ -118,6 +118,16 @@ describe("LmStudioHandler", () => {
 			expect(textChunks[0].text).toBe("Test response")
 		})
 
+		it("counts reasoning as output", async () => {
+			mockCreate.mockImplementationOnce(async function* () {
+				yield { choices: [{ delta: { reasoning_content: "Think about the question first" } }] }
+			})
+			const chunks: any[] = []
+			for await (const chunk of handler.createMessage(systemPrompt, messages)) chunks.push(chunk)
+
+			expect(chunks.find(({ type }) => type === "usage").outputTokens).toBeGreaterThan(0)
+		})
+
 		it("should handle API errors", async () => {
 			mockCreate.mockRejectedValueOnce(new Error("API Error"))
 

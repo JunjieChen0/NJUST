@@ -56,6 +56,55 @@ describe("FileMemento", () => {
 		expect(memento.get("key")).toBeUndefined()
 	})
 
+	it("leaves no temporary file behind", async () => {
+		await new FileMemento(mementoPath).update("key", "value")
+
+		expect(fs.readdirSync(tempDir)).toEqual(["state.json"])
+	})
+
+	it("keeps a copy of a file it cannot parse", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		fs.writeFileSync(mementoPath, '{"key": "val')
+
+		new FileMemento(mementoPath)
+		await new FileMemento(mementoPath).update("other", 1)
+
+		expect(fs.readdirSync(tempDir)).toHaveLength(2)
+		const backup = fs.readdirSync(tempDir).find((name) => name.startsWith("state.json.corrupt-"))
+		expect(fs.readFileSync(path.join(tempDir, backup!), "utf-8")).toBe('{"key": "val')
+		expect(JSON.parse(fs.readFileSync(mementoPath, "utf-8"))).toEqual({ other: 1 })
+	})
+
+	it.each(["null", "[1]", "3"])("starts empty when the file holds %s", (content) => {
+		fs.writeFileSync(mementoPath, content)
+		const memento = new FileMemento(mementoPath)
+
+		expect(memento.keys()).toEqual([])
+		expect(fs.readdirSync(tempDir)).toEqual([expect.stringMatching(/^state\.json\.corrupt-/)])
+	})
+
+	it("does not replace a damaged file that could not be backed up", async () => {
+		fs.writeFileSync(mementoPath, "{damaged")
+		vi.spyOn(Date, "now").mockReturnValue(1)
+		fs.mkdirSync(`${mementoPath}.corrupt-1`) // the backup cannot get this name
+		try {
+			await new FileMemento(mementoPath).update("key", "value")
+		} finally {
+			vi.restoreAllMocks()
+		}
+
+		expect(fs.readFileSync(mementoPath, "utf-8")).toBe("{damaged")
+	})
+
+	it("leaves a file alone that cannot be read", async () => {
+		// Reading a directory fails like a file without permission or one that another process locks.
+		fs.mkdirSync(mementoPath)
+		await new FileMemento(mementoPath).update("key", "value")
+
+		expect(fs.statSync(mementoPath).isDirectory()).toBe(true)
+		expect(fs.readdirSync(tempDir)).toEqual([path.basename(mementoPath)])
+	})
+
 	it("should return all keys", async () => {
 		const memento = new FileMemento(mementoPath)
 

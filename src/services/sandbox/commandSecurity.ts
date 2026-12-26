@@ -10,10 +10,10 @@ import { CommandFailedError } from "./SandboxErrors"
 export const COMMAND_SUBSTITUTION = /\$\(|`|\$\{/
 
 /**
- * Shell chaining operators — blocked only for untrusted remote sources (mcp, cloud-agent).
+ * Shell chaining operators, including line breaks — blocked only for untrusted remote sources (mcp, cloud-agent).
  * Local/user-approved commands may use &&, ||, |, ; for normal workflow.
  */
-export const SHELL_CHAINING = /[;&|]/
+export const SHELL_CHAINING = /[;&|\r\n]/
 
 /** Sources whose command strings were chosen by a remote party. */
 export function isRemoteCommandSource(source: string | undefined): boolean {
@@ -58,9 +58,11 @@ export function assertCommandSecurity(command: string, source: string | undefine
 		blockCommand("Command blocked for security: contains command substitution operators ($(), ``, ${}).")
 	}
 
-	if (isRemoteCommandSource(source) && SHELL_CHAINING.test(command)) {
+	if (isRemoteCommandSource(source) && SHELL_CHAINING.test(command.trim())) {
 		logger.error("CommandSecurity", "Remote command blocked: shell chaining", context)
-		blockCommand("Command blocked for security: remote commands cannot use shell chaining operators (;, &, |).")
+		blockCommand(
+			"Command blocked for security: remote commands cannot use shell chaining operators (;, &, |) or line breaks.",
+		)
 	}
 
 	if (isRemoteCommandSource(source) && containsShellIoRedirection(command)) {

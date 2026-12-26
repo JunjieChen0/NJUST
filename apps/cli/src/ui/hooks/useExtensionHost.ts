@@ -2,9 +2,10 @@ import { useEffect, useRef, useCallback, useMemo } from "react"
 import { useApp } from "ink"
 import { randomUUID } from "crypto"
 import pWaitFor from "p-wait-for"
-import type { ExtensionMessage, HistoryItem, WebviewMessage } from "@njust-ai/types"
+import type { ClineMessage, ExtensionMessage, HistoryItem, WebviewMessage } from "@njust-ai/types"
 
 import { ExtensionHostInterface, ExtensionHostOptions } from "@/agent/index.js"
+import { getTaskFailure } from "@/agent/task-failure.js"
 import { arePathsEqual } from "@/lib/utils/path.js"
 
 import { useCLIStore } from "../store.js"
@@ -79,6 +80,10 @@ export function useExtensionHost({
 	ephemeral,
 	debug,
 	exitOnComplete,
+	exitOnError,
+	allowProtectedWrite,
+	consecutiveMistakeLimit,
+	terminalShell,
 	onExtensionMessage,
 	createExtensionHost,
 }: UseExtensionHostOptions): UseExtensionHostReturn {
@@ -99,6 +104,23 @@ export function useExtensionHost({
 	}, [])
 
 	useEffect(() => {
+		let isExiting = false
+
+		/** Show an error; with --exit-on-error also stop the task, which would go on retrying unseen. */
+		const fail = async (error: unknown) => {
+			const message = error instanceof Error ? error.message : String(error)
+			setError(message)
+			setLoading(false)
+			if (!exitOnError || isExiting) return
+			isExiting = true
+			await cleanup()
+			exit()
+			setTimeout(() => {
+				console.error(`[CLI] Error: ${message}`)
+				process.exit(1)
+			}, 100)
+		}
+
 		const init = async () => {
 			try {
 				const requestedSessionId = initialSessionId?.trim()
@@ -118,6 +140,10 @@ export function useExtensionHost({
 					ephemeral,
 					debug,
 					exitOnComplete,
+					exitOnError,
+					allowProtectedWrite,
+					consecutiveMistakeLimit,
+					terminalShell,
 					disableOutput: true,
 				})
 
@@ -147,10 +173,17 @@ export function useExtensionHost({
 					}
 				})
 
-				host.client.on("error", (err: Error) => {
-					setError(err.message)
-					setLoading(false)
-				})
+				host.client.on("error", fail)
+
+				if (exitOnError) {
+					// Also covers resumed tasks and later turns, which nobody awaits
+					const exitOnFailure = (message: ClineMessage) => {
+						const failure = getTaskFailure(message, { nonInteractive, exitOnError })
+						if (failure) void fail(failure)
+					}
+					host.client.on("message", exitOnFailure)
+					host.client.on("messageUpdated", exitOnFailure)
+				}
 
 				await host.activate()
 
@@ -201,8 +234,7 @@ export function useExtensionHost({
 					await host.runTask(initialPrompt, taskId)
 				}
 			} catch (err) {
-				setError(err instanceof Error ? err.message : String(err))
-				setLoading(false)
+				await fail(err)
 			}
 		}
 

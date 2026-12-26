@@ -96,6 +96,11 @@ const HYBRID_VECTOR_DIM = 64
 const HYBRID_BM25_WEIGHT = 0.7
 const HYBRID_VECTOR_WEIGHT = 0.3
 
+/** Words such as "constructor" are also inherited object properties, so read own keys only. */
+function weightOf(weights: Record<string, number>, token: string): number {
+	return Object.prototype.hasOwnProperty.call(weights, token) ? weights[token]! : 0
+}
+
 function scoreBM25(
 	queryTokens: string[],
 	chunkTf: Record<string, number>,
@@ -107,9 +112,9 @@ function scoreBM25(
 
 	let score = 0
 	for (const qt of queryTokens) {
-		const tf = chunkTf[qt] ?? 0
+		const tf = weightOf(chunkTf, qt)
 		if (tf === 0) continue
-		const idfVal = idf[qt] ?? 0
+		const idfVal = weightOf(idf, qt)
 		const numerator = tf * (BM25_K1 + 1)
 		const denominator = tf + BM25_K1 * (1 - BM25_B + BM25_B * (dl / avgDl))
 		score += idfVal * (numerator / denominator)
@@ -139,7 +144,7 @@ function buildHashedEmbeddingFromTf(tf: Record<string, number>, dim = HYBRID_VEC
 function buildHashedEmbeddingFromQueryTokens(tokens: string[], dim = HYBRID_VECTOR_DIM): number[] {
 	const tf: Record<string, number> = {}
 	for (const token of tokens) {
-		tf[token] = (tf[token] ?? 0) + 1
+		tf[token] = weightOf(tf, token) + 1
 	}
 	return buildHashedEmbeddingFromTf(tf, dim)
 }
@@ -176,129 +181,131 @@ export function getCangjieSemanticIndexFingerprint(corpusRoot: string): string |
 }
 
 /** Synonym expansion for BM25 query recall of Chinese + English technical terms. */
-const QUERY_SYNONYM_EXTRA: Record<string, string> = {
-	// Data structures
-	array: "arraylist",
-	list: "arraylist",
-	数组: "arraylist",
-	列表: "arraylist",
-	map: "hashmap",
-	dict: "hashmap",
-	字典: "hashmap",
-	映射: "hashmap",
-	set: "hashset",
-	去重: "hashset",
-	唯一: "hashset",
-	集合: "collection",
-	容器: "collection",
-	队列: "collection",
-	堆栈: "collection",
-	哈希: "hashmap",
-	// Concurrency
-	并发: "std.sync",
-	协程: "coroutine",
-	线程: "std.sync",
-	异步: "coroutine",
-	锁: "mutex",
-	同步: "std.sync",
-	互斥: "mutex",
-	原子: "atomic",
-	// I/O and filesystem
-	文件: "fs",
-	目录: "fs",
-	路径: "fs",
-	读写: "io",
-	io: "std.io",
-	输入: "io",
-	输出: "io",
-	控制台: "console",
-	打印: "console",
-	// Networking
-	网络: "net",
-	http: "std.net",
-	socket: "std.net",
-	tcp: "std.net",
-	连接: "std.net",
-	请求: "http",
-	// Time
-	时间: "time",
-	日期: "time",
-	定时器: "time",
-	// Math and crypto
-	数学: "math",
-	随机: "random",
-	加密: "crypto",
-	哈希算法: "crypto",
-	签名: "crypto",
-	密钥: "crypto",
-	安全: "crypto",
-	// String formatting
-	格式: "format",
-	字符串: "string",
-	插值: "format",
-	正则: "regex",
-	// Reflection and macros
-	反射: "reflect",
-	注解: "annotation",
-	宏: "macro",
-	ast: "macro",
-	代码生成: "macro",
-	展开: "macro",
-	// Testing
-	测试: "unittest",
-	断言: "unittest",
-	单元测试: "unittest",
-	// Process and environment
-	进程: "process",
-	命令: "process",
-	环境: "env",
-	// Logging
-	日志: "log",
-	跟踪: "log",
-	// Database
-	数据库: "database",
-	sql: "database",
-	查询: "database",
-	// FFI
-	ffi: "std.ffi",
-	外部函数: "ffi",
-	c语言: "ffi",
-	// Generics
-	泛型: "generic",
-	约束: "generic",
-	where: "generic",
-	// Common error-related
-	未找到: "undeclared",
-	找不到: "undeclared",
-	类型错误: "type mismatch",
-	不匹配: "mismatch",
-	未实现: "interface",
-	接口: "interface",
-	可变: "mut",
-	不可变: "let",
-	递归: "recursive",
-	溢出: "overflow",
-	越界: "out of bounds",
-	空值: "option",
-	none: "option",
-	option: "option",
-	null: "option",
-	模式匹配: "match",
-	穷尽: "match",
-	分支: "match",
-	密封: "sealed",
-	重写: "override",
-	构造: "init",
-	初始化: "init",
-	运算符: "operator",
-	可见性: "public",
-	访问权限: "public",
-	包声明: "package",
-	导入: "import",
-	依赖: "dependency",
-	循环引用: "cyclic",
-	编译: "build",
-}
+const QUERY_SYNONYM_EXTRA = new Map(
+	Object.entries({
+		// Data structures
+		array: "arraylist",
+		list: "arraylist",
+		数组: "arraylist",
+		列表: "arraylist",
+		map: "hashmap",
+		dict: "hashmap",
+		字典: "hashmap",
+		映射: "hashmap",
+		set: "hashset",
+		去重: "hashset",
+		唯一: "hashset",
+		集合: "collection",
+		容器: "collection",
+		队列: "collection",
+		堆栈: "collection",
+		哈希: "hashmap",
+		// Concurrency
+		并发: "std.sync",
+		协程: "coroutine",
+		线程: "std.sync",
+		异步: "coroutine",
+		锁: "mutex",
+		同步: "std.sync",
+		互斥: "mutex",
+		原子: "atomic",
+		// I/O and filesystem
+		文件: "fs",
+		目录: "fs",
+		路径: "fs",
+		读写: "io",
+		io: "std.io",
+		输入: "io",
+		输出: "io",
+		控制台: "console",
+		打印: "console",
+		// Networking
+		网络: "net",
+		http: "std.net",
+		socket: "std.net",
+		tcp: "std.net",
+		连接: "std.net",
+		请求: "http",
+		// Time
+		时间: "time",
+		日期: "time",
+		定时器: "time",
+		// Math and crypto
+		数学: "math",
+		随机: "random",
+		加密: "crypto",
+		哈希算法: "crypto",
+		签名: "crypto",
+		密钥: "crypto",
+		安全: "crypto",
+		// String formatting
+		格式: "format",
+		字符串: "string",
+		插值: "format",
+		正则: "regex",
+		// Reflection and macros
+		反射: "reflect",
+		注解: "annotation",
+		宏: "macro",
+		ast: "macro",
+		代码生成: "macro",
+		展开: "macro",
+		// Testing
+		测试: "unittest",
+		断言: "unittest",
+		单元测试: "unittest",
+		// Process and environment
+		进程: "process",
+		命令: "process",
+		环境: "env",
+		// Logging
+		日志: "log",
+		跟踪: "log",
+		// Database
+		数据库: "database",
+		sql: "database",
+		查询: "database",
+		// FFI
+		ffi: "std.ffi",
+		外部函数: "ffi",
+		c语言: "ffi",
+		// Generics
+		泛型: "generic",
+		约束: "generic",
+		where: "generic",
+		// Common error-related
+		未找到: "undeclared",
+		找不到: "undeclared",
+		类型错误: "type mismatch",
+		不匹配: "mismatch",
+		未实现: "interface",
+		接口: "interface",
+		可变: "mut",
+		不可变: "let",
+		递归: "recursive",
+		溢出: "overflow",
+		越界: "out of bounds",
+		空值: "option",
+		none: "option",
+		option: "option",
+		null: "option",
+		模式匹配: "match",
+		穷尽: "match",
+		分支: "match",
+		密封: "sealed",
+		重写: "override",
+		构造: "init",
+		初始化: "init",
+		运算符: "operator",
+		可见性: "public",
+		访问权限: "public",
+		包声明: "package",
+		导入: "import",
+		依赖: "dependency",
+		循环引用: "cyclic",
+		编译: "build",
+	}),
+)
 
 export function expandCangjieSemanticQuery(query: string): string {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -306,7 +313,7 @@ export function expandCangjieSemanticQuery(query: string): string {
 	const extras: string[] = []
 	for (const w of words) {
 		if (extras.length >= 2) break
-		const syn = QUERY_SYNONYM_EXTRA[w]
+		const syn = QUERY_SYNONYM_EXTRA.get(w)
 		if (syn && !seen.has(syn)) {
 			extras.push(syn)
 			seen.add(syn)

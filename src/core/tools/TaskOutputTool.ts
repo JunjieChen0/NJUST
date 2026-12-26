@@ -28,7 +28,8 @@ export class TaskOutputTool extends BaseTool<"task_output"> {
 
 	protected override get inputSchema() {
 		return z.object({
-			taskId: z.string().min(1, "taskId is required"),
+			// The ID becomes a folder name.
+			taskId: z.string().regex(/^[\w-]+$/, "taskId must contain only letters, digits, dashes and underscores"),
 			offset: z.number().int().nonnegative().optional(),
 			limit: z.number().int().positive().optional(),
 		})

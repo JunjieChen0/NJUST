@@ -98,6 +98,11 @@ export class NativeToolCallFormatter {
 		}
 	}
 
+	/** Models with strict schemas send null for every optional parameter that they do not use. */
+	static omitNullArgs(args: Record<string, unknown>): Record<string, unknown> {
+		return Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null))
+	}
+
 	static coerceArgTypes(args: Record<string, unknown>): void {
 		const intKeys = [
 			"offset",
@@ -192,6 +197,8 @@ export class NativeToolCallFormatter {
 		originalName?: string,
 	): ToolUse | null {
 		const params: Partial<Record<ToolParamName, string>> = {}
+
+		if (!customToolRegistry.has(name)) partialArgs = NativeToolCallFormatter.omitNullArgs(partialArgs)
 
 		for (const [key, value] of Object.entries(partialArgs)) {
 			if (toolParamNames.includes(key as ToolParamName)) {
@@ -520,7 +527,11 @@ export class NativeToolCallFormatter {
 
 			NativeToolCallFormatter.remapParamAliases(resolvedName, args)
 
-			NativeToolCallFormatter.coerceArgTypes(args)
+			// Custom tools validate their arguments against their own schema.
+			if (!customToolRegistry.has(resolvedName)) {
+				args = NativeToolCallFormatter.omitNullArgs(args)
+				NativeToolCallFormatter.coerceArgTypes(args)
+			}
 
 			const params: Partial<Record<ToolParamName, string>> = {}
 
@@ -637,7 +648,13 @@ export class NativeToolCallFormatter {
 					if (args.question !== undefined && args.follow_up !== undefined) {
 						nativeArgs = {
 							question: args.question,
-							follow_up: args.follow_up,
+							follow_up: Array.isArray(args.follow_up)
+								? args.follow_up.map((item: unknown) =>
+										item && typeof item === "object"
+											? NativeToolCallFormatter.omitNullArgs(item as Record<string, unknown>)
+											: item,
+									)
+								: args.follow_up,
 						} as NativeArgsFor<TName>
 					}
 					break

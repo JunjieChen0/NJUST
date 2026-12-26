@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
+import type * as vscode from "vscode"
+import { asMock } from "../../../../../__tests__/helpers/asMock"
 
 vi.mock("../cangjie-context", () => ({
 	getCangjiePromptServices: vi.fn(() => ({
@@ -21,9 +23,13 @@ vi.mock("../../../../shared/logger", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const { normalizeForSimilarity, levenshteinDistance, stringSimilarity, testNormalizeLearnedFixText } = await import(
-	"../learnedFixMatching"
-)
+const {
+	normalizeForSimilarity,
+	levenshteinDistance,
+	stringSimilarity,
+	testNormalizeLearnedFixText,
+	loadLearnedFixesSection,
+} = await import("../learnedFixMatching")
 
 describe("normalizeForSimilarity", () => {
 	it("lowercases text", () => {
@@ -134,5 +140,17 @@ describe("stringSimilarity", () => {
 
 	it("returns 1 for both empty strings", () => {
 		expect(stringSimilarity("", "")).toBe(1)
+	})
+})
+
+describe("loadLearnedFixesSection", () => {
+	it("marks the built-in hint that fits the compiler message", () => {
+		const diagnostic = asMock<vscode.Diagnostic>({ message: "cannot use mutable function on immutable value" })
+		const relevant = loadLearnedFixesSection("/ws", [diagnostic])!
+			.split("\n")
+			.filter((line) => line.includes("当前诊断相关"))
+
+		expect(relevant).toHaveLength(1)
+		expect(relevant[0]).toContain("改为 var 绑定")
 	})
 })

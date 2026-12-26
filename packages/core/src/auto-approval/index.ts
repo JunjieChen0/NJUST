@@ -17,6 +17,7 @@ import { getCommandDecision } from "./commands.js"
 import { isIrreversibleCommand, needsConfirmationInBypass } from "./commandPolicy.js"
 import { classifyBashCommand } from "./bashClassifier.js"
 import { matchPatternRules, type PatternRule } from "./patternRules.js"
+import { getPromptedCommand } from "./highRiskPrompt.js"
 
 // We have auto-approval actions for different categories.
 export type AutoApprovalState =
@@ -59,6 +60,7 @@ export async function checkAutoApproval({
 	state?: Partial<ExtensionState> & { commandPatternRules?: PatternRule[]; unattendedMode?: boolean }
 	ask: ClineAsk
 	text?: string
+	/** A write to a protected file, or a command whose `text` comes from `formatHighRiskPrompt` */
 	isProtected?: boolean
 }): Promise<CheckAutoApprovalResult> {
 	// Recovery confirmations must not reset retry budgets through automatic approval.
@@ -72,6 +74,10 @@ export async function checkAutoApproval({
 		return { decision: "ask" }
 	}
 
+	// The rules are about the command, not about the warning around a high-risk one. The model controls
+	// the text, so the text itself cannot tell whether there is a warning.
+	const command = ask === "command" && isProtected && text ? getPromptedCommand(text) : text
+
 	// Master "approve all" toggle: when enabled AND the current mode is in
 	// the allowed list, approve everything without checking individual toggles.
 	// In disallowed modes the toggle is silently ignored (falls through to
@@ -84,7 +90,7 @@ export async function checkAutoApproval({
 		state.mode &&
 		(ALWAYS_ALLOW_ALL_MODES as readonly string[]).includes(state.mode)
 	) {
-		if (ask === "command" && text && needsConfirmationInBypass(text)) {
+		if (ask === "command" && command && needsConfirmationInBypass(command)) {
 			return { decision: state.unattendedMode === true ? "deny" : "ask" }
 		}
 		if (ask === "tool" && isProtected && state.alwaysAllowWriteProtected !== true) {
@@ -144,31 +150,32 @@ export async function checkAutoApproval({
 	}
 
 	if (ask === "command") {
-		if (!text) {
+		if (!command) {
 			return { decision: "ask" }
 		}
 
 		// Always classify dangerous commands first - pattern rules cannot override this.
-		const risk = classifyBashCommand(text)
+		const risk = classifyBashCommand(command)
 		if (risk === "dangerous") return { decision: "deny" }
 
 		const patternRules = state.commandPatternRules ?? []
-		const patternDecision = matchPatternRules(text, patternRules)
-		if (patternDecision === "allow") return { decision: "approve" }
+		// A high-risk command can be denied by the rules, but the user still has to confirm it.
+		const patternDecision = matchPatternRules(command, patternRules)
 		if (patternDecision === "deny") return { decision: "deny" }
+		if (patternDecision === "allow" && !isProtected) return { decision: "approve" }
 
 		if (risk === "medium" && state.alwaysAllowExecute !== true) return { decision: "ask" }
 
 		if (state.alwaysAllowExecute === true) {
-			const decision = getCommandDecision(text, state.allowedCommands || [], state.deniedCommands || [])
+			const decision = getCommandDecision(command, state.allowedCommands || [], state.deniedCommands || [])
 
 			if (decision === "auto_approve") {
-				// A bare "*" does not cover irreversible commands; an explicit entry does.
+				// A bare "*" does not cover high-risk and irreversible commands; an explicit entry does.
 				const explicitlyAllowed = (state.allowedCommands || []).filter((entry) => entry.trim() !== "*")
 				const needsConfirmation =
 					state.unattendedMode !== true &&
-					isIrreversibleCommand(text) &&
-					getCommandDecision(text, explicitlyAllowed, state.deniedCommands || []) !== "auto_approve"
+					(isProtected || isIrreversibleCommand(command)) &&
+					getCommandDecision(command, explicitlyAllowed, state.deniedCommands || []) !== "auto_approve"
 				return { decision: needsConfirmation ? "ask" : "approve" }
 			} else if (decision === "auto_deny") {
 				return { decision: "deny" }
@@ -240,5 +247,6 @@ export async function checkAutoApproval({
 }
 
 export { AutoApprovalHandler } from "./AutoApprovalHandler.js"
-export { needsConfirmationInBypass } from "./commandPolicy.js"
+export { isIrreversibleCommand, needsConfirmationInBypass } from "./commandPolicy.js"
+export { formatHighRiskPrompt } from "./highRiskPrompt.js"
 export { containsDangerousSubstitution, getCommandDecision, getSingleCommandDecision } from "./commands.js"

@@ -52,7 +52,9 @@ export function normalizeMcpToolName(toolName: string): string {
 
 		// First, try to parse assuming all separators are underscores
 		// Pattern: mcp__server__tool or mcp__server__tool_with_underscores
-		const parts = toolName.split(/__|--/)
+		// Names that kept their hyphens are exact: "__" then belongs to the server or tool name.
+		const isIntact = toolName.startsWith("mcp--") && toolName.indexOf("--", 5) !== -1
+		const parts = toolName.split(isIntact ? "--" : /__|--/)
 
 		if (parts.length >= 3 && parts[0]!.toLowerCase() === "mcp") {
 			// Reconstruct with proper -- separators

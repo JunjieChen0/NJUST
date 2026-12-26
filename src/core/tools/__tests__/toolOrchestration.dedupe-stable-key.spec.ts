@@ -93,6 +93,18 @@ describe("dedupeReadonlyToolCalls – stable key", () => {
 		expect(result.duplicateToOriginal.size).toBe(0)
 	})
 
+	it("keeps read_file calls for different places in the same file", () => {
+		const calls = [10, 200].map((anchor_line) =>
+			makeToolUse(`t${anchor_line}`, "read_file", {
+				path: "a.ts",
+				mode: "indentation",
+				indentation: { anchor_line },
+			}),
+		)
+
+		expect(dedupeReadonlyToolCalls(calls).uniqueCalls).toHaveLength(2)
+	})
+
 	it("should pass through non-readonly tools without dedup", () => {
 		const calls = [
 			makeToolUse("t1", "write_to_file", { path: "a.ts", content: "x" }),

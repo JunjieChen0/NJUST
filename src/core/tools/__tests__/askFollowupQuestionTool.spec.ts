@@ -210,10 +210,7 @@ describe("askFollowupQuestionTool", () => {
 			if (result?.type === "tool_use") {
 				expect(result.nativeArgs).toEqual({
 					question: "Choose an option",
-					follow_up: [
-						{ text: "Yes", mode: "code" },
-						{ text: "No", mode: null },
-					],
+					follow_up: [{ text: "Yes", mode: "code" }, { text: "No" }],
 				})
 			}
 		})

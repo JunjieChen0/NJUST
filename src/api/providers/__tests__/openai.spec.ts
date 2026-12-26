@@ -582,7 +582,7 @@ describe("OpenAiHandler", () => {
 			const model = handler.getModel()
 			expect(model.id).toBe(mockOptions.openAiModelId)
 			expect(model.info).toBeDefined()
-			expect(model.info.contextWindow).toBe(16_384)
+			expect(model.info.contextWindow).toBe(128_000)
 			expect(model.info.metadataSource).toBe("estimated")
 			expect(model.info.supportsImages).toBeUndefined()
 		})

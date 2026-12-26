@@ -1,5 +1,4 @@
-import { useCallback, useEffect } from "react"
-import { useKeyPress } from "react-use"
+import { useCallback, useRef } from "react"
 import { AlertDialogProps } from "@radix-ui/react-alert-dialog"
 
 import {
@@ -25,7 +24,7 @@ interface DeleteTaskDialogProps extends AlertDialogProps {
 
 export const DeleteTaskDialog = ({ taskId, subtaskCount = 0, ...props }: DeleteTaskDialogProps) => {
 	const { t } = useAppTranslation()
-	const [isEnterPressed] = useKeyPress("Enter")
+	const deleteButtonRef = useRef<HTMLButtonElement>(null)
 
 	const { onOpenChange } = props
 
@@ -36,19 +35,19 @@ export const DeleteTaskDialog = ({ taskId, subtaskCount = 0, ...props }: DeleteT
 		}
 	}, [taskId, onOpenChange])
 
-	useEffect(() => {
-		if (taskId && isEnterPressed) {
-			onDelete()
-		}
-	}, [taskId, isEnterPressed, onDelete])
-
 	// Determine the message to show
 	const message =
 		subtaskCount > 0 ? t("history:deleteWithSubtasks", { count: subtaskCount }) : t("history:deleteTaskMessage")
 
 	return (
 		<AlertDialog {...props}>
-			<AlertDialogContent onEscapeKeyDown={() => onOpenChange?.(false)}>
+			<AlertDialogContent
+				onEscapeKeyDown={() => onOpenChange?.(false)}
+				onOpenAutoFocus={(event) => {
+					// Enter confirms, unless the user has moved to the cancel button
+					event.preventDefault()
+					deleteButtonRef.current?.focus()
+				}}>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{t("history:deleteTask")}</AlertDialogTitle>
 					<AlertDialogDescription>{message}</AlertDialogDescription>
@@ -58,7 +57,7 @@ export const DeleteTaskDialog = ({ taskId, subtaskCount = 0, ...props }: DeleteT
 						<Button variant="secondary">{t("history:cancel")}</Button>
 					</AlertDialogCancel>
 					<AlertDialogAction asChild>
-						<Button variant="destructive" onClick={onDelete}>
+						<Button ref={deleteButtonRef} variant="destructive" onClick={onDelete}>
 							{t("history:delete")}
 						</Button>
 					</AlertDialogAction>

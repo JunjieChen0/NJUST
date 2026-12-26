@@ -26,7 +26,7 @@ export class DeferredLifecycleGuard {
 	private config: LifecycleGuardConfig
 	private phase: DeferredPhase = "idle"
 	private iteration = 0
-	private readonly startTime: number
+	private startTime: number
 	private phaseStartTime: number
 	private pendingToolCount = 0
 	private completedToolCount = 0
@@ -48,6 +48,12 @@ export class DeferredLifecycleGuard {
 
 	getElapsedMs(): number {
 		return Date.now() - this.startTime
+	}
+
+	/** The limits bound the server's work, so time the user spends on an approval does not count. */
+	excludeTime(ms: number): void {
+		this.startTime += ms
+		this.phaseStartTime += ms
 	}
 
 	isAborted(): boolean {

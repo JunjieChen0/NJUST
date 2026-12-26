@@ -83,8 +83,14 @@ export function checkCommandSafety(command: string): CommandSafetyResult {
 
 	const shellAnalysis = analyzeBashCommand(trimmed)
 	const firstToken = trimmed.split(/\s/)[0]!.replace(/^\.\//, "")
-	const hasChainOrPipe = /[|;&<>]|\$\(|`/.test(trimmed)
-	if (ALLOWLISTED_PREFIXES.has(firstToken) && !hasChainOrPipe && shellAnalysis.riskLevel === "safe") {
+	const hasChainOrPipe = /[|;&<>\r\n`]|\$[({]/.test(trimmed)
+	const hasDangerousSubstitution = containsDangerousSubstitution(trimmed)
+	if (
+		ALLOWLISTED_PREFIXES.has(firstToken) &&
+		!hasChainOrPipe &&
+		!hasDangerousSubstitution &&
+		shellAnalysis.riskLevel === "safe"
+	) {
 		return {
 			safe: true,
 			riskLevel: "safe",
@@ -112,7 +118,7 @@ export function checkCommandSafety(command: string): CommandSafetyResult {
 	}
 
 	// Unified dangerous shell substitution detection (was previously only in auto-approval)
-	if (containsDangerousSubstitution(trimmed)) {
+	if (hasDangerousSubstitution) {
 		extraReasons.push("[Shell] Dangerous parameter substitution or process substitution detected")
 		risk = riskMax(risk, "dangerous")
 	}

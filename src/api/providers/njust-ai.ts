@@ -97,7 +97,7 @@ export class RooHandler extends BaseOpenAiCompatibleProvider<string> {
 		})
 
 		const max_tokens = params.maxTokens ?? undefined
-		const temperature = params.temperature ?? this.defaultTemperature
+		const temperature = params.temperature
 
 		const rooParams: RooChatCompletionParams = {
 			model,

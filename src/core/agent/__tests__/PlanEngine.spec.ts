@@ -226,7 +226,7 @@ describe("PlanEngine", () => {
 
 		expect(executed.status).toBe("failed")
 		expect(executed.steps[0]).toMatchObject({ status: "failed", error: "tool failed" })
-		expect(executed.steps[1]).toMatchObject({ status: "pending" })
+		expect(executed.steps[1]).toMatchObject({ status: "cancelled" })
 	})
 
 	it("treats a step cancelled without an error message as failed, not completed", async () => {
@@ -258,6 +258,6 @@ describe("PlanEngine", () => {
 
 		expect(executed.steps[0]?.status).toBe("failed")
 		expect(executed.steps[0]?.error).toMatch(/cancel/i)
-		expect(executed.steps[1]).toMatchObject({ status: "pending" })
+		expect(executed.steps[1]).toMatchObject({ status: "cancelled" })
 	})
 })

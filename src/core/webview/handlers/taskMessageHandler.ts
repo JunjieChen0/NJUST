@@ -481,9 +481,9 @@ async function handleSubmitEditedMessage(context: MessageHandlerContext, message
 		context.provider.getCurrentTask() &&
 		typeof message.value === "number" &&
 		message.value &&
-		message.editedMessageContent
+		(message.editedMessageContent || message.images?.length)
 	) {
-		await doEditOperation(context, message.value, message.editedMessageContent, message.images)
+		await doEditOperation(context, message.value, message.editedMessageContent ?? "", message.images)
 	}
 }
 
@@ -500,7 +500,7 @@ async function handleDeleteMessageConfirmEntry(context: MessageHandlerContext, m
 }
 
 async function handleEditMessageConfirmEntry(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	if (message.messageTs && message.text) {
+	if (message.messageTs && (message.text || message.images?.length)) {
 		const resolved = await resolveIncomingImages(context, { text: message.text, images: message.images })
 		await doEditConfirm(context, message.messageTs, resolved.text, message.restoreCheckpoint, resolved.images)
 	}

@@ -134,7 +134,8 @@ export class PlanEngine {
 					step.status = "failed"
 					step.error = result.reason instanceof Error ? result.reason.message : String(result.reason)
 					step.completedAt = Date.now()
-
+				}
+				if (step.status === "failed") {
 					this.cancelDependentSteps(plan, step.id)
 				}
 

@@ -10,9 +10,9 @@ import { canonicalWindowsPathSegment } from "../../utils/windowsPathSegment"
 import { regexSearchFiles } from "../../services/ripgrep"
 import { listFiles } from "../../services/glob/list-files"
 import { checkCommandSafety } from "../../core/tools/helpers/commandSafety"
-import { getCommandDecision } from "../../core/auto-approval"
-import { parseCommand } from "../../shared/parse-command"
-import { detectCangjieHome } from "../cangjie-lsp/cangjieToolUtils"
+import { isIrreversibleCommand } from "../../core/auto-approval"
+import { getCommandPolicyError } from "./commandPolicy"
+import { SHELL_CHAINING } from "../sandbox/commandSecurity"
 import {
 	SandboxExecutionService,
 	PolicyDeniedError,
@@ -26,6 +26,7 @@ import type { ResourceLimitsService } from "./ResourceLimitsService"
 import { logger } from "../../shared/logger"
 import type { CommandExecutionHandle } from "../sandbox"
 import { resolveGitRepositoryLayoutForWrite } from "../sandbox/trustedGitCommand"
+import { FileTooLargeError, readTextFileWithLimit } from "../../utils/readTextFileWithLimit"
 
 const MAX_COMMAND_OUTPUT_BYTES = 100_000
 
@@ -76,27 +77,11 @@ function isBinaryContent(buffer: Buffer): boolean {
 	return false
 }
 
-function extractFirstCommandToken(command: string): string {
-	const trimmed = command.trim()
-	if (trimmed.startsWith('"')) {
-		const endQuote = trimmed.indexOf('"', 1)
-		return endQuote > 0 ? trimmed.slice(1, endQuote) : trimmed
-	}
-	if (trimmed.startsWith("'")) {
-		const endQuote = trimmed.indexOf("'", 1)
-		return endQuote > 0 ? trimmed.slice(1, endQuote) : trimmed
-	}
-	const spaceIdx = trimmed.search(/\s/)
-	return spaceIdx > 0 ? trimmed.slice(0, spaceIdx) : trimmed
-}
-
-const COMMAND_CHAIN_RE = /(?:^|\s)(?:&&|\|\||[;&|])(?:\s|$)|[\r\n]/
-
 /**
  * Hard defense against command injection via subshell and command substitution.
  * Catches $(), backtick-based substitution, process substitution (<() and >()),
  * and null byte injection. This check is unconditional — it runs regardless of
- * allowlist/denylist/cangjie SDK path.
+ * allowlist/denylist.
  */
 const COMMAND_INJECTION_RE = /\$\(|`|<\(|>\(|\0/
 
@@ -255,7 +240,7 @@ export async function execReadFile(
 	}
 
 	// Reject symlinks, FIFOs, sockets, block/char devices via lstat
-	const stat = await assertSafeRegularFile(absPath)
+	await assertSafeRegularFile(absPath)
 
 	if (resourceLimits) {
 		if (!resourceLimits.acquireFileHandle()) {
@@ -272,14 +257,16 @@ export async function execReadFile(
 		}
 
 		// ── Full file read (no line range) ────────────────────────────────
-		if (stat.size > MAX_READ_FILE_BYTES) {
-			throw new Error(
-				`File too large (${(stat.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_READ_FILE_BYTES / 1024 / 1024} MB: ${params.path}`,
-			)
-		}
-
+		let content: string
 		const fd = await fs.open(absPath, "r")
 		try {
+			const stat = await fd.stat()
+			if (stat.size > MAX_READ_FILE_BYTES) {
+				throw new Error(
+					`File too large (${(stat.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_READ_FILE_BYTES / 1024 / 1024} MB: ${params.path}`,
+				)
+			}
+
 			const checkBuffer = Buffer.alloc(Math.min(BINARY_CHECK_BYTES, stat.size))
 			if (stat.size > 0) {
 				await fd.read(checkBuffer, 0, checkBuffer.length, 0)
@@ -287,11 +274,11 @@ export async function execReadFile(
 			if (isBinaryContent(checkBuffer)) {
 				throw new Error(`File appears to be binary and cannot be read as text: ${params.path}`)
 			}
+			content = await fd.readFile("utf-8")
 		} finally {
 			await fd.close()
 		}
 
-		const content = await fs.readFile(absPath, "utf-8")
 		const lines = content.split("\n")
 
 		const startLine = 1
@@ -418,6 +405,9 @@ async function readLinesStreaming(
 		if (!aborted && lineNumber === 0) {
 			return "(Empty file)"
 		}
+		if (outputLines.length === 0) {
+			return `(No lines in requested range: the file has ${lineNumber} lines)`
+		}
 
 		return result
 	} finally {
@@ -495,7 +485,8 @@ async function atomicWriteFile(absPath: string, content: string): Promise<void> 
 	let fd: fs.FileHandle | undefined
 	try {
 		fd = await fs.open(tmpPath, "w", originalMode ?? 0o644)
-		await fd.write(content, 0, "utf-8")
+		// writeFile keeps going until everything is written; write() may stop early.
+		await fd.writeFile(content, "utf-8")
 		await fd.sync() // Flush to disk before rename
 		await fd.close()
 		fd = undefined
@@ -540,8 +531,10 @@ export async function execListFiles(
 
 	const [files, didHitLimit] = await listFiles(absPath, params.recursive ?? false, 500)
 
+	// absPath is a real path, so compare with the real workspace path.
+	const realCwd = await resolveRealPath(path.resolve(cwd))
 	const relFiles = files
-		.map((f) => path.relative(cwd, f).replace(/\\/g, "/"))
+		.map((f) => path.relative(realCwd, f).replace(/\\/g, "/"))
 		.filter((relPath) => !pathValidator || pathValidator.validateAccess(relPath))
 	let result = relFiles.join("\n")
 
@@ -584,7 +577,9 @@ export async function execSearchFiles(
 		throw new Error(`Directory not found: ${params.path}`)
 	}
 
-	const rawResult = await regexSearchFiles(cwd, absPath, params.regex, params.file_pattern, pathValidator)
+	// absPath is a real path, so report results relative to the real workspace path.
+	const realCwd = await resolveRealPath(path.resolve(cwd))
+	const rawResult = await regexSearchFiles(realCwd, absPath, params.regex, params.file_pattern, pathValidator)
 	let result = truncateSearchResults(rawResult)
 
 	if (resourceLimits) {
@@ -654,7 +649,7 @@ export async function execCommand(
 
 	// Unconditional command injection guard: reject $(), backtick-based
 	// command substitution, process substitution (<() and >()), and null bytes
-	// regardless of allowlist, denylist, or cangjie SDK path checks.
+	// regardless of allowlist or denylist.
 	// This is the first line of defense.
 	if (COMMAND_INJECTION_RE.test(params.command)) {
 		logSecurityEvent({
@@ -692,48 +687,15 @@ export async function execCommand(
 		throw new Error(`Environment variable injection detected: 'env VAR=val cmd' is not allowed in MCP context`)
 	}
 
-	// Use the full command decision logic that properly handles:
-	// - Command chaining (&&, ||, ;, |, &)
-	// - Longest prefix match for allow/deny lists
-	// - Conflict resolution between allowed and denied commands
-	if (allowedCommands?.length || deniedCommands?.length) {
-		const decision = getCommandDecision(params.command, allowedCommands ?? [], deniedCommands ?? [])
-
-		if (decision === "auto_deny") {
-			logSecurityEvent({
-				action: "mcp.command.execute",
-				resource: params.command.slice(0, 200),
-				result: "denied",
-				reason: "policy_auto_deny",
-			})
-			throw new Error(`Command denied by policy: ${params.command}`)
-		}
-
-		if (decision === "ask_user") {
-			const cangjieHome = detectCangjieHome()
-			if (cangjieHome) {
-				// 逐命令验证：解析子命令，拒绝多命令链
-				const subCommands = parseCommand(params.command)
-				if (subCommands.length > 1) {
-					throw new Error(`Command requires explicit approval: ${params.command}`)
-				}
-				if (subCommands.length === 0 || COMMAND_CHAIN_RE.test(params.command)) {
-					throw new Error(`Command requires explicit approval: ${params.command}`)
-				}
-				const firstToken = extractFirstCommandToken(subCommands[0]!)
-				const normalizedHome = path.normalize(cangjieHome) + path.sep
-				const normalizedToken = path.normalize(firstToken)
-				const isSdkCommand =
-					process.platform === "win32"
-						? normalizedToken.toLowerCase().startsWith(normalizedHome.toLowerCase())
-						: normalizedToken.startsWith(normalizedHome)
-				if (!isSdkCommand) {
-					throw new Error(`Command requires explicit approval: ${params.command}`)
-				}
-			} else {
-				throw new Error(`Command requires explicit approval: ${params.command}`)
-			}
-		}
+	const policyError = getCommandPolicyError(params.command, allowedCommands, deniedCommands)
+	if (policyError) {
+		logSecurityEvent({
+			action: "mcp.command.execute",
+			resource: params.command.slice(0, 200),
+			result: "denied",
+			reason: "policy_denied",
+		})
+		throw new Error(policyError)
 	}
 
 	// Run the same security analysis used by the interactive execute_command tool.
@@ -741,6 +703,16 @@ export async function execCommand(
 	// everything that `checkCommandSafety` marks as requiring confirmation
 	// (forbidden, dangerous, and medium network/privilege patterns) is rejected.
 	const safetyCheck = checkCommandSafety(params.command)
+	// The rules of auto-approval, which also know the Windows and PowerShell commands
+	if (isIrreversibleCommand(params.command)) {
+		logSecurityEvent({
+			action: "mcp.command.execute",
+			resource: params.command.slice(0, 200),
+			result: "denied",
+			reason: "irreversible_command",
+		})
+		throw new Error(`Command blocked for safety: bulk deletion or lost history: ${params.command}`)
+	}
 	if (safetyCheck.requiresConfirmation) {
 		logSecurityEvent({
 			action: "mcp.command.execute",
@@ -752,7 +724,7 @@ export async function execCommand(
 	}
 
 	// Hard defense: reject command chains even if previous checks were bypassed
-	if (COMMAND_CHAIN_RE.test(params.command)) {
+	if (SHELL_CHAINING.test(params.command.trim())) {
 		logSecurityEvent({
 			action: "mcp.command.execute",
 			resource: params.command.slice(0, 200),
@@ -833,15 +805,12 @@ export async function execApplyDiff(
 		throw new Error(`File not found: ${params.path}`)
 	}
 
-	// Check target file size before reading
-	const targetStat = await fs.stat(absPath)
-	if (targetStat.size > MAX_WRITE_TARGET_BYTES) {
+	const originalContent = await readTextFileWithLimit(absPath, MAX_WRITE_TARGET_BYTES).catch((error: unknown) => {
+		if (!(error instanceof FileTooLargeError)) throw error
 		throw new Error(
-			`Target file too large (${(targetStat.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_WRITE_TARGET_BYTES / 1024 / 1024} MB: ${params.path}`,
+			`Target file too large (${(error.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_WRITE_TARGET_BYTES / 1024 / 1024} MB: ${params.path}`,
 		)
-	}
-
-	const originalContent = await fs.readFile(absPath, "utf-8")
+	})
 
 	const { MultiSearchReplaceDiffStrategy } = await import("../../core/diff/strategies/multi-search-replace")
 	const strategy = new MultiSearchReplaceDiffStrategy()
@@ -850,6 +819,12 @@ export async function execApplyDiff(
 	if (!result.success) {
 		const errorMsg = "error" in result ? result.error : "Diff application failed"
 		throw new Error(`Failed to apply diff to ${params.path}: ${errorMsg}`)
+	}
+
+	// The caller only learns success or failure, so a file must not be left half changed
+	if (result.failParts?.length) {
+		const errors = result.failParts.map((part) => ("error" in part && part.error) || "Block could not be applied")
+		throw new Error(`Failed to apply diff to ${params.path}, nothing was changed: ${errors.join("\n\n")}`)
 	}
 
 	const resultContent = result.content

@@ -238,6 +238,8 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			let finalResponse: { responseId?: string } | undefined
 
 			let toolCallCounter = 0
+			// Tool call ids must stay unique across the whole conversation, not just this response.
+			const requestId = crypto.randomUUID().slice(0, 8)
 			let _hasContent = false
 			let _hasReasoning = false
 
@@ -280,8 +282,8 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 								_hasContent = true
 								// Gemini sends complete function calls in a single chunk
 								// Emit as partial chunks for consistent handling with NativeToolCallParser
-								const callId = `${part.functionCall.name}-${toolCallCounter}`
-								const args = JSON.stringify(part.functionCall.args)
+								const callId = `${part.functionCall.name}-${requestId}-${toolCallCounter}`
+								const args = JSON.stringify(part.functionCall.args ?? {})
 
 								// Emit name first
 								yield {

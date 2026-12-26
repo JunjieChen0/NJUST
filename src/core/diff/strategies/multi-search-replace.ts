@@ -249,6 +249,8 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 		_paramStartLine?: number,
 		_paramEndLine?: number,
 	): Promise<DiffResult> {
+		// The line ending of the result comes from the file
+		diffContent = diffContent.replace(/\r\n/g, "\n")
 		const validseq = this.validateMarkerSequencing(diffContent)
 		if (!validseq.success) {
 			return {
@@ -497,7 +499,7 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 						? matchedIndent.slice(0, Math.max(0, matchedIndent.length + relativeLevel))
 						: matchedIndent + currentIndent.slice(searchBaseLevel)
 
-				return finalIndent + line.trim()
+				return finalIndent + line.slice(currentIndent.length)
 			})
 
 			// Construct the final content

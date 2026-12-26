@@ -107,6 +107,8 @@ interface ContentBlockDeltaEvent {
 		// AWS SDK structure for reasoning content deltas
 		reasoningContent?: {
 			text?: string
+			signature?: string
+			redactedContent?: Uint8Array
 		}
 		// Tool use input delta
 		toolUse?: {
@@ -127,6 +129,7 @@ export interface StreamEvent {
 	}
 	contentBlockStart?: ContentBlockStartEvent
 	contentBlockDelta?: ContentBlockDeltaEvent
+	contentBlockStop?: { contentBlockIndex?: number }
 	metadata?: {
 		usage?: {
 			inputTokens: number

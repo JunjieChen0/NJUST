@@ -261,6 +261,39 @@ describe("CjlintDiagnostics", () => {
 		expect(mockOutput.appendLine).not.toHaveBeenCalledWith(expect.stringContaining("Error"))
 	})
 
+	it("checks a file that was requested while another run was in progress", async () => {
+		mockResolveCangjieToolPath.mockReturnValue("/opt/cangjie/bin/cjlint")
+		mockExistsSync.mockReturnValue(true)
+		const finish: Array<() => void> = []
+		mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: (...args: any[]) => void) => {
+			finish.push(() => cb(null, { stdout: "", stderr: "" }))
+		})
+		const first = diagnostics.lintSingleFile({ fsPath: "/test/a.cj" } as any)
+		await diagnostics.lintSingleFile({ fsPath: "/test/b.cj" } as any)
+		expect(finish).toHaveLength(1)
+
+		finish[0]!()
+		await first
+
+		expect(finish).toHaveLength(2)
+	})
+
+	it("does not check a saved file again that a successful build has checked already", async () => {
+		mockResolveCangjieToolPath.mockReturnValue("/opt/cangjie/bin/cjlint")
+		mockExistsSync.mockReturnValue(true)
+		mockReadFileSync.mockReturnValue("[]")
+		mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: (...args: any[]) => void) =>
+			cb(null, { stdout: "", stderr: "" }),
+		)
+		const uri = { fsPath: "/test/a.cj" } as any
+		;(diagnostics as any).debouncedLint(uri)
+
+		await diagnostics.lintSingleFile(uri)
+		await Promise.resolve()
+
+		expect(mockExecFile).toHaveBeenCalledTimes(1)
+	})
+
 	it("lintWorkspace returns early when cjlint not found", async () => {
 		mockResolveCangjieToolPath.mockReturnValue(undefined)
 		await diagnostics.lintWorkspace()
@@ -298,6 +331,35 @@ describe("CjlintDiagnostics", () => {
 		const uri = { fsPath: "/test/file.cj" } as any
 		await diagnostics.lintSingleFile(uri)
 		expect(mockExecFile).toHaveBeenCalled()
+	})
+
+	it("passes the folder to cjlint and reads its 1.x report format", async () => {
+		await runLintSingleFile(
+			JSON.stringify([
+				{
+					file: path.resolve("/test/file.cj"),
+					line: 2,
+					column: 1,
+					description: "G.NAM.04: Function name 'BadName' recommend to use lower camel case",
+					defectLevel: "SUGGESTIONS",
+					defectType: "G_NAM_04_function_naming_information",
+				},
+				{
+					file: path.resolve("/test/file.cj"),
+					line: 3,
+					description: "lock order",
+					defectType: "P_01_lock_order",
+				},
+				{ file: path.resolve("/test/other.cj"), line: 1, column: 1, description: "other" },
+			]),
+		)
+
+		expect(mockExecFile.mock.calls[0]![1].slice(0, 2)).toEqual(["-f", "/test"])
+		const found = mockCollection.set.mock.calls.at(-1)![1]
+		expect(found).toHaveLength(2)
+		expect(found[1].message).toBe("[P.01] lock order")
+		expect(found[0].message).toMatch(/^\[G\.NAM\.04\]/)
+		expect(found[0].severity).toBe(vscode.DiagnosticSeverity.Information)
 	})
 
 	it("lintWorkspace runs cjlint when tool found", async () => {
@@ -1021,7 +1083,7 @@ describe("CjlintDiagnostics", () => {
 			vi.useRealTimers()
 		})
 
-		it("clears existing timer when called again", async () => {
+		it("checks every file saved within the delay, once", async () => {
 			mockResolveCangjieToolPath.mockReturnValue("/opt/cangjie/bin/cjlint")
 			mockExistsSync.mockImplementation((p: string) => {
 				if (p === "/test/file1.cj" || p === "/test/file2.cj") return true
@@ -1040,12 +1102,12 @@ describe("CjlintDiagnostics", () => {
 			const uri2 = { fsPath: "/test/file2.cj" } as any
 
 			;(diagnostics as any).debouncedLint(uri1)
-			;(diagnostics as any).debouncedLint(uri2) // should clear first timer
+			;(diagnostics as any).debouncedLint(uri2)
+			;(diagnostics as any).debouncedLint(uri1)
 
 			await vi.runAllTimersAsync()
 
-			// execFile should only have been called once (for uri2, not uri1)
-			expect(mockExecFile).toHaveBeenCalledTimes(1)
+			expect(mockExecFile).toHaveBeenCalledTimes(2)
 		})
 
 		it("fires lintSingleFile after debounce delay with URI", async () => {

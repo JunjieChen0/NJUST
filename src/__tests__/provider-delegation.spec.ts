@@ -11,6 +11,10 @@ function createDelegationParentStub(overrides: { taskId?: string } = {}) {
 	return {
 		taskId,
 		emit: vi.fn(),
+		getTaskMode: vi.fn().mockResolvedValue("orchestrator"),
+		getTaskApiConfigName: vi.fn().mockResolvedValue("parent-profile"),
+		setTaskMode: vi.fn(),
+		setTaskApiConfigName: vi.fn(),
 		flushPendingToolResultsToHistory: vi.fn().mockResolvedValue(true),
 		retrySaveApiConversationHistory: vi.fn().mockResolvedValue(true),
 		cangjieRuntimePolicy: {
@@ -108,8 +112,13 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 				awaitingChildId: "child-1",
 				childIds: expect.arrayContaining(["child-1"]),
 				delegatedAgentTypes: ["CangjieVerify"],
+				mode: "orchestrator",
+				apiConfigName: "parent-profile",
 			}),
 		)
+		// The switch to the child's mode must not stick to the paused parent.
+		expect(parentTask.setTaskMode).toHaveBeenCalledWith("orchestrator")
+		expect(parentTask.setTaskApiConfigName).toHaveBeenCalledWith("parent-profile")
 
 		// child.start() must be called AFTER parent metadata is persisted
 		expect(childStart).toHaveBeenCalledTimes(1)
@@ -172,16 +181,22 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 		expect(callOrder).toEqual(["createTask", "updateTaskHistory", "child.start"])
 	})
 
-	it("unpauses the parent if child creation fails", async () => {
+	it.each([
+		["", undefined],
+		[" and its mode cannot be restored", new Error("no such mode")],
+	])("unpauses the parent if child creation fails%s", async (_case, restoreError) => {
 		const parentTask = createDelegationParentStub()
 		const provider = asMock<IDelegationHost>({
 			emit: vi.fn(),
 			getCurrentTask: vi.fn(() => parentTask),
 			stack: { pop: vi.fn() },
 			createTask: vi.fn().mockRejectedValue(new Error("create failed")),
-			getTaskWithId: vi.fn(),
+			getTaskWithId: vi.fn().mockResolvedValue({ historyItem: { id: "parent-1", mode: "code", task: "Parent" } }),
 			updateTaskHistory: vi.fn(),
 			handleModeSwitch: vi.fn().mockResolvedValue(undefined),
+			restoreTaskModeAndProfile: vi.fn(async () => {
+				if (restoreError) throw restoreError
+			}),
 			log: vi.fn(),
 		})
 
@@ -194,5 +209,11 @@ describe("ClineProvider.delegateParentAndOpenChild()", () => {
 			}),
 		).rejects.toThrow("create failed")
 		expect(parentTask.isPaused).toBe(false)
+		expect(provider.restoreTaskModeAndProfile).toHaveBeenCalledWith(
+			expect.objectContaining({ mode: "orchestrator", apiConfigName: "parent-profile" }),
+		)
+		expect(provider.updateTaskHistory).toHaveBeenCalledWith(
+			expect.objectContaining({ task: "Parent", mode: "orchestrator", apiConfigName: "parent-profile" }),
+		)
 	})
 })

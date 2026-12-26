@@ -353,6 +353,23 @@ describe("writeToFileTool", () => {
 			expect(mockedUnescapeHtmlEntities).toHaveBeenCalledWith("&lt;test&gt;")
 		})
 
+		it("keeps the entities of a file that has plain angle brackets", async () => {
+			mockCline.api.getModel.mockReturnValue({ id: "gpt-4", info: { contextWindow: 200_000 } })
+
+			await executeWriteFileTool({ content: "<p>a &lt; b</p>" })
+
+			expect(mockedUnescapeHtmlEntities).not.toHaveBeenCalled()
+			expect(mockCline.diffViewProvider.update).toHaveBeenCalledWith("<p>a &lt; b</p>", true)
+		})
+
+		it("keeps code fences at the edges of a Markdown file", async () => {
+			const content = "```sh\nnpm test\n```"
+
+			await executeWriteFileTool({ path: "docs/usage.md", content })
+
+			expect(mockCline.diffViewProvider.update).toHaveBeenCalledWith(content, true)
+		})
+
 		it("skips HTML unescaping for Claude models", async () => {
 			mockCline.api.getModel.mockReturnValue({ id: "claude-3", info: { contextWindow: 200_000 } })
 

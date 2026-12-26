@@ -1,10 +1,13 @@
 import * as vscode from "vscode"
 import * as path from "path"
 import * as fs from "fs"
-import { detectCangjieHome } from "./cangjieToolUtils"
+import { execFile } from "child_process"
+import { promisify } from "util"
+import { buildCangjieToolEnv, detectCangjieHome } from "./cangjieToolUtils"
 import type { CangjieCompileGuard } from "./CangjieCompileGuard"
 import { Package } from "../../shared/package"
 import { getErrorMessage } from "../../shared/error-utils"
+import { logger } from "../../shared/logger"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
@@ -16,6 +19,23 @@ import { t } from "../../i18n"
  * the changed module is recompiled and (if cjdb supports it) hot-swapped.
  */
 const HOT_RELOAD_DAP_TIMEOUT_MS = 2000
+const DEBUGGER_PROBE_TIMEOUT_MS = 10_000
+const DAP_OPTION = "--dap"
+const execFileAsync = promisify(execFile)
+
+/** SDK 1.0.x ships a `cjdb` that is command line only and exits at once when given `--dap`. */
+async function supportsDap(debuggerPath: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+	try {
+		const { stdout, stderr } = await execFileAsync(debuggerPath, ["--help"], {
+			env,
+			timeout: DEBUGGER_PROBE_TIMEOUT_MS,
+		})
+		return `${stdout}${stderr}`.includes(DAP_OPTION)
+	} catch (error) {
+		logger.debug("CangjieDebugAdapterFactory", "Cannot read the debugger options", error)
+		return false
+	}
+}
 
 function substituteWorkspaceFolder(program: string, workspaceRoot?: string): string {
 	if (!workspaceRoot) return program
@@ -97,10 +117,10 @@ export class CangjieDebugAdapterFactory implements vscode.DebugAdapterDescriptor
 		this.compileGuard = guard
 	}
 
-	createDebugAdapterDescriptor(
+	async createDebugAdapterDescriptor(
 		session: vscode.DebugSession,
 		_executable: vscode.DebugAdapterExecutable | undefined,
-	): vscode.ProviderResult<vscode.DebugAdapterDescriptor> {
+	): Promise<vscode.DebugAdapterDescriptor | undefined> {
 		const cangjieHome = detectCangjieHome()
 		if (!cangjieHome) {
 			vscode.window.showErrorMessage(t("errors.cangjie_lsp.cangjie_home_not_found"))
@@ -113,13 +133,23 @@ export class CangjieDebugAdapterFactory implements vscode.DebugAdapterDescriptor
 			return undefined
 		}
 
+		const env = buildCangjieToolEnv()
+		if (!(await supportsDap(debuggerPath, env))) {
+			vscode.window.showErrorMessage(t("errors.cangjie_lsp.debugger_without_dap", { debuggerPath }))
+			return undefined
+		}
+
 		this.activeSession = session
 		this.startHotReloadWatcher(session)
 
 		const args = ((session.configuration.debuggerArgs as string[]) || []).filter(
 			(a) => typeof a === "string" && /^--[a-zA-Z][a-zA-Z0-9._-]*(?:[=:].+)?$/.test(a),
 		)
-		return new vscode.DebugAdapterExecutable(debuggerPath, ["--dap", ...args])
+		return new vscode.DebugAdapterExecutable(debuggerPath, [DAP_OPTION, ...args], {
+			env: Object.fromEntries(
+				Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+			),
+		})
 	}
 
 	/**

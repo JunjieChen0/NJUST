@@ -881,7 +881,7 @@ tagged = { git = "https://example.test/repo.git", tag = "v1" }
 				srcDir: "src",
 				members: [
 					{ name: "alpha", path: "alpha", outputType: "executable" },
-					{ name: "beta", path: "beta", outputType: "dynamic" },
+					{ name: "beta", path: "beta/", outputType: "dynamic" },
 				],
 			},
 			"beta",

@@ -1,3 +1,5 @@
+import * as path from "path"
+
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { logger } from "../../shared/logger"
@@ -31,9 +33,19 @@ import { buildContextHierarchy } from "./contextHierarchy"
  * Dynamic thresholding now primarily uses TOKEN_BUFFER_TOKENS.
  */
 import { TOKEN_BUFFER_TOKENS, estimateTokenCount, truncateConversation } from "./truncation"
-import { tryBuildLightweightSummary, trySessionMemoryCompaction } from "./lightweightSummary"
 
 export const MAX_CONSECUTIVE_COMPACT_FAILURES = 3
+
+/** Share of the context window that re-read files may take after condensing. */
+const RESTORED_FILES_CONTEXT_FRACTION = 0.1
+
+/** Absolute paths of the tracked files, which are relative to the workspace, most recent first. */
+function getReadableFiles(files?: string[], cwd?: string, rooIgnoreController?: RooIgnoreController): string[] {
+	if (!files || !cwd) return []
+	return files
+		.filter((file) => rooIgnoreController?.validateAccess(file) !== false)
+		.map((file) => path.resolve(cwd, file))
+}
 
 /**
  * Counts tokens for user content using the provider's token counting implementation.
@@ -78,6 +90,8 @@ export type ContextManagementOptions = {
 	 * Used for sub-agents with small context budgets where LLM compression
 	 * would waste API calls and risk recursion deadlocks. */
 	isSubAgent?: boolean
+	/** The provider rejected the request as too long, so reduce the context whatever the estimates say. */
+	force?: boolean
 }
 
 export type ContextManagementResult = SummarizeResponse & {
@@ -132,6 +146,7 @@ export async function manageContext({
 	enableMicroCompact = true,
 	compactFailures: compactFailuresIn = 0,
 	isSubAgent = false,
+	force = false,
 }: ContextManagementOptions): Promise<ContextManagementResult> {
 	let error: string | undefined
 	let errorDetails: string | undefined
@@ -214,7 +229,7 @@ export async function manageContext({
 		// Sub-agents have small context budgets (32K-64K) and LLM compression
 		// would waste API calls and risk recursion deadlocks.
 		if (isSubAgent) {
-			if (prevContextTokens > allowedTokens) {
+			if (force || prevContextTokens > allowedTokens) {
 				logCompactEvent("compact_subagent_truncation", { prevContextTokens, allowedTokens })
 				const hierarchy = buildContextHierarchy(preprocessedMessages, taskId)
 				const truncationResult = truncateConversation(preprocessedMessages, 0.5, taskId, hierarchy ?? undefined)
@@ -251,7 +266,7 @@ export async function manageContext({
 				? getAdjustedCompactThreshold(effectiveThreshold, effectiveCacheReadTokens, cacheAwareTokensBase)
 				: effectiveThreshold
 
-		if (contextPercent >= adjustedThreshold || prevContextTokens > allowedTokens) {
+		if (force || contextPercent >= adjustedThreshold || prevContextTokens > allowedTokens) {
 			logCompactEvent("compact_triggered", {
 				contextPercent,
 				prevContextTokens,
@@ -284,6 +299,7 @@ export async function manageContext({
 			} else {
 				// Cache-aware check: skip compression if prompt cache hit rate is very high
 				if (
+					!force &&
 					effectiveCacheReadTokens !== undefined &&
 					shouldSkipCompactForCache(effectiveCacheReadTokens, cacheAwareTokensBase)
 				) {
@@ -348,73 +364,6 @@ export async function manageContext({
 					// Build hierarchy to keep adaptive EMA params up-to-date, even when condense succeeds
 					buildContextHierarchy(preprocessedMessages, taskId)
 
-					// Try session memory compaction first — avoids an expensive LLM API
-					// call when structured conversation metadata is sufficient.
-					const smResult = tryBuildLightweightSummary(preprocessedMessages, taskId, allowedTokens)
-					if (smResult) {
-						logCompactEvent("compact_sm_success", { method: "lightweight_summary" })
-						// Post-compact hooks (fire-and-forget)
-						ToolHookManager.instance
-							.runPostCompactHooks({
-								taskId,
-								messageCountBefore: preprocessedMessages.length,
-								messageCountAfter: smResult.messages.length,
-								tokenCountBefore: prevContextTokens,
-								tokenCountAfter: 0, // SM-compact has no API call
-							})
-							.catch((err: unknown) => {
-								logger.warn("ContextManagement", "Failed to capture compact telemetry", err)
-								TelemetryService.reportError(
-									err instanceof Error ? err : new Error(String(err)),
-									TelemetryEventName.UTILITY_ERROR,
-								)
-							})
-						compactFailures = 0
-						const restored = postCompactRestore(smResult.messages, {
-							recentFiles: filesReadByRoo?.slice(-5),
-						})
-						return {
-							messages: restored,
-							prevContextTokens,
-							summary: smResult.summary,
-							cost: 0,
-							compactFailures,
-						}
-					}
-
-					// Try persisted cross-session memories as zero-cost summary
-					const smMemoryResult = await trySessionMemoryCompaction(preprocessedMessages, cwd, allowedTokens)
-					if (smMemoryResult) {
-						logCompactEvent("compact_sm_success", { method: "session_memory" })
-						// Post-compact hooks (fire-and-forget)
-						ToolHookManager.instance
-							.runPostCompactHooks({
-								taskId,
-								messageCountBefore: preprocessedMessages.length,
-								messageCountAfter: smMemoryResult.messages.length,
-								tokenCountBefore: prevContextTokens,
-								tokenCountAfter: 0,
-							})
-							.catch((err: unknown) => {
-								logger.warn("ContextManagement", "Failed to capture memory compact telemetry", err)
-								TelemetryService.reportError(
-									err instanceof Error ? err : new Error(String(err)),
-									TelemetryEventName.UTILITY_ERROR,
-								)
-							})
-						compactFailures = 0
-						const restored = postCompactRestore(smMemoryResult.messages, {
-							recentFiles: filesReadByRoo?.slice(-5),
-						})
-						return {
-							messages: restored,
-							prevContextTokens,
-							summary: smMemoryResult.summary,
-							cost: 0,
-							compactFailures,
-						}
-					}
-
 					// Attempt to intelligently condense the context via LLM
 					const result = await summarizeConversation({
 						messages: preprocessedMessages,
@@ -460,11 +409,21 @@ export async function manageContext({
 							})
 						compactFailures = 0
 						const restored = postCompactRestore(result.messages, {
-							recentFiles: filesReadByRoo?.slice(-5),
-							activeSkills: undefined,
-							mcpDelta: undefined,
+							recentFiles: getReadableFiles(filesReadByRoo, cwd, rooIgnoreController),
+							tokenBudget: Math.floor(contextWindow * RESTORED_FILES_CONTEXT_FRACTION),
 						})
-						return { ...result, messages: restored, prevContextTokens, compactFailures }
+						const restoredContent = restored
+							.slice(result.messages.length)
+							.map(({ content }) => ({ type: "text" as const, text: String(content) }))
+						return {
+							...result,
+							messages: restored,
+							newContextTokens:
+								(result.newContextTokens ?? 0) +
+								(await estimateTokenCount(restoredContent, apiHandler)),
+							prevContextTokens,
+							compactFailures,
+						}
 					}
 				}
 			}
@@ -472,7 +431,7 @@ export async function manageContext({
 	}
 
 	// Fall back to sliding window truncation if needed
-	if (prevContextTokens > allowedTokens) {
+	if (force || prevContextTokens > allowedTokens) {
 		const hierarchy = buildContextHierarchy(preprocessedMessages, taskId)
 		const truncationResult = truncateConversation(preprocessedMessages, 0.5, taskId, hierarchy ?? undefined)
 

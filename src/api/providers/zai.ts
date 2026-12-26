@@ -62,7 +62,7 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 			const useReasoning = shouldUseReasoningEffort({ model: info!, settings: this.options })
 
 			// Create the stream with our custom thinking parameter
-			return this.createStreamWithThinking(systemPrompt, messages, metadata, useReasoning)
+			return this.createStreamWithThinking(systemPrompt, messages, metadata, useReasoning, requestOptions)
 		}
 
 		// For non-thinking models, use the default behavior
@@ -77,6 +77,7 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 		useReasoning?: boolean,
+		requestOptions?: OpenAI.RequestOptions,
 	) {
 		const { id: model, info } = this.getModel()
 
@@ -107,6 +108,6 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 			parallel_tool_calls: metadata?.parallelToolCalls ?? false,
 		}
 
-		return this.client.chat.completions.create(params)
+		return this.client.chat.completions.create(params, requestOptions)
 	}
 }

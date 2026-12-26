@@ -38,7 +38,7 @@ describe("model preparation before request construction", () => {
 			await api.prepareModel?.()
 			expect(api.getModel().info).toMatchObject({
 				contextWindow: 64000,
-				maxTokens: 1024,
+				maxTokens: 8192,
 				pricingUnknown: true,
 				estimatedFields: ["maxTokens", "supportsPromptCache"],
 			})

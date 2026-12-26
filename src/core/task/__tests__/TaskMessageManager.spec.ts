@@ -160,6 +160,43 @@ describe("TaskMessageManager", () => {
 		])
 	})
 
+	it("keeps the thought signature of a Gemini fallback behind an Anthropic model", async () => {
+		const ctx = createContext({
+			api: { getThoughtSignature: () => "sig-1" } as any,
+			apiConfiguration: { apiProvider: "anthropic", apiModelId: "claude-opus-4-6" },
+		})
+
+		await new TaskMessageManager(ctx).addToApiConversationHistory({ role: "assistant", content: "answer" }, "Think")
+
+		expect(ctx.apiConversationHistory[0]?.content).toEqual([
+			expect.objectContaining({ type: "reasoning", text: "Think" }),
+			{ type: "text", text: "answer" },
+			{ type: "thoughtSignature", thoughtSignature: "sig-1" },
+		])
+	})
+
+	it("stores signed thinking blocks where the model produced them", async () => {
+		const first = { type: "thinking", thinking: "Look first", signature: "sig-1" }
+		const second = { type: "thinking", thinking: "Now edit", signature: "sig-2" }
+		const toolUse = { type: "tool_use", id: "tool-1", name: "read_file", input: {} }
+		const ctx = createContext({
+			api: { getThinkingBlocks: () => [{ block: first }, { block: second, beforeToolUseId: "tool-1" }] } as any,
+			apiConfiguration: { apiProvider: "anthropic", apiModelId: "claude-opus-4-6" } as any,
+		})
+
+		await new TaskMessageManager(ctx).addToApiConversationHistory(
+			{ role: "assistant", content: [{ type: "text", text: "Reading" }, toolUse] } as any,
+			"Look first\nNow edit",
+		)
+
+		expect(ctx.apiConversationHistory[0]!.content).toEqual([
+			first,
+			{ type: "text", text: "Reading" },
+			second,
+			toolUse,
+		])
+	})
+
 	it("keeps reasoning_details without duplicating plain reasoning", async () => {
 		const ctx = createContext({
 			api: {
@@ -394,6 +431,11 @@ describe("TaskMessageManager", () => {
 		})
 	})
 
+	it("does not replace the status of a task that waits for its subtask", async () => {
+		await new TaskMessageManager(createContext({ isPaused: true })).saveClineMessages()
+		expect(taskMetadataMock).toHaveBeenCalledWith(expect.objectContaining({ initialStatus: undefined }))
+	})
+
 	it("saves Cline messages with metadata and task history update", async () => {
 		const ctx = createContext({ getTaskApiConfigName: vi.fn().mockResolvedValue(undefined) })
 		const manager = new TaskMessageManager(ctx)
@@ -433,7 +475,7 @@ describe("TaskMessageManager", () => {
 		let resolveState!: (state: { mode: string; currentApiConfigName: string }) => void
 		const state = new Promise<{ mode: string; currentApiConfigName: string }>((resolve) => (resolveState = resolve))
 		const host = asMock<ITaskHost>({ getState: vi.fn(() => state), log: vi.fn() })
-		const modeHandler = new TaskModeHandler({ cancelCurrentRequest: vi.fn(), updateApiConfiguration: vi.fn() })
+		const modeHandler = new TaskModeHandler()
 		modeHandler.initializeAsync(host)
 		const manager = new TaskMessageManager(
 			createContext({

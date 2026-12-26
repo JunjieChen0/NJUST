@@ -339,6 +339,31 @@ describe("ErrorRecoveryHandler", () => {
 			expect(firstMsgContent[0].text).toContain("Image removed")
 		})
 
+		it("media_too_large replaces images inside tool results", async () => {
+			const history = [
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "tu-1",
+							content: [
+								{ type: "text", text: "Screenshot" },
+								{ type: "image", source: { type: "base64", data: "abc" } },
+							],
+						},
+					],
+				},
+			]
+			const { task } = await handle("media_too_large", 0, { apiConversationHistory: history })
+			const [result] = task.overwriteApiConversationHistory.mock.calls[0][0][0].content
+			expect(result).toMatchObject({ type: "tool_result", tool_use_id: "tu-1" })
+			expect(result.content).toEqual([
+				{ type: "text", text: "Screenshot" },
+				{ type: "text", text: expect.stringContaining("Image removed") },
+			])
+		})
+
 		it("media_too_large does not overwrite when no media blocks exist", async () => {
 			const history = [
 				{ role: "user", content: "plain text" },
@@ -496,6 +521,16 @@ describe("ErrorRecoveryHandler", () => {
 			expect(toolResultsCall.content[0].tool_use_id).toBe("tu-1")
 			expect(toolResultsCall.content[0].type).toBe("tool_result")
 			expect(toolResultsCall.content[1].tool_use_id).toBe("tu-2")
+		})
+
+		it("addContinuationCue does not repeat tool results that are already in the history", async () => {
+			const { task } = await handle("partial_response", 0, {
+				apiConversationHistory: [
+					{ role: "assistant", content: [{ type: "tool_use", id: "tu-1", name: "read_file" }] },
+					{ role: "user", content: [{ type: "tool_result", tool_use_id: "tu-1", content: "text" }] },
+				],
+			})
+			expect(task.addToApiConversationHistory).toHaveBeenCalledTimes(1)
 		})
 
 		it("addContinuationCue does not add orphaned results when assistant has no tool_use blocks", async () => {

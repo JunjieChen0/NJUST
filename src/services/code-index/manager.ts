@@ -10,6 +10,7 @@ import { CodeIndexOrchestrator } from "./orchestrator"
 import { CacheManager } from "./cache-manager"
 import { RooIgnoreController } from "../../core/ignore/RooIgnoreController"
 import fs from "fs/promises"
+import { getErrorMessage } from "../../shared/error-utils"
 import { logger } from "../../shared/logger"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
@@ -189,7 +190,8 @@ export class CodeIndexManager {
 		}
 
 		// 6. Determine if Core Services Need Recreation
-		const needsServiceRecreation = !this._serviceFactory || requiresRestart
+		// Creating them can have failed half-way
+		const needsServiceRecreation = !this.isInitialized || requiresRestart
 
 		if (needsServiceRecreation) {
 			await this._recreateServices()
@@ -342,10 +344,8 @@ export class CodeIndexManager {
 	 * Used by both initialize() and handleSettingsChange().
 	 */
 	private async _recreateServices(): Promise<void> {
-		// Stop watcher if it exists
-		if (this._orchestrator) {
-			this.stopWatcher()
-		}
+		// Stop the old services, including a scan that is still running
+		this._orchestrator?.dispose()
 		// Clear existing services to ensure clean state
 		this._orchestrator = undefined
 		this._searchService = undefined
@@ -372,9 +372,11 @@ export class CodeIndexManager {
 			ignoreInstance.add(content)
 			ignoreInstance.add(".gitignore")
 		} catch (error) {
-			// Should never happen: reading file failed even though it exists
-			logger.error("CodeIndexManager", "Unexpected error loading .gitignore:", error)
-			TelemetryService.reportError(error, TelemetryEventName.CODE_INDEX_ERROR)
+			// Many workspaces have no .gitignore
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				logger.error("CodeIndexManager", "Unexpected error loading .gitignore:", error)
+				TelemetryService.reportError(error, TelemetryEventName.CODE_INDEX_ERROR)
+			}
 		}
 
 		// Create RooIgnoreController instance
@@ -382,12 +384,19 @@ export class CodeIndexManager {
 		await rooIgnoreController.initialize()
 
 		// (Re)Create shared service instances
-		const { embedder, vectorStore, scanner, fileWatcher } = this._serviceFactory.createServices(
-			this.context,
-			this._cacheManager!,
-			ignoreInstance,
-			rooIgnoreController,
-		)
+		let services: ReturnType<CodeIndexServiceFactory["createServices"]>
+		try {
+			services = this._serviceFactory.createServices(
+				this.context,
+				this._cacheManager!,
+				ignoreInstance,
+				rooIgnoreController,
+			)
+		} catch (error) {
+			this._stateManager.setSystemState("Error", getErrorMessage(error))
+			throw error
+		}
+		const { embedder, vectorStore, scanner, fileWatcher } = services
 
 		// Validate embedder configuration before proceeding
 		const validationResult = await this._serviceFactory.validateEmbedder(embedder)

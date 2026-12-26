@@ -12,6 +12,7 @@ import {
 } from "@njust-ai/core/providers"
 
 import type { ApiHandlerOptions } from "../../shared/api"
+import { requiresAdaptiveThinking } from "../../shared/claude-models"
 import { PROVIDER_BASE_URLS, API_PATHS } from "../../shared/provider-endpoints"
 
 import { TagMatcher } from "../../utils/tag-matcher"
@@ -28,6 +29,9 @@ import { requireApiKey } from "../interfaces/api-key-validator"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../types"
 import { getApiRequestTimeout } from "./utils/timeout-config"
 import { handleProviderError } from "./utils/error-handler"
+
+// "o3-mini" and "openai/o4-mini", but not "doubao1.5".
+const O_SERIES_MODEL = /(?:^|[^a-z0-9])o[134](?![a-z0-9])/i
 
 const openAiModelsResponseSchema = z.object({
 	data: z.array(z.unknown()),
@@ -113,7 +117,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		const isAzureAiInference = this._isAzureAiInference(modelUrl)
 		const deepseekReasoner = modelId.includes("deepseek-reasoner") || enabledR1Format
 
-		if (modelId.includes("o1") || modelId.includes("o3") || modelId.includes("o4")) {
+		if (O_SERIES_MODEL.test(modelId)) {
 			yield* this.handleO3FamilyMessage(modelId, systemPrompt, messages, metadata)
 			return
 		}
@@ -158,8 +162,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 						if (Array.isArray(msg.content)) {
 							// NOTE: this is fine since env details will always be added at the end. but if it weren't there, and the user added a image_url type message, it would pop a text part before it and then move it after to the end.
 							let lastTextPart = msg.content.filter((part) => part.type === "text").pop() as
-								| CacheableTextPart
-								| undefined
+								CacheableTextPart | undefined
 
 							if (!lastTextPart) {
 								lastTextPart = { type: "text", text: "..." }
@@ -176,7 +179,9 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
 				model: modelId,
-				temperature: this.options.modelTemperature ?? (deepseekReasoner ? DEEP_SEEK_DEFAULT_TEMPERATURE : 0),
+				temperature: requiresAdaptiveThinking(modelId)
+					? undefined
+					: (this.options.modelTemperature ?? (deepseekReasoner ? DEEP_SEEK_DEFAULT_TEMPERATURE : 0)),
 				messages: convertedMessages,
 				stream: true as const,
 				...(isGrokXAI ? {} : { stream_options: { include_usage: true } }),
@@ -297,7 +302,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			inputTokens: usage?.prompt_tokens || 0,
 			outputTokens: usage?.completion_tokens || 0,
 			cacheWriteTokens: usage?.cache_creation_input_tokens || undefined,
-			cacheReadTokens: usage?.cache_read_input_tokens || undefined,
+			cacheReadTokens: usage?.cache_read_input_tokens || usage?.prompt_tokens_details?.cached_tokens || undefined,
 		}
 	}
 
@@ -469,11 +474,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			}
 
 			if (chunk.usage) {
-				yield {
-					type: "usage",
-					inputTokens: chunk.usage.prompt_tokens || 0,
-					outputTokens: chunk.usage.completion_tokens || 0,
-				}
+				yield this.processUsageMetrics(chunk.usage)
 			}
 		}
 	}

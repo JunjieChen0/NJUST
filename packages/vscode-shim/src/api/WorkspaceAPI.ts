@@ -58,8 +58,8 @@ export class WorkspaceAPI {
 	asRelativePath(pathOrUri: string | Uri, includeWorkspaceFolder?: boolean): string {
 		const fsPath = typeof pathOrUri === "string" ? pathOrUri : pathOrUri.fsPath
 
-		// If no workspace folders, return the original path
-		if (!this.workspaceFolders || this.workspaceFolders.length === 0) {
+		// A relative path would be resolved against the process directory, not the workspace
+		if (!path.isAbsolute(fsPath) || !this.workspaceFolders || this.workspaceFolders.length === 0) {
 			return fsPath
 		}
 
@@ -72,10 +72,10 @@ export class WorkspaceAPI {
 			const normalizedWorkspacePath = path.normalize(workspacePath)
 
 			// Check if the path is within this workspace folder
-			if (normalizedFsPath.startsWith(normalizedWorkspacePath)) {
-				// Get the relative path
-				let relativePath = path.relative(normalizedWorkspacePath, normalizedFsPath)
-
+			let relativePath = path.relative(normalizedWorkspacePath, normalizedFsPath)
+			const isOutside =
+				relativePath === ".." || relativePath.startsWith(".." + path.sep) || path.isAbsolute(relativePath)
+			if (!isOutside) {
 				// If includeWorkspaceFolder is true and there are multiple workspace folders,
 				// prepend the workspace folder name
 				if (includeWorkspaceFolder && this.workspaceFolders.length > 1) {
@@ -125,6 +125,18 @@ export class WorkspaceAPI {
 	findFiles(_include: string, _exclude?: string): Thenable<Uri[]> {
 		// Basic implementation - could be enhanced with glob patterns
 		return Promise.resolve([])
+	}
+
+	getWorkspaceFolder(uri: Uri): WorkspaceFolder | undefined {
+		return this.workspaceFolders?.find((folder) => {
+			const relative = path.relative(folder.uri.fsPath, uri.fsPath)
+			return !/^\.\.(?:[\\/]|$)/.test(relative) && !path.isAbsolute(relative)
+		})
+	}
+
+	/** Without an editor, documents never have unsaved changes. */
+	saveAll(_includeUntitled?: boolean): Promise<boolean> {
+		return Promise.resolve(true)
 	}
 
 	async openTextDocument(uri: Uri): Promise<TextDocument> {

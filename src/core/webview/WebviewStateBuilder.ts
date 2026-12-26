@@ -297,10 +297,11 @@ export async function buildWebviewState(
 		permissionMode: computePermissionMode(state),
 		uriScheme: vscode.env.uriScheme,
 		currentTaskId: currentTask?.taskId,
-		currentTaskItem: currentTask?.taskId ? host.taskHistoryStore.get(currentTask.taskId) : undefined,
+		// Never undefined: JSON drops the key, and the webview would keep the values of the previous task.
+		currentTaskItem: (currentTask?.taskId && host.taskHistoryStore.get(currentTask.taskId)) || null,
 		clineMessages: currentTask?.clineMessages || [],
 		currentTaskTodos: currentTask?.todoList || [],
-		messageQueue: currentTask?.messageQueueService?.messages,
+		messageQueue: currentTask?.messageQueueService?.messages ?? [],
 		taskHistory: host.taskHistory.initialized
 			? host.taskHistoryStore.getAll().filter((item: HistoryItem) => item.ts && item.task)
 			: [],

@@ -172,6 +172,27 @@ describe("CangjieRuntimePolicy", () => {
 		).resolves.toBeNull()
 	})
 
+	it("accepts macro packages, trailing comments and the build script", async () => {
+		const policy = new CangjieRuntimePolicy(tempDir)
+		await fs.writeFile(path.join(tempDir, "cjpm.toml"), '[package]\nname = "demo"\nversion = "0.1.0"\n', "utf8")
+		const validate = (file: string, content: string) => policy.validateProjectStructureForWrite(file, content)
+
+		await expect(validate("src/m/a.cj", "macro package demo.m\n")).resolves.toBeNull()
+		await expect(validate("src/m/a.cj", "package demo.m // helpers\n")).resolves.toBeNull()
+		await expect(validate("src/m/a.cj", "/*\npackage demo.m\n*/\n")).resolves.toContain("Missing Cangjie package")
+		await expect(validate("build.cj", "main() {}\n")).resolves.toBeNull()
+
+		await fs.writeFile(
+			path.join(tempDir, "cjpm.toml"),
+			'[package]\nname = "demo"\nversion = "0.1.0"\nsrc-dir = "src/main"\n',
+			"utf8",
+		)
+		await expect(new CangjieRuntimePolicy(tempDir).validateProjectStructureForWrite("build.cj")).resolves.toBeNull()
+		await expect(
+			new CangjieRuntimePolicy(tempDir).validateProjectStructureForWrite("src/build.cj"),
+		).resolves.toContain("configured source directory")
+	})
+
 	it("includes the workspace member package name in nested source packages", async () => {
 		const policy = new CangjieRuntimePolicy(tempDir)
 		await fs.mkdir(path.join(tempDir, "member", "src", "feature"), { recursive: true })
@@ -1170,6 +1191,8 @@ describe("isAllowedCangjieCommand", () => {
 
 	it("blocks unrelated commands", () => {
 		expect(isAllowedCangjieCommand("npm test")).toBe(false)
+		expect(isAllowedCangjieCommand("cdk deploy")).toBe(false)
+		expect(isAllowedCangjieCommand("get-content src/main.cj")).toBe(true)
 		expect(isAllowedCangjieCommand("python script.py")).toBe(false)
 		expect(isAllowedCangjieCommand("cd /d d:\\cangjie\\Cangjie-Examples\\HTTP && npm test")).toBe(false)
 		expect(isAllowedCangjieCommand("dir d:\\cangjie & npm test")).toBe(false)

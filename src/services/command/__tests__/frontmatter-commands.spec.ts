@@ -22,6 +22,7 @@ const mockFs = vi.mocked(fs)
 describe("Command loading with frontmatter", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
+		mockFs.lstat = vi.fn().mockResolvedValue({ isSymbolicLink: () => false })
 	})
 
 	describe("getCommand with frontmatter", () => {

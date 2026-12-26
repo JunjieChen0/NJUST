@@ -10,6 +10,7 @@ import {
 
 import type { Task } from "./Task"
 import type { ApiHandlerCreateMessageMetadata } from "../../api"
+import { stripThinkingBlocks } from "../../api/transform/anthropic-stream"
 import { resolveParallelNativeToolCalls } from "../../shared/parallelToolCalls"
 import { getModelMaxOutputTokens } from "../../shared/api"
 
@@ -184,9 +185,8 @@ export class TaskStreamProcessor {
 			if (err.status === 429) {
 				const providerKey = this.task.apiConfiguration?.apiProvider ?? "default"
 				try {
-					const { TokenBucketRateLimiter } = await import(
-						"../../services/rate-limiter/TokenBucketRateLimiter"
-					)
+					const { TokenBucketRateLimiter } =
+						await import("../../services/rate-limiter/TokenBucketRateLimiter")
 					await TokenBucketRateLimiter.getInstance().drain(providerKey)
 				} catch {
 					/* best-effort */
@@ -412,6 +412,10 @@ export class TaskStreamProcessor {
 				currentProfileId,
 				metadata,
 				environmentDetails,
+				cwd: this.task.cwd,
+				rooIgnoreController: this.task.rooIgnoreController,
+				isSubAgent: this.task.parentTask !== undefined,
+				force: true,
 			})
 
 			if (truncateResult.messages !== this.task.apiConversationHistory) {
@@ -419,8 +423,14 @@ export class TaskStreamProcessor {
 			}
 
 			if (truncateResult.summary) {
-				const { summary, cost, prevContextTokens, newContextTokens = 0 } = truncateResult
-				const contextCondense: ContextCondense = { summary, cost, newContextTokens, prevContextTokens }
+				const { summary, cost, prevContextTokens, newContextTokens = 0, condenseId } = truncateResult
+				const contextCondense: ContextCondense = {
+					summary,
+					cost,
+					newContextTokens,
+					prevContextTokens,
+					condenseId,
+				}
 				await this.task.say(
 					"condense_context",
 					undefined /* text */,
@@ -484,15 +494,19 @@ export class TaskStreamProcessor {
 		}
 
 		const cleanConversationHistory: (
-			| Anthropic.Messages.MessageParam
-			| ReasoningItemForRequest
-			| AssistantMessageWithReasoningDetails
+			Anthropic.Messages.MessageParam | ReasoningItemForRequest | AssistantMessageWithReasoningDetails
 		)[] = []
 
-		for (const msg of messages) {
+		const sendable = this.task.api.replaysThinkingBlocks?.() ? messages : stripThinkingBlocks(messages)
+
+		// Only the Responses API issues encrypted reasoning items, and only it accepts them back.
+		const acceptsReasoningItems =
+			this.task.api.acceptsEncryptedReasoning?.() ?? "getEncryptedContent" in this.task.api
+
+		for (const msg of sendable) {
 			// Standalone reasoning: send encrypted, skip plain text
 			if (msg.type === "reasoning") {
-				if (msg.encrypted_content) {
+				if (msg.encrypted_content && acceptsReasoningItems) {
 					cleanConversationHistory.push({
 						type: "reasoning",
 						summary: msg.summary,
@@ -551,12 +565,14 @@ export class TaskStreamProcessor {
 					const reasoningBlock = encryptedReasoningBlock
 
 					// Send as separate reasoning item (OpenAI Native)
-					cleanConversationHistory.push({
-						type: "reasoning",
-						summary: reasoningBlock.summary ?? [],
-						encrypted_content: reasoningBlock.encrypted_content!,
-						...(reasoningBlock.id ? { id: reasoningBlock.id } : {}),
-					})
+					if (acceptsReasoningItems) {
+						cleanConversationHistory.push({
+							type: "reasoning",
+							summary: reasoningBlock.summary ?? [],
+							encrypted_content: reasoningBlock.encrypted_content!,
+							...(reasoningBlock.id ? { id: reasoningBlock.id } : {}),
+						})
+					}
 
 					// Send assistant message without reasoning
 					let assistantContent: Anthropic.Messages.MessageParam["content"]

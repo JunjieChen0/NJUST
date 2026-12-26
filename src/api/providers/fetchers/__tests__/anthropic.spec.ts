@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { mergeCatalogModelInfo } from "@njust-ai/types"
 import { fetchAnthropicModels } from "../anthropic"
 
 describe("fetchAnthropicModels", () => {
@@ -98,6 +99,17 @@ describe("fetchAnthropicModels", () => {
 		expect(result["simple-model"].contextWindow).toBe(200_000)
 		expect(result["simple-model"].supportsImages).toBeUndefined()
 		expect(result["simple-model"].supportsPromptCache).toBe(false)
+	})
+
+	it("caches prompts of new Claude models, for which the API reports nothing", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: () => Promise.resolve({ data: [{ id: "claude-future" }] }),
+		})
+
+		const result = await fetchAnthropicModels({ apiKey: "k" })
+
+		expect(mergeCatalogModelInfo(undefined, result["claude-future"]).supportsPromptCache).toBe(true)
 	})
 
 	it("skips items without id", async () => {

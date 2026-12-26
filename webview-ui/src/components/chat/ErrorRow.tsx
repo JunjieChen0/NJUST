@@ -1,7 +1,18 @@
 import React, { useState, useCallback, memo, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
-import { BookOpenText, MessageCircleWarning, Copy, Check, Microscope, Info, ChevronDown, ChevronRight, Settings, RotateCcw } from "lucide-react"
+import {
+	BookOpenText,
+	MessageCircleWarning,
+	Copy,
+	Check,
+	Microscope,
+	Info,
+	ChevronDown,
+	ChevronRight,
+	Settings,
+	RotateCcw,
+} from "lucide-react"
 
 import { useCopyToClipboard } from "@src/utils/clipboard"
 import { vscode } from "@src/utils/vscode"
@@ -154,16 +165,6 @@ export const ErrorRow = memo(
 						action: () =>
 							window.postMessage(
 								{ type: "action", action: "settingsButtonClicked", values: { section: "providers" } },
-								"*",
-							),
-					}
-				}
-				if (code === 429) {
-					return {
-						label: "Retry",
-						action: () =>
-							window.postMessage(
-								{ type: "action", action: "retryButtonClicked" },
 								"*",
 							),
 					}
@@ -328,7 +329,10 @@ export const ErrorRow = memo(
 									<button
 										onClick={contextualAction.action}
 										className="cursor-pointer inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded bg-vscode-button-background text-vscode-button-foreground hover:opacity-90 transition-opacity">
-										{contextualAction.label === t("chat:apiRequest.errorMessage.goToSettings", { defaultValue: "Go to Settings" }) ? (
+										{contextualAction.label ===
+										t("chat:apiRequest.errorMessage.goToSettings", {
+											defaultValue: "Go to Settings",
+										}) ? (
 											<Settings className="size-3" />
 										) : (
 											<RotateCcw className="size-3" />
@@ -343,8 +347,12 @@ export const ErrorRow = memo(
 											setIsTechDetailsExpanded(!isTechDetailsExpanded)
 										}}
 										className="cursor-pointer inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded text-vscode-descriptionForeground hover:bg-vscode-editor-background transition-colors">
-										{isTechDetailsExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-										{isTechDetailsExpanded ? "Hide technical details" : "Show technical details"}
+										{isTechDetailsExpanded ? (
+											<ChevronDown className="size-3" />
+										) : (
+											<ChevronRight className="size-3" />
+										)}
+										{t(`chat:errorDetails.${isTechDetailsExpanded ? "hide" : "show"}`)}
 									</button>
 								)}
 							</div>
@@ -359,8 +367,14 @@ export const ErrorRow = memo(
 									<button
 										onClick={handleCopyDetails}
 										className="cursor-pointer inline-flex items-center gap-1 text-xs text-vscode-descriptionForeground hover:text-vscode-foreground transition-colors">
-										{showDetailsCopySuccess ? <Check className="size-3" /> : <Copy className="size-3" />}
-										{showDetailsCopySuccess ? t("chat:errorDetails.copied") : t("chat:errorDetails.copyToClipboard")}
+										{showDetailsCopySuccess ? (
+											<Check className="size-3" />
+										) : (
+											<Copy className="size-3" />
+										)}
+										{showDetailsCopySuccess
+											? t("chat:errorDetails.copied")
+											: t("chat:errorDetails.copyToClipboard")}
 									</button>
 									<button
 										onClick={handleDownloadDiagnostics}

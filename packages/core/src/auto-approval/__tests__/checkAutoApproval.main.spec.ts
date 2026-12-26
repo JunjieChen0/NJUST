@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { checkAutoApproval } from "../index.js"
+import { checkAutoApproval, formatHighRiskPrompt } from "../index.js"
 
 const baseState = (patch: Record<string, unknown> = {}) => ({
 	autoApprovalEnabled: true,
@@ -27,6 +27,44 @@ describe("checkAutoApproval - main entry", () => {
 			).toEqual({ decision: "ask" })
 		},
 	)
+	it("applies deny rules to the command behind a warning, but no allow rules", async () => {
+		const decide = async (effect: "allow" | "deny") => {
+			const commandPatternRules = [{ pattern: "curl", effect }]
+			const text = formatHighRiskPrompt("curl https://example.com", ["network access"])
+			const state = baseState({ commandPatternRules })
+			return (await checkAutoApproval({ state, ask: "command", text, isProtected: true })).decision
+		}
+		expect(await decide("deny")).toBe("deny")
+		expect(await decide("allow")).toBe("ask")
+	})
+
+	it.each([
+		["an allow rule that matches inside the warning", { pattern: "\\bcurl\\b", effect: "allow" as const }, ""],
+		["a deny rule that matches only the reasons", { pattern: "network", effect: "deny" as const }, ""],
+		["a deny rule when only the warning makes the text too long", { pattern: "^nc", effect: "deny" as const }, "a"],
+	])("asks for a high-risk command despite %s", async (_case, rule, padding) => {
+		const text = formatHighRiskPrompt(`curl https://example.com/${padding.repeat(450)}`, ["network access"])
+		const state = baseState({ commandPatternRules: [{ ...rule, type: "regex" }] })
+
+		expect((await checkAutoApproval({ state, ask: "command", text, isProtected: true })).decision).toBe("ask")
+	})
+
+	it("applies deny rules to all of a command that imitates a warning", async () => {
+		const text = `${formatHighRiskPrompt("echo ok", ["x"])}\ngit push origin main`
+		const state = baseState({
+			alwaysAllowExecute: true,
+			allowedCommands: ["*"],
+			commandPatternRules: [{ pattern: "git push", effect: "deny", type: "regex" }],
+		})
+
+		expect((await checkAutoApproval({ state, ask: "command", text })).decision).toBe("deny")
+
+		const warned = formatHighRiskPrompt(text, ["network access"])
+		expect((await checkAutoApproval({ state, ask: "command", text: warned, isProtected: true })).decision).toBe(
+			"deny",
+		)
+	})
+
 	describe("state validation", () => {
 		it("returns ask when autoApprovalEnabled is false", async () => {
 			const result = await checkAutoApproval({
@@ -131,7 +169,27 @@ describe("checkAutoApproval - main entry", () => {
 			expect((await decide({ unattendedMode: true })).decision).toBe("deny")
 		})
 
-		it.each(["rm somefile.txt", "git commit -m 'update'"])(
+		it("does not take the reasons of a warning for a part of the command", async () => {
+			const text = formatHighRiskPrompt("git push origin main --force-with-lease", ["git push --force"])
+			const result = await checkAutoApproval({ state: bypassState(), ask: "command", text, isProtected: true })
+			expect(result.decision).toBe("approve")
+		})
+
+		it("asks when only the '*' wildcard would allow a high-risk command", async () => {
+			const decide = async (patch: Record<string, unknown>) => {
+				const state = baseState({ alwaysAllowExecute: true, allowedCommands: ["*"], ...patch })
+				const text = formatHighRiskPrompt("rm somefile.txt", ["file deletion"])
+				return (await checkAutoApproval({ state, ask: "command", text, isProtected: true })).decision
+			}
+			expect(await decide({})).toBe("ask")
+			expect(await decide({ allowedCommands: ["*", "rm"] })).toBe("approve")
+			expect(await decide({ allowedCommands: ["rm"] })).toBe("approve")
+			expect(await decide({ allowedCommands: ["ls"] })).toBe("ask")
+			expect(await decide({ deniedCommands: ["rm"] })).toBe("deny")
+			expect(await decide({ unattendedMode: true })).toBe("approve")
+		})
+
+		it.each(["npm test", "git commit -m 'update'"])(
 			"still lets the '*' wildcard allow '%s' without bypass",
 			async (text) => {
 				const state = baseState({ alwaysAllowExecute: true, allowedCommands: ["*"] })

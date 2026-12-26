@@ -121,12 +121,15 @@ export async function buildStructuredEditingContext(pre?: StructuredEditingConte
 			)
 			// Inject type member summaries for enclosing type (up to 8 members)
 			if (["class", "struct", "interface", "enum"].includes(outermost.kind)) {
-				const memberDefs = defs.filter(
+				const inType = defs.filter(
 					(d: CangjieDef) =>
-						d.startLine >= outermost.startLine &&
-						d.endLine <= outermost.endLine &&
-						d !== outermost &&
-						(d.kind === "func" || d.kind === "prop" || d.kind === "var" || d.kind === "let"),
+						d !== outermost && d.startLine >= outermost.startLine && d.endLine <= outermost.endLine,
+				)
+				// Variables declared in the body of another member are not members.
+				const isLocal = (d: CangjieDef) =>
+					inType.some((other) => other !== d && other.startLine < d.startLine && other.endLine >= d.endLine)
+				const memberDefs = inType.filter(
+					(d: CangjieDef) => ["func", "prop", "var", "let"].includes(d.kind) && !isLocal(d),
 				)
 				if (memberDefs.length > 0) {
 					const memberSummaries = memberDefs.slice(0, 8).map((m: CangjieDef) => {

@@ -132,7 +132,7 @@ describe("McpHubConfigPersistence", () => {
 		})
 
 		it("should throw when settings file is not accessible", async () => {
-			vi.mocked(fs.access).mockRejectedValue(new Error("ENOENT"))
+			vi.mocked(fs.readFile).mockRejectedValue(new Error("ENOENT"))
 
 			await expect(readServerConfigFromFileWithHub(hub, "testServer")).rejects.toThrow(
 				"Settings file not accessible",
@@ -322,6 +322,26 @@ describe("McpHubConfigPersistence", () => {
 			expect(hub.notifyWebviewOfServerChanges).toHaveBeenCalled()
 		})
 
+		it("should stop watching the files of a server that failed to connect when it is disabled", async () => {
+			vi.mocked(hub.findConnection).mockReturnValue({
+				type: "disconnected",
+				server: {
+					name: "testServer",
+					config: "{}",
+					status: "disconnected",
+					source: "global",
+					errorHistory: [],
+				},
+				client: null,
+				transport: null,
+			})
+
+			await toggleServerDisabledWithHub(hub, "testServer", true)
+
+			expect(hub.removeFileWatchersForServer).toHaveBeenCalledWith("testServer", "global")
+			expect(hub.connectToServer).toHaveBeenCalled()
+		})
+
 		it("should enable a disabled server and reconnect", async () => {
 			const connection = {
 				type: "disconnected" as const,
@@ -344,6 +364,33 @@ describe("McpHubConfigPersistence", () => {
 			expect(hub.connectToServer).toHaveBeenCalled()
 			expect(hub.notifyWebviewOfServerChanges).toHaveBeenCalled()
 		})
+
+		it.each([true, false])(
+			"keeps the approved configuration of a project server (disabled: %s)",
+			async (disabled) => {
+				vi.mocked(hub.validateServerConfig).mockImplementation((config) => config as any)
+				vi.mocked(hub.findConnection).mockReturnValue({
+					type: "disconnected",
+					server: {
+						name: "testServer",
+						config: JSON.stringify({ command: "approved" }),
+						status: "disconnected",
+						source: "project",
+						errorHistory: [],
+					},
+					client: null,
+					transport: null,
+				})
+
+				await toggleServerDisabledWithHub(hub, "testServer", disabled)
+
+				expect(hub.connectToServer).toHaveBeenCalledWith(
+					"testServer",
+					{ command: "approved", disabled },
+					"project",
+				)
+			},
+		)
 
 		it("should refresh capabilities when connected server stays enabled", async () => {
 			const connection = {
@@ -396,6 +443,7 @@ describe("McpHubConfigPersistence", () => {
 
 			await updateServerTimeoutWithHub(hub, "testServer", 120)
 
+			expect(JSON.parse(connection.server.config)).toEqual({ timeout: 120 })
 			expect(hub.notifyWebviewOfServerChanges).toHaveBeenCalled()
 		})
 
@@ -435,7 +483,13 @@ describe("McpHubConfigPersistence", () => {
 			await deleteServerWithHub(hub, "testServer")
 
 			expect(safeWriteJson).toHaveBeenCalled()
-			expect(hub.updateServerConnections).toHaveBeenCalled()
+			expect(vi.mocked(hub.deleteConnection).mock.calls).toEqual([["testServer", "global"]])
+			expect(hub.connectToServer).not.toHaveBeenCalled()
+			// Otherwise the file watcher asks again for project servers that were refused
+			expect(vi.mocked(hub.setProgrammaticUpdateFlag).mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(safeWriteJson).mock.invocationCallOrder[0]!,
+			)
+			expect(hub.scheduleProgrammaticUpdateFlagReset).toHaveBeenCalledTimes(1)
 		})
 
 		it("should delete a project server from project config", async () => {

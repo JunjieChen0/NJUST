@@ -1,5 +1,6 @@
 import os from "os"
 import * as path from "path"
+import { StringDecoder } from "string_decoder"
 import * as fs from "fs"
 import * as childProcess from "child_process"
 import * as vscode from "vscode"
@@ -667,6 +668,8 @@ async function execRipgrep(rgPath: string, args: string[], limit: number): Promi
 		const searchDir = path.resolve(args[args.length - 1]!)
 		// Apply exclusion globs inside the requested directory, not to its ancestors.
 		const rgProcess = childProcess.spawn(rgPath, [...args.slice(0, -1), "."], { cwd: searchDir })
+		// Keeps characters intact that are split across chunks.
+		const decoder = new StringDecoder("utf8")
 		let output = ""
 		const results: string[] = []
 
@@ -679,7 +682,7 @@ async function execRipgrep(rgPath: string, args: string[], limit: number): Promi
 
 		// Process stdout data as it comes in
 		rgProcess.stdout.on("data", (data) => {
-			output += data.toString()
+			output += decoder.write(data)
 			processRipgrepOutput()
 
 			// Kill the process if we've reached the limit

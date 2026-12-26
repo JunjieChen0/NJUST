@@ -226,6 +226,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 					watch: vi.fn(),
 					stopWatcher: vi.fn(),
 					dispose: vi.fn(),
+					dispose: vi.fn(),
 				}),
 				createServices: vi.fn().mockReturnValue({
 					embedder: { embedderInfo: { name: "openai" } },
@@ -236,6 +237,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 						onBatchProgressUpdate: vi.fn(),
 						watch: vi.fn(),
 						stopWatcher: vi.fn(),
+						dispose: vi.fn(),
 						dispose: vi.fn(),
 					},
 				}),
@@ -278,7 +280,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			;(manager as any)._cacheManager = mockCacheManager
 
 			// Simulate an initialized manager by setting the required properties
-			;(manager as any)._orchestrator = { stopWatcher: vi.fn(), stopIndexing: vi.fn() }
+			;(manager as any)._orchestrator = { stopWatcher: vi.fn(), dispose: vi.fn(), stopIndexing: vi.fn() }
 			;(manager as any)._searchService = {}
 
 			// Verify manager is considered initialized
@@ -302,6 +304,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 					watch: vi.fn(),
 					stopWatcher: vi.fn(),
 					dispose: vi.fn(),
+					dispose: vi.fn(),
 				}),
 				createServices: vi.fn().mockReturnValue({
 					embedder: { embedderInfo: { name: "openai" } },
@@ -312,6 +315,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 						onBatchProgressUpdate: vi.fn(),
 						watch: vi.fn(),
 						stopWatcher: vi.fn(),
+						dispose: vi.fn(),
 						dispose: vi.fn(),
 					},
 				}),
@@ -361,6 +365,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				watch: vi.fn(),
 				stopWatcher: vi.fn(),
 				dispose: vi.fn(),
+				dispose: vi.fn(),
 			}
 
 			// Mock service factory instance
@@ -399,6 +404,18 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				}),
 			}
 			;(manager as any)._configManager = mockConfigManager
+		})
+
+		it("tries again after creating the services has failed", async () => {
+			;(manager as any)._configManager = { loadConfiguration: async () => ({ requiresRestart: false }) }
+			;(manager as any)._cacheManager = {}
+			;(manager as any)._serviceFactory = {} // left behind by the failure
+			vi.spyOn(manager, "isFeatureEnabled", "get").mockReturnValue(true)
+			vi.spyOn(manager, "isWorkspaceEnabled", "get").mockReturnValue(true)
+			const recreate = vi.spyOn(manager as any, "_recreateServices").mockRejectedValue(new Error("no dimension"))
+
+			await expect(manager.initialize({} as any)).rejects.toThrow("no dimension")
+			expect(recreate).toHaveBeenCalledTimes(1)
 		})
 
 		it("should validate embedder during _recreateServices when validation succeeds", async () => {
@@ -516,7 +533,12 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			})
 
 			// Mock orchestrator and search service to simulate initialized state
-			;(manager as any)._orchestrator = { stopWatcher: vi.fn(), stopIndexing: vi.fn(), state: "Error" }
+			;(manager as any)._orchestrator = {
+				stopWatcher: vi.fn(),
+				dispose: vi.fn(),
+				stopIndexing: vi.fn(),
+				state: "Error",
+			}
 			;(manager as any)._searchService = {}
 			;(manager as any)._serviceFactory = {}
 		})
@@ -569,6 +591,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 						onBatchProgressUpdate: vi.fn(),
 						watch: vi.fn(),
 						stopWatcher: vi.fn(),
+						dispose: vi.fn(),
 						dispose: vi.fn(),
 					},
 				}),
@@ -648,7 +671,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			// Setup manager with service instances
 			;(manager as any)._configManager = mockConfigManager
 			;(manager as any)._serviceFactory = {}
-			;(manager as any)._orchestrator = { stopWatcher: vi.fn(), stopIndexing: vi.fn() }
+			;(manager as any)._orchestrator = { stopWatcher: vi.fn(), dispose: vi.fn(), stopIndexing: vi.fn() }
 			;(manager as any)._searchService = {}
 
 			// Spy on console.error
@@ -782,6 +805,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			const mockOrchestrator = {
 				stopIndexing: vi.fn(),
 				stopWatcher: vi.fn(),
+				dispose: vi.fn(),
 				state: "Indexing",
 			}
 			;(manager as any)._orchestrator = mockOrchestrator
@@ -803,6 +827,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			const mockOrchestrator = {
 				stopIndexing: vi.fn(),
 				stopWatcher: vi.fn(),
+				dispose: vi.fn(),
 				state: "Indexing",
 			}
 			;(manager as any)._orchestrator = mockOrchestrator

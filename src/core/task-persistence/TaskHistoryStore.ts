@@ -55,7 +55,16 @@ export class TaskHistoryStore {
 	private readonly globalStoragePath: string
 	private readonly onWrite?: (items: HistoryItem[]) => Promise<void>
 	private cache: Map<string, HistoryItem> = new Map()
+	/** Tasks on disk that were dropped from the cache because of {@link MAX_CACHED_TASKS}. */
+	private evictedIds: Set<string> = new Set()
+	/** Tasks this window changed since its last index write; the index file does not know their items yet. */
+	private changedIds: Set<string> = new Set()
+	/** Tasks read from their own files, which can be newer than an index entry with the same time */
+	private rereadIds: Set<string> = new Set()
 	private writeLock: Promise<void> = Promise.resolve()
+	private indexWrites: Promise<void> = Promise.resolve()
+	private pendingIndexWrites = 0
+	private walMarkerWork: Promise<void> = Promise.resolve()
 	private indexWriteTimer: ReturnType<typeof setTimeout> | null = null
 	private fsWatcher: fsSync.FSWatcher | null = null
 	private reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -98,10 +107,11 @@ export class TaskHistoryStore {
 			// 2. Reconcile cache against actual task directories on disk.
 			// If a WAL marker exists (unclean shutdown), reconciliation
 			// rebuilds the index from per-task files.
-			if (await this.hasWalMarker()) {
+			const isIndexStale = await this.hasWalMarker()
+			if (isIndexStale) {
 				logger.info("TaskHistoryStore", "[TaskHistoryStore] WAL marker found — forcing full reconciliation")
 			}
-			await this.reconcile()
+			await this.reconcile({ rereadCached: isIndexStale })
 
 			// 3. Start fs.watch for cross-instance reactivity
 			this.startWatcher()
@@ -203,7 +213,8 @@ export class TaskHistoryStore {
 	 */
 	async upsert(item: HistoryItem): Promise<HistoryItem[]> {
 		return this.withLock(async () => {
-			const existing = this.cache.get(item.id)
+			const existing =
+				this.cache.get(item.id) ?? (this.evictedIds.has(item.id) ? await this.readTaskFile(item.id) : undefined)
 
 			// Merge: preserve existing metadata unless explicitly overwritten
 			const merged = existing ? { ...existing, ...item } : item
@@ -213,6 +224,8 @@ export class TaskHistoryStore {
 
 			// Update in-memory cache
 			this.cache.set(merged.id, merged)
+			this.changedIds.add(merged.id)
+			this.evictedIds.delete(merged.id)
 			this.trimCacheToMaxSize()
 
 			// Schedule debounced index write
@@ -235,6 +248,7 @@ export class TaskHistoryStore {
 	async delete(taskId: string): Promise<void> {
 		return this.withLock(async () => {
 			this.cache.delete(taskId)
+			this.evictedIds.delete(taskId)
 
 			// Remove per-task file (best-effort)
 			try {
@@ -261,6 +275,7 @@ export class TaskHistoryStore {
 		return this.withLock(async () => {
 			for (const taskId of taskIds) {
 				this.cache.delete(taskId)
+				this.evictedIds.delete(taskId)
 
 				try {
 					const filePath = await this.getTaskFilePath(taskId)
@@ -287,8 +302,9 @@ export class TaskHistoryStore {
 	 *
 	 * - Tasks on disk but missing from cache: read and add
 	 * - Tasks in cache but missing from disk: remove
+	 * - With `rereadCached`, cached tasks are refreshed from their files as well
 	 */
-	async reconcile(): Promise<void> {
+	async reconcile({ rereadCached = false }: { rereadCached?: boolean } = {}): Promise<void> {
 		// Run through the write lock to prevent interleaving with upsert/delete
 		return this.withLock(async () => {
 			const tasksDir = await this.getTasksDir()
@@ -308,13 +324,22 @@ export class TaskHistoryStore {
 			const cacheIds = new Set(this.cache.keys())
 			let changed = false
 
+			// Evicted tasks are known already. Reading them again would mark the index as
+			// changed, and writing the index triggers the watcher and the next reconcile.
+			this.evictedIds = new Set([...this.evictedIds].filter((taskId) => onDiskIds.has(taskId)))
+
 			// Tasks on disk but not in cache: read their history_item.json
 			for (const taskId of onDiskIds) {
-				if (!cacheIds.has(taskId)) {
+				if (rereadCached || (!cacheIds.has(taskId) && !this.evictedIds.has(taskId))) {
 					try {
 						const item = await this.readTaskFile(taskId)
 						if (item) {
 							this.cache.set(taskId, item)
+							this.rereadIds.add(taskId)
+							this.evictedIds.delete(taskId)
+							changed = true
+						} else if (!(await this.hasTaskFile(taskId)) && this.cache.delete(taskId)) {
+							// Deleted right before a crash: only its directory and the old index are left
 							changed = true
 						}
 					} catch (error) {
@@ -332,7 +357,8 @@ export class TaskHistoryStore {
 				}
 			}
 
-			if (changed) {
+			// Writing the index also clears the marker that asked for reading everything again
+			if (changed || rereadCached) {
 				this.trimCacheToMaxSize()
 				this.scheduleIndexWrite()
 			}
@@ -364,6 +390,9 @@ export class TaskHistoryStore {
 	 */
 	invalidateAll(): void {
 		this.cache.clear()
+		this.evictedIds.clear()
+		this.changedIds.clear()
+		this.rereadIds.clear()
 	}
 
 	// ────────────────────────────── Migration ──────────────────────────────
@@ -420,40 +449,64 @@ export class TaskHistoryStore {
 		if (this.cache.size <= TaskHistoryStore.MAX_CACHED_TASKS) {
 			return
 		}
-		const newest = this.getAll().slice(0, TaskHistoryStore.MAX_CACHED_TASKS)
-		this.cache = new Map(newest.map((item) => [item.id, item]))
+		const all = this.getAll()
+		const evicted = all.slice(TaskHistoryStore.MAX_CACHED_TASKS)
+		this.cache = new Map(all.slice(0, TaskHistoryStore.MAX_CACHED_TASKS).map((item) => [item.id, item]))
+		this.evictedIds = new Set([...this.evictedIds, ...evicted.map((item) => item.id)])
 	}
 
 	/**
 	 * Load the `_index.json` file into the in-memory cache.
 	 */
 	private async loadIndex(): Promise<void> {
-		const indexPath = await this.getIndexPath()
+		for (const entry of await this.readIndexEntries()) {
+			this.cache.set(entry.id, entry)
+		}
+		this.trimCacheToMaxSize()
+	}
 
+	private async readIndexEntries(): Promise<HistoryItem[]> {
 		try {
-			const raw = await fs.readFile(indexPath, "utf8")
-			const index: HistoryIndex = JSON.parse(raw)
-
-			if (index.version === 1 && Array.isArray(index.entries)) {
-				for (const entry of index.entries) {
-					if (entry.id) {
-						this.cache.set(entry.id, entry)
-					}
-				}
-				this.trimCacheToMaxSize()
-			}
+			const index: HistoryIndex = JSON.parse(await fs.readFile(await this.getIndexPath(), "utf8"))
+			return index.version === 1 && Array.isArray(index.entries) ? index.entries.filter((entry) => entry.id) : []
 		} catch (error) {
 			logger.debug("TaskHistoryStore", "task index read failed", error)
-			// Index doesn't exist or is corrupted; cache stays empty.
-			// Reconciliation will rebuild it from per-task files.
+			// Index doesn't exist or is corrupted; reconciliation rebuilds it from per-task files.
+			return []
 		}
 	}
 
 	/**
-	 * Write the full index to disk.
+	 * Write the full index to disk, one write after another: a write that starts before
+	 * the previous one has finished would read the old entries and restore them.
 	 */
-	private async writeIndex(): Promise<void> {
+	private writeIndex(): Promise<void> {
+		this.pendingIndexWrites++
+		const write = this.indexWrites
+			.then(() => this.mergeAndWriteIndex())
+			.finally(() => {
+				this.pendingIndexWrites--
+			})
+		this.indexWrites = write.catch((error) =>
+			logger.debug("TaskHistoryStore", "index write failed, the next one goes on", error),
+		)
+		return write
+	}
+
+	private async mergeAndWriteIndex(): Promise<void> {
 		const indexPath = await this.getIndexPath()
+		for (const entry of await this.readIndexEntries()) {
+			const cached = this.cache.get(entry.id)
+			// The same time does not mean the same entry: changing the mode, for example, keeps it.
+			const isNewer = cached
+				? entry.ts > cached.ts || (entry.ts === cached.ts && !this.rereadIds.has(entry.id))
+				: this.evictedIds.has(entry.id)
+			if (isNewer && !this.changedIds.has(entry.id)) {
+				this.cache.set(entry.id, entry) // Another window may have continued or changed this task.
+				this.evictedIds.delete(entry.id)
+			}
+		}
+		this.trimCacheToMaxSize()
 		const index: HistoryIndex = {
 			version: 1,
 			updatedAt: Date.now(),
@@ -461,6 +514,15 @@ export class TaskHistoryStore {
 		}
 
 		await safeWriteJson(indexPath, index)
+
+		// Items that were changed again during the write are still missing in the file.
+		const written = new Set(index.entries)
+		const isUnwritten = (id: string) => {
+			const cached = this.cache.get(id)
+			return cached !== undefined && !written.has(cached)
+		}
+		this.changedIds = new Set([...this.changedIds].filter(isUnwritten))
+		this.rereadIds = new Set([...this.rereadIds].filter(isUnwritten))
 	}
 
 	/**
@@ -488,7 +550,6 @@ export class TaskHistoryStore {
 			this.indexWriteTimer = null
 			try {
 				await this.writeIndex()
-				// Index persisted successfully — clear the WAL marker
 				await this.clearWalMarker()
 			} catch (err) {
 				logger.error("TaskHistoryStore", "Failed to write index:", err)
@@ -521,6 +582,17 @@ export class TaskHistoryStore {
 	private async writeTaskFile(item: HistoryItem): Promise<void> {
 		const filePath = await this.getTaskFilePath(item.id)
 		await safeWriteJson(filePath, item)
+	}
+
+	/** False only when the file is known to be missing, not when it cannot be read. */
+	private async hasTaskFile(taskId: string): Promise<boolean> {
+		try {
+			await fs.access(await this.getTaskFilePath(taskId))
+			return true
+		} catch (error) {
+			logger.debug("TaskHistoryStore", "task file check failed", error)
+			return (error as NodeJS.ErrnoException).code !== "ENOENT"
+		}
 	}
 
 	/**
@@ -653,20 +725,35 @@ export class TaskHistoryStore {
 	 * On startup, if this marker exists, full reconciliation is triggered
 	 * to rebuild the index from per-task files.
 	 */
-	private async writeWalMarker(): Promise<void> {
-		const walPath = await this.getWalPath()
-		await fs.mkdir(path.dirname(walPath), { recursive: true })
-		await fs.writeFile(walPath, String(Date.now()), "utf-8")
+	private writeWalMarker(): Promise<void> {
+		return this.queueWalMarkerWork(async () => {
+			const walPath = await this.getWalPath()
+			await fs.mkdir(path.dirname(walPath), { recursive: true })
+			await fs.writeFile(walPath, String(Date.now()), "utf-8")
+		})
 	}
 
-	private async clearWalMarker(): Promise<void> {
-		try {
-			const walPath = await this.getWalPath()
-			await fs.unlink(walPath)
-		} catch (error) {
-			logger.debug("TaskHistoryStore", "WAL marker deletion failed", error)
-			// WAL already cleared or never existed
-		}
+	private clearWalMarker(): Promise<void> {
+		return this.queueWalMarkerWork(async () => {
+			try {
+				const walPath = await this.getWalPath()
+				// A newer change is still waiting to be written.
+				if (this.indexWriteTimer || this.pendingIndexWrites > 0) return
+				await fs.unlink(walPath)
+			} catch (error) {
+				logger.debug("TaskHistoryStore", "WAL marker deletion failed", error)
+				// WAL already cleared or never existed
+			}
+		})
+	}
+
+	/** One after another, so that clearing the marker never deletes the one of a newer change. */
+	private queueWalMarkerWork(work: () => Promise<void>): Promise<void> {
+		const result = this.walMarkerWork.then(work)
+		this.walMarkerWork = result.catch((error) =>
+			logger.debug("TaskHistoryStore", "WAL marker work failed, the next one goes on", error),
+		)
+		return result
 	}
 
 	/**

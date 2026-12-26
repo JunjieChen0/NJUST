@@ -56,7 +56,9 @@
 		"reservedForResponse": "Reserved for model response: {{amount}} tokens",
 		"tokensUsedLabel": "Tokens used",
 		"reservedForResponseLabel": "Reserved for response",
-		"availableSpaceLabel": "Available space"
+		"availableSpaceLabel": "Available space",
+		"criticalWarning": "Context nearly full — compaction imminent",
+		"warning": "Context running high — compaction may trigger soon"
 	},
 	"reject": {
 		"title": "Deny",
@@ -383,6 +385,8 @@
 		"noAssistantMessagesDetails": "The language model returned an empty response without any text or tool calls. This can happen due to API issues, rate limiting, or model-specific problems. The model has been automatically prompted to retry."
 	},
 	"errorDetails": {
+		"show": "Show technical details",
+		"hide": "Hide technical details",
 		"link": "Details",
 		"title": "Error Details",
 		"copyToClipboard": "Copy basic error info",
@@ -413,7 +417,8 @@
 		"triggerLabel_zero": "0 auto-approve",
 		"triggerLabel_one": "1 auto-approved",
 		"triggerLabel_other": "{{count}} auto-approved",
-		"triggerLabelAll": "BRRR"
+		"triggerLabelAll": "BRRR",
+		"selectNone": "Select none"
 	},
 	"announcement": {
 		"title": "NJUST_AI {{version}} Released",
@@ -520,7 +525,8 @@
 		"noResults": "No results",
 		"problems": "Problems",
 		"terminal": "Terminal",
-		"url": "Paste URL to fetch contents"
+		"url": "Paste URL to fetch contents",
+		"title": "Add context"
 	},
 	"todo": {
 		"partial": "{{completed}} of {{total}} to-dos done",

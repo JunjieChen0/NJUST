@@ -6,9 +6,8 @@ import * as path from "path"
 
 import { parseCangjieDefinitions, type CangjieDef } from "../../../services/tree-sitter/cangjieParser"
 
+import { extractCangjiePackageName } from "../../../services/cangjie-lsp/cangjieImportPaths"
 import { extractImports } from "./CangjieDependencyResolver"
-
-const PACKAGE_DECL_REGEX = /^\s*package\s+([\w.]+)\s*$/m
 
 export interface StructuredEditingContextPreparse {
 	content: string
@@ -106,11 +105,9 @@ export function getActiveCangjieFileInfo(): {
 	if (!editor || (editor.document.languageId !== "cangjie" && !editor.document.fileName.endsWith(".cj"))) {
 		return null
 	}
-	const content = editor.document.getText()
-	const pkgMatch = content.match(PACKAGE_DECL_REGEX)
 	return {
 		filePath: editor.document.fileName,
-		packageName: pkgMatch?.[1] ?? null,
+		packageName: extractCangjiePackageName(editor.document.getText()) ?? null,
 		cursorLine: editor.selection.active.line,
 	}
 }

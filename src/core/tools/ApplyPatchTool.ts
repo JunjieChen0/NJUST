@@ -2,10 +2,9 @@ import fs from "fs/promises"
 import path from "path"
 import { z } from "zod"
 
-import { type ClineSayTool, DEFAULT_WRITE_DELAY_MS, TelemetryEventName } from "@njust-ai/types"
-import { TelemetryService } from "@njust-ai/telemetry"
+import { type ClineSayTool, DEFAULT_WRITE_DELAY_MS } from "@njust-ai/types"
 
-import { getReadablePath } from "../../utils/path"
+import { arePathsEqual, getReadablePath } from "../../utils/path"
 import { ignoreAbortError } from "../../utils/errorHandling"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
@@ -13,24 +12,34 @@ import { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
 import { fileExistsAtPath } from "../../utils/fs"
+import { saveOpenDocument } from "../../integrations/editor/saveOpenDocument"
 import { EXPERIMENT_IDS, experiments } from "../../shared/experiments"
 import { sanitizeUnifiedDiff, computeDiffStats } from "../diff/stats"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import type { ToolUse } from "../../shared/tools"
 import { parsePatch, ParseError, processAllHunks } from "./apply-patch"
-import type { ApplyPatchFileChange } from "./apply-patch"
+import type { ApplyPatchFileChange, Hunk } from "./apply-patch"
 import {
 	cangjiePreflightCheck,
 	buildSearchGateWarning,
 	CRITICAL_SIGNATURE_MODULES,
 	resolvePreflightProject,
 } from "./cangjiePreflightCheck"
-import { logger } from "../../shared/logger"
 import { getErrorMessage, wrapAsError } from "../../shared/error-utils"
 import { t } from "../../i18n"
 
+const CHANGE_TYPES = { AddFile: "add", DeleteFile: "delete", UpdateFile: "update" } as const
+
 interface ApplyPatchParams {
 	patch: string
+}
+
+/** Whether both paths name one file on a file system that ignores letter case, as on Windows and macOS. */
+async function isSameFileInOtherCase(a: string, b: string): Promise<boolean> {
+	if (arePathsEqual(a, b)) return true
+	if (a.toLowerCase() !== b.toLowerCase()) return false
+	const [statA, statB] = await Promise.all([fs.stat(a), fs.stat(b)])
+	return statA.dev === statB.dev && statA.ino === statB.ino
 }
 
 export class ApplyPatchTool extends BaseTool<"apply_patch"> {
@@ -135,12 +144,24 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			// Process each hunk
 			const readFile = async (filePath: string): Promise<string> => {
 				const absolutePath = path.resolve(task.cwd, filePath)
+				await saveOpenDocument(absolutePath)
 				return await fs.readFile(absolutePath, "utf8")
 			}
 
+			// Files that applyChange refuses must not be read either: an error would tell what is in them.
+			const isRefused = (hunk: Hunk) =>
+				isPathOutsideWorkspace(path.resolve(task.cwd, hunk.path)) ||
+				!allowRooIgnorePathAccess(task.rooIgnoreController, hunk.path)
+			const refusedHunks = parsedPatch.hunks.filter(isRefused)
+			const refusedChanges = refusedHunks.map(({ type, path }): ApplyPatchFileChange => ({
+				type: CHANGE_TYPES[type],
+				path,
+			}))
+
 			let changes: ApplyPatchFileChange[]
 			try {
-				changes = await processAllHunks(parsedPatch.hunks, readFile)
+				const allowedHunks = parsedPatch.hunks.filter((hunk) => !refusedHunks.includes(hunk))
+				changes = [...refusedChanges, ...(await processAllHunks(allowedHunks, readFile))]
 			} catch (error) {
 				task.consecutiveMistakeCount++
 				task.recordToolError("apply_patch")
@@ -150,40 +171,117 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				return
 			}
 
-			// Process each file change
-			for (const change of changes) {
-				const relPath = change.path
-				const absolutePath = path.resolve(task.cwd, relPath)
-
-				// Check access permissions
-				const accessAllowed = allowRooIgnorePathAccess(task.rooIgnoreController, relPath)
-				if (!accessAllowed) {
-					await task.say("rooignore_error", relPath)
-					pushToolResult(formatResponse.rooIgnoreError(relPath))
-					return
-				}
-
-				// Check if file is write-protected
-				const isWriteProtected = (await task.rooProtectedController?.isWriteProtected(relPath)) || false
-
-				if (change.type === "add") {
-					// Create new file
-					await this.handleAddFile(change, absolutePath, relPath, task, callbacks, isWriteProtected)
-				} else if (change.type === "delete") {
-					// Delete file
-					await this.handleDeleteFile(absolutePath, relPath, task, callbacks, isWriteProtected)
-				} else if (change.type === "update") {
-					// Update file
-					await this.handleUpdateFile(change, absolutePath, relPath, task, callbacks, isWriteProtected)
-				}
-			}
-
-			task.consecutiveMistakeCount = 0
-			task.recordToolUsage("apply_patch")
+			await this.applyChanges(changes, task, callbacks)
 		} catch (error) {
 			await handleError("apply patch", wrapAsError(error))
 			await task.diffViewProvider.reset()
 		}
+	}
+
+	/**
+	 * Applies the changes one file at a time. A tool call has room for a single result, so the
+	 * results of all files are reported together.
+	 */
+	private async applyChanges(changes: ApplyPatchFileChange[], task: Task, callbacks: ToolCallbacks): Promise<void> {
+		const mistakesBefore = task.consecutiveMistakeCount
+		const results: string[] = []
+		// A denial or an error already fills the result of this call.
+		let isResultTaken = false
+		const fileCallbacks: ToolCallbacks = {
+			...callbacks,
+			pushToolResult: (content) => {
+				results.push(typeof content === "string" ? content : JSON.stringify(content))
+			},
+			askApproval: async (...args) => {
+				const isApproved = await callbacks.askApproval(...args)
+				isResultTaken ||= !isApproved
+				return isApproved
+			},
+		}
+
+		try {
+			for (const [index, change] of changes.entries()) {
+				await this.applyChange(change, task, fileCallbacks)
+				if (isResultTaken) {
+					// The denial applies to the whole call; go no further, even if the other files are auto-approved.
+					const skipped = changes.slice(index + 1).map(({ path }) => path)
+					if (skipped.length > 0) results.push(`Not applied because of the rejection: ${skipped.join(", ")}`)
+					break
+				}
+			}
+			if (task.consecutiveMistakeCount === mistakesBefore) {
+				task.consecutiveMistakeCount = 0
+			}
+			task.recordToolUsage("apply_patch")
+		} catch (error) {
+			isResultTaken = true
+			await callbacks.handleError("apply patch", wrapAsError(error))
+			await task.diffViewProvider.reset()
+		}
+
+		if (!isResultTaken) {
+			callbacks.pushToolResult(results.join("\n\n"))
+		} else if (changes.length > 1 && results.length > 0) {
+			task.userMessageContent.push({
+				type: "text",
+				text: `Results of the files in this patch:\n${results.join("\n\n")}`,
+			})
+		}
+	}
+
+	private async applyChange(change: ApplyPatchFileChange, task: Task, callbacks: ToolCallbacks): Promise<void> {
+		const relPath = change.path
+		const absolutePath = path.resolve(task.cwd, relPath)
+
+		if (!allowRooIgnorePathAccess(task.rooIgnoreController, relPath)) {
+			await task.say("rooignore_error", relPath)
+			callbacks.pushToolResult(formatResponse.rooIgnoreError(relPath))
+			return
+		}
+
+		const isWriteProtected = (await task.rooProtectedController?.isWriteProtected(relPath)) || false
+
+		if (change.type === "add") {
+			await this.handleAddFile(change, absolutePath, relPath, task, callbacks, isWriteProtected)
+		} else if (change.type === "delete") {
+			await this.handleDeleteFile(absolutePath, relPath, task, callbacks, isWriteProtected)
+		} else if (change.type === "update") {
+			await this.handleUpdateFile(change, absolutePath, relPath, task, callbacks, isWriteProtected)
+		}
+	}
+
+	/** Returns whether a file may be moved to movePath; reports the reason if not. */
+	private async canMoveTo(
+		movePath: string,
+		absolutePath: string,
+		task: Task,
+		pushToolResult: ToolCallbacks["pushToolResult"],
+	): Promise<boolean> {
+		if (!allowRooIgnorePathAccess(task.rooIgnoreController, movePath)) {
+			await task.say("rooignore_error", movePath)
+			pushToolResult(formatResponse.rooIgnoreError(movePath))
+			return false
+		}
+
+		const moveAbsolutePath = path.resolve(task.cwd, movePath)
+		let errorMessage: string | undefined
+		if (await task.rooProtectedController?.isWriteProtected(movePath)) {
+			errorMessage = `Cannot move file to write-protected path: ${movePath}`
+		} else if (isPathOutsideWorkspace(moveAbsolutePath)) {
+			errorMessage = `Cannot move file to path outside workspace: ${movePath}`
+		} else if (
+			(await fileExistsAtPath(moveAbsolutePath)) &&
+			!(await isSameFileInOtherCase(moveAbsolutePath, absolutePath))
+		) {
+			errorMessage = `Cannot move file: ${movePath} already exists`
+		}
+		if (!errorMessage) return true
+
+		task.consecutiveMistakeCount++
+		task.recordToolError("apply_patch")
+		await task.say("error", errorMessage)
+		pushToolResult(formatResponse.toolError(errorMessage))
+		return false
 	}
 
 	private async handleAddFile(
@@ -464,6 +562,10 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			return
 		}
 
+		if (change.movePath && !(await this.canMoveTo(change.movePath, absolutePath, task, pushToolResult))) {
+			return
+		}
+
 		const originalContent = change.originalContent || ""
 		const newContent = change.newContent || ""
 		const targetRelPath = change.movePath ?? relPath
@@ -540,7 +642,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 
 		// Generate and validate diff
 		const diff = formatResponse.createPrettyPatch(relPath, originalContent, newContent)
-		if (!diff) {
+		if (!diff && !change.movePath) {
 			pushToolResult(`No changes needed for '${relPath}'`)
 			await task.diffViewProvider.reset()
 			return
@@ -561,7 +663,9 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 
 		const sharedMessageProps: ClineSayTool = {
 			tool: "appliedDiff",
-			path: getReadablePath(task.cwd, relPath),
+			path:
+				getReadablePath(task.cwd, relPath) +
+				(change.movePath ? ` → ${getReadablePath(task.cwd, change.movePath)}` : ""),
 			diff: sanitizedDiff,
 			originalContent,
 			isOutsideWorkspace,
@@ -592,77 +696,16 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			return
 		}
 
-		// Handle file move if specified
-		if (change.movePath) {
-			const moveAbsolutePath = path.resolve(task.cwd, change.movePath)
-
-			// Validate destination path access permissions
-			const moveAccessAllowed = allowRooIgnorePathAccess(task.rooIgnoreController, change.movePath)
-			if (!moveAccessAllowed) {
-				await task.say("rooignore_error", change.movePath)
-				pushToolResult(formatResponse.rooIgnoreError(change.movePath))
-				await task.diffViewProvider.reset()
-				return
-			}
-
-			// Check if destination path is write-protected
-			const isMovePathWriteProtected =
-				(await task.rooProtectedController?.isWriteProtected(change.movePath)) || false
-			if (isMovePathWriteProtected) {
-				task.consecutiveMistakeCount++
-				task.recordToolError("apply_patch")
-				const errorMessage = `Cannot move file to write-protected path: ${change.movePath}`
-				await task.say("error", errorMessage)
-				pushToolResult(formatResponse.toolError(errorMessage))
-				await task.diffViewProvider.reset()
-				return
-			}
-
-			// Check if destination path is outside workspace
-			const isMoveOutsideWorkspace = isPathOutsideWorkspace(moveAbsolutePath)
-			if (isMoveOutsideWorkspace) {
-				task.consecutiveMistakeCount++
-				task.recordToolError("apply_patch")
-				const errorMessage = `Cannot move file to path outside workspace: ${change.movePath}`
-				await task.say("error", errorMessage)
-				pushToolResult(formatResponse.toolError(errorMessage))
-				await task.diffViewProvider.reset()
-				return
-			}
-
-			// Save new content to the new path
-			if (isPreventFocusDisruptionEnabled) {
-				await task.diffViewProvider.saveDirectly(
-					change.movePath,
-					newContent,
-					false,
-					diagnosticsEnabled,
-					writeDelayMs,
-				)
-			} else {
-				// Write to new path and delete old file
-				const parentDir = path.dirname(moveAbsolutePath)
-				await fs.mkdir(parentDir, { recursive: true })
-				await fs.writeFile(moveAbsolutePath, newContent, "utf8")
-			}
-
-			// Delete the original file
-			try {
-				await fs.unlink(absolutePath)
-			} catch (error) {
-				logger.error("ApplyPatchTool", `Failed to delete original file after move: ${error}`)
-				TelemetryService.reportError(
-					error instanceof Error ? error : new Error(String(error)),
-					TelemetryEventName.UTILITY_ERROR,
-				)
-			}
+		if (isPreventFocusDisruptionEnabled) {
+			await task.diffViewProvider.saveDirectly(relPath, newContent, false, diagnosticsEnabled, writeDelayMs)
 		} else {
-			// Save changes to the same file
-			if (isPreventFocusDisruptionEnabled) {
-				await task.diffViewProvider.saveDirectly(relPath, newContent, false, diagnosticsEnabled, writeDelayMs)
-			} else {
-				await task.diffViewProvider.saveChanges(diagnosticsEnabled, writeDelayMs)
-			}
+			await task.diffViewProvider.saveChanges(diagnosticsEnabled, writeDelayMs)
+		}
+
+		if (change.movePath) {
+			// Renaming also works when only the letter case of the path changes; write and delete would not.
+			await fs.mkdir(path.dirname(targetAbsolutePath), { recursive: true })
+			await fs.rename(absolutePath, targetAbsolutePath)
 		}
 
 		task.didEditFile = true
@@ -674,7 +717,8 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		await task.fileContextTracker.trackFileContext(targetRelPath, "njust_ai_edited" as RecordSource)
 
 		const message = await task.diffViewProvider.pushToolWriteResult(task, task.cwd, false)
-		pushToolResult(message + cangjiePostWriteWarnings)
+		const moveNote = change.movePath ? `\n\nMoved ${relPath} to ${change.movePath}` : ""
+		pushToolResult(message + moveNote + cangjiePostWriteWarnings)
 		await task.diffViewProvider.reset()
 		task.processQueuedMessages()
 	}

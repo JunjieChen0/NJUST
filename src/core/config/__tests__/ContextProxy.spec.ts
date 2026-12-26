@@ -76,12 +76,12 @@ describe("ContextProxy", () => {
 
 	describe("constructor", () => {
 		it("should initialize state cache with all global state keys", () => {
-			// +4 for the migration checks:
+			// +8 for the migration checks:
 			// 1. openRouterImageGenerationSettings
 			// 2. customCondensingPrompt
 			// 3. customSupportPrompts (for migrateOldDefaultCondensingPrompt)
-			// 4. webSearchApiKey (legacy secret migration)
-			expect(mockGlobalState.get).toHaveBeenCalledTimes(GLOBAL_STATE_KEYS.length + 4)
+			// 4-8. secrets that used to be stored in plaintext
+			expect(mockGlobalState.get).toHaveBeenCalledTimes(GLOBAL_STATE_KEYS.length + 8)
 			for (const key of GLOBAL_STATE_KEYS) {
 				expect(mockGlobalState.get).toHaveBeenCalledWith(key)
 			}
@@ -112,7 +112,7 @@ describe("ContextProxy", () => {
 			expect(result).toBe("deepseek")
 
 			// Original context should be called once during updateGlobalState (+3 for migration checks)
-			expect(mockGlobalState.get).toHaveBeenCalledTimes(GLOBAL_STATE_KEYS.length + 4) // From initialization + migration checks
+			expect(mockGlobalState.get).toHaveBeenCalledTimes(GLOBAL_STATE_KEYS.length + 8) // From initialization + migration checks
 		})
 
 		it("should handle default values correctly", async () => {
@@ -345,6 +345,48 @@ describe("ContextProxy", () => {
 			expect(proxy.getGlobalState("modelTemperature")).toBeUndefined()
 		})
 
+		it("clears settings that are false or zero", async () => {
+			await proxy.updateGlobalState("openAiStreamingEnabled", false)
+			await proxy.updateGlobalState("modelTemperature", 0)
+
+			await proxy.setProviderSettings({ apiProvider: "openai" })
+
+			expect(proxy.getGlobalState("openAiStreamingEnabled")).toBeUndefined()
+			expect(proxy.getGlobalState("modelTemperature")).toBeUndefined()
+		})
+
+		it("does not keep the API key of the previous profile", async () => {
+			await proxy.setProviderSettings({
+				apiProvider: "openai",
+				openAiBaseUrl: "https://first.example",
+				openAiApiKey: "sk-test-first",
+			})
+
+			await proxy.setProviderSettings({ apiProvider: "openai", openAiBaseUrl: "https://second.example" })
+
+			expect(proxy.getProviderSettings().openAiApiKey).toBeUndefined()
+			expect(mockSecrets.delete).toHaveBeenCalledWith("openAiApiKey")
+		})
+
+		it("deletes a stored key of the previous profile that is missing in the cache", async () => {
+			mockSecrets.get.mockResolvedValue(undefined)
+			await proxy.refreshSecrets()
+			mockSecrets.delete.mockClear()
+			expect(proxy.getSecret("openAiApiKey")).toBeUndefined()
+
+			await proxy.setProviderSettings({ apiProvider: "openai", openAiBaseUrl: "https://second.example" })
+
+			expect(mockSecrets.delete).toHaveBeenCalledWith("openAiApiKey")
+		})
+
+		it("keeps the codebase index keys, which are not part of a profile", async () => {
+			await proxy.storeSecret("codeIndexQdrantApiKey", "test-index-key")
+
+			await proxy.setProviderSettings({ apiProvider: "anthropic" })
+
+			expect(proxy.getSecret("codeIndexQdrantApiKey")).toBe("test-index-key")
+		})
+
 		it("stores the fallback profile in SecretStorage and never in global state", async () => {
 			const fallbackProvider = {
 				apiProvider: "openai" as const,
@@ -411,6 +453,19 @@ describe("ContextProxy", () => {
 			expect(proxy.getGlobalState("apiModelId")).toBeUndefined()
 		})
 
+		it("replaces the secret refresh timer instead of adding another", async () => {
+			const setSpy = vi.spyOn(globalThis, "setInterval")
+			const clearSpy = vi.spyOn(globalThis, "clearInterval")
+
+			await proxy.resetAllState()
+			proxy.dispose()
+
+			expect(setSpy).toHaveBeenCalledTimes(1)
+			expect(clearSpy).toHaveBeenCalledTimes(2)
+			setSpy.mockRestore()
+			clearSpy.mockRestore()
+		})
+
 		it("should update all global state keys to undefined", async () => {
 			// Setup initial state
 			await proxy.updateGlobalState("apiModelId", "gpt-4")
@@ -425,7 +480,7 @@ describe("ContextProxy", () => {
 			}
 
 			// Total calls should include initial setup + reset operations
-			const expectedUpdateCalls = 3 + GLOBAL_STATE_KEYS.length
+			const expectedUpdateCalls = 7 + GLOBAL_STATE_KEYS.length
 			expect(mockGlobalState.update).toHaveBeenCalledTimes(expectedUpdateCalls)
 		})
 

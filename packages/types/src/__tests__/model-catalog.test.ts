@@ -37,4 +37,11 @@ describe("model metadata provenance", () => {
 		})
 		expect(merged).toMatchObject({ ...curated, pricingUnknown: false, estimatedFields: [] })
 	})
+
+	it("leaves an unknown model enough room for the system prompt, the tools and a conversation", () => {
+		const { contextWindow, maxTokens, estimatedFields } = mergeCatalogModelInfo(undefined, undefined)
+		expect(contextWindow).toBeGreaterThanOrEqual(100_000)
+		expect(maxTokens).toBeGreaterThanOrEqual(8192)
+		expect(estimatedFields).toContain("contextWindow")
+	})
 })

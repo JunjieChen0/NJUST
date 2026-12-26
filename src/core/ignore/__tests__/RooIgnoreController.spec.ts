@@ -208,6 +208,13 @@ describe("RooIgnoreController", () => {
 		/**
 		 * Tests handling of paths outside cwd
 		 */
+		it("applies the patterns to a name that starts with two dots", async () => {
+			mockReadFile.mockResolvedValue("..secret")
+			await controller.initialize()
+			expect(controller.validateAccess("..secret")).toBe(false)
+			expect(controller.validateAccess("../..secret")).toBe(true)
+		})
+
 		it("should allow access to paths outside cwd", () => {
 			// Path traversal outside cwd
 			expect(controller.validateAccess("../outside-project/file.txt")).toBe(true)

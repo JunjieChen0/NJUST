@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import {
 	postCompactRestore,
+	POST_COMPACT_MAX_FILE_BYTES,
 	POST_COMPACT_MAX_FILES_TO_RESTORE,
 	POST_COMPACT_TOKEN_BUDGET,
 	POST_COMPACT_MAX_TOKENS_PER_FILE,
@@ -10,15 +11,20 @@ import type { ApiMessage } from "../../task-persistence/apiMessages"
 
 // Mock fs module
 vi.mock("fs", () => ({
+	openSync: (filePath: string) => filePath,
+	closeSync: () => {},
 	readFileSync: vi.fn(),
+	fstatSync: vi.fn(),
 }))
 
 import * as fs from "fs"
 const mockReadFileSync = vi.mocked(fs.readFileSync)
+const mockStatSync = vi.mocked(fs.fstatSync)
 
 describe("postCompactRestore", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
+		mockStatSync.mockReturnValue({ size: 100 } as fs.Stats)
 	})
 
 	it("returns same messages when no options provided", () => {
@@ -78,6 +84,17 @@ describe("postCompactRestore", () => {
 		const last = String(out[out.length - 1].content)
 		expect(last).toContain("truncated:")
 		expect(last).toContain("tokens omitted")
+	})
+
+	it("does not restore binary files and files that are too large to read", () => {
+		const input: ApiMessage[] = [{ role: "user", content: "x", ts: Date.now() }]
+		mockReadFileSync.mockReturnValue("\uFFFDPNG\0")
+		expect(postCompactRestore(input, { recentFiles: ["a.png"] })).toBe(input)
+
+		mockReadFileSync.mockClear()
+		mockStatSync.mockReturnValue({ size: POST_COMPACT_MAX_FILE_BYTES + 1 } as fs.Stats)
+		expect(postCompactRestore(input, { recentFiles: ["huge.log"] })).toBe(input)
+		expect(mockReadFileSync).not.toHaveBeenCalled()
 	})
 
 	it("restores active skills", () => {

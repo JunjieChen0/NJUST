@@ -13,6 +13,9 @@ export interface ICloudAgentHost {
 	readonly rooIgnoreController?: RooIgnoreController
 	readonly rooProtectedController?: RooProtectedController
 
+	/** The commands that a server may run at the moment; they can change during a run. */
+	getCommandLists(): { allowedCommands: string[]; deniedCommands: string[] }
+
 	say(type: ClineSay, text?: string, images?: string[], verification?: VerificationSummary): Promise<void>
 	verifyLocally?(
 		writtenPaths: string[],

@@ -112,7 +112,7 @@ description: Symlinked command
 			mockFs.lstat = vi.fn(function (filePath: string) {
 				const normalizedPath = filePath.replace(/\\/g, "/")
 				if (normalizedPath.includes("commands")) {
-					return Promise.resolve({ isDirectory: () => true })
+					return Promise.resolve({ isDirectory: () => true, isSymbolicLink: () => false })
 				}
 				// Return file stats for the resolved symlink target
 				return Promise.resolve({
@@ -156,6 +156,8 @@ description: Symlinked command
 
 			expect(regularCmd?.content).toContain("Regular Command")
 			expect(symlinkCmd?.content).toContain("Symlinked Command")
+			expect(regularCmd?.linkPath).toBeUndefined()
+			expect(_path.basename(symlinkCmd!.linkPath!)).toBe("symlink.md")
 		})
 
 		it.skipIf(process.platform === "win32")("should discover commands from symlinked directories", async () => {
@@ -236,6 +238,7 @@ description: Symlinked command
 			// Find a command that was discovered from the symlinked directory
 			const nestedCmd = result.find((c) => c.name === "nested")
 			expect(nestedCmd).toBeDefined()
+			expect(nestedCmd!.isInLinkedFolder).toBe(true)
 			expect(nestedCmd?.content).toContain("Nested Command from Symlinked Dir")
 		})
 

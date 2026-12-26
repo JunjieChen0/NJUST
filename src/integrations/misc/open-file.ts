@@ -14,19 +14,9 @@ interface OpenFileOptions {
 	line?: number
 }
 
+/** Opens a path on disk. It is taken literally: callers with a URL decode it before they check where it leads. */
 export async function openFile(filePath: string, options: OpenFileOptions = {}) {
 	try {
-		// Store the original path for error messages before any modifications
-		const originalFilePathForError = filePath
-
-		// Try to decode the URI component, but if it fails, use the original path
-		try {
-			filePath = decodeURIComponent(filePath)
-		} catch (decodeError) {
-			// If decoding fails (e.g., invalid escape sequences), continue with the original path
-			logger.warn("OpenFile", `Failed to decode file path: ${decodeError}. Using original path.`)
-		}
-
 		const workspaceRoot = getWorkspacePath()
 		const homeDir = os.homedir()
 
@@ -88,22 +78,19 @@ export async function openFile(filePath: string, options: OpenFileOptions = {}) 
 			uriToProcess = successfulUri // It's an existing file
 		} else {
 			// Path was not found in any attempted locations. Consider creation.
-			if (
-				options.create &&
-				!(originalFilePathForError.endsWith("/") || originalFilePathForError.endsWith("\\"))
-			) {
+			if (options.create && !(filePath.endsWith("/") || filePath.endsWith("\\"))) {
 				let pathToCreateAt: string
-				if (originalFilePathForError.startsWith("./")) {
-					const relativePart = originalFilePathForError.slice(2)
+				if (filePath.startsWith("./")) {
+					const relativePart = filePath.slice(2)
 					if (workspaceRoot) {
 						pathToCreateAt = path.join(workspaceRoot, relativePart)
 					} else if (homeDir) {
 						pathToCreateAt = path.join(homeDir, relativePart)
 					} else {
-						pathToCreateAt = originalFilePathForError // Fallback: use original relative path
+						pathToCreateAt = filePath // Fallback: use original relative path
 					}
 				} else {
-					pathToCreateAt = originalFilePathForError // Absolute path
+					pathToCreateAt = filePath // Absolute path
 				}
 
 				uriToProcess = vscode.Uri.file(pathToCreateAt)
@@ -112,7 +99,7 @@ export async function openFile(filePath: string, options: OpenFileOptions = {}) 
 				// File is now created, uriToProcess points to it.
 			} else {
 				// Not creating, or it's a directory-like path that doesn't exist.
-				throw new Error(`Path does not exist: ${originalFilePathForError}`)
+				throw new Error(`Path does not exist: ${filePath}`)
 			}
 		}
 

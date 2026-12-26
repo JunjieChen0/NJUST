@@ -69,6 +69,16 @@ export interface ImageProcessingResult {
 	notice: string
 }
 
+/** The type by content: model APIs reject an image whose declared type does not match, whatever its file name. */
+export function detectImageMimeType(buffer: Buffer): string | undefined {
+	const header = buffer.toString("latin1", 0, 12)
+	if (header.startsWith("\x89PNG")) return "image/png"
+	if (header.startsWith("\xff\xd8\xff")) return "image/jpeg"
+	if (header.startsWith("GIF8")) return "image/gif"
+	if (header.startsWith("RIFF") && header.endsWith("WEBP")) return "image/webp"
+	return undefined
+}
+
 /**
  * Reads an image file and returns both the data URL and buffer
  */
@@ -77,7 +87,7 @@ export async function readImageAsDataUrlWithBuffer(filePath: string): Promise<{ 
 	const base64 = fileBuffer.toString("base64")
 	const ext = path.extname(filePath).toLowerCase()
 
-	const mimeType = IMAGE_MIME_TYPES[ext] || "image/png"
+	const mimeType = detectImageMimeType(fileBuffer) ?? IMAGE_MIME_TYPES[ext] ?? "image/png"
 	const dataUrl = `data:${mimeType};base64,${base64}`
 
 	return { dataUrl, buffer: fileBuffer }

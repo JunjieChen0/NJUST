@@ -3,9 +3,11 @@
  * Transforms file contents using parsed hunks.
  */
 
+import path from "path"
+
 import type { Hunk, UpdateFileChunk } from "./parser"
 import { seekSequence } from "./seek-sequence"
-import { NamedError } from "@njust-ai/core/shared"
+import { NamedError, findLastIndex } from "@njust-ai/core/shared"
 
 /**
  * Error during patch application.
@@ -121,8 +123,8 @@ function applyReplacements(lines: string[], replacements: Array<[number, number,
  * @returns The new file content
  */
 export function applyChunksToContent(originalContent: string, filePath: string, chunks: UpdateFileChunk[]): string {
-	// Split content into lines
-	let originalLines = originalContent.split("\n")
+	const lineEnding = originalContent.includes("\r\n") ? "\r\n" : "\n"
+	let originalLines = originalContent.split(/\r?\n/)
 
 	// Drop trailing empty element that results from final newline
 	// so that line counts match standard diff behavior
@@ -138,7 +140,7 @@ export function applyChunksToContent(originalContent: string, filePath: string, 
 		newLines = [...newLines, ""]
 	}
 
-	return newLines.join("\n")
+	return newLines.join(lineEnding)
 }
 
 /**
@@ -171,7 +173,9 @@ export async function processHunk(
 
 		case "UpdateFile": {
 			const originalContent = await readFile(hunk.path)
-			const newContent = applyChunksToContent(originalContent, hunk.path, hunk.chunks)
+			// A patch that only renames the file has no chunks and keeps its content.
+			const newContent =
+				hunk.chunks.length > 0 ? applyChunksToContent(originalContent, hunk.path, hunk.chunks) : originalContent
 			return {
 				type: "update",
 				path: hunk.path,
@@ -181,6 +185,11 @@ export async function processHunk(
 			}
 		}
 	}
+}
+
+function isSamePath(a: string, b: string): boolean {
+	const [normalizedA, normalizedB] = [a, b].map((p) => path.posix.normalize(p.replace(/\\/g, "/")))
+	return normalizedA === normalizedB
 }
 
 /**
@@ -197,6 +206,40 @@ export async function processAllHunks(
 	const changes: ApplyPatchFileChange[] = []
 
 	for (const hunk of hunks) {
+		// A later update of the same file builds on the earlier change, which is not on disk yet.
+		const earlierIndex = findLastIndex(changes, (change) =>
+			[change.path, change.movePath].some((p) => p !== undefined && isSamePath(p, hunk.path)),
+		)
+		const earlier = changes[earlierIndex]
+		if (hunk.type === "UpdateFile" && earlier && earlier.type !== "delete") {
+			// The changes are merged into the earlier one, so the new name must not depend on one in between.
+			const { movePath } = hunk
+			const isMoveTargetChanged =
+				movePath &&
+				changes
+					.slice(earlierIndex + 1)
+					.some(
+						({ path: p, movePath: moved }) =>
+							isSamePath(p, movePath) || (moved && isSamePath(moved, movePath)),
+					)
+			if (isMoveTargetChanged) {
+				throw new ApplyPatchError(
+					`Cannot move ${hunk.path} to ${movePath}: the same patch changes ${movePath} before. Use a separate patch for this move.`,
+				)
+			}
+			changes[earlierIndex] = {
+				...earlier,
+				...(earlier.type === "add"
+					? { path: hunk.movePath ?? earlier.path }
+					: { movePath: hunk.movePath ?? earlier.movePath }),
+				newContent:
+					hunk.chunks.length > 0
+						? applyChunksToContent(earlier.newContent ?? "", hunk.path, hunk.chunks)
+						: earlier.newContent,
+			}
+			continue
+		}
+
 		const change = await processHunk(hunk, readFile)
 		changes.push(change)
 	}

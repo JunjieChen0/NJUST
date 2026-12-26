@@ -43,6 +43,51 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 	})
 
 	describe("Extended Thinking Support", () => {
+		it("sends signed thinking back in the next request", async () => {
+			handler = new AwsBedrockHandler({
+				apiProvider: "bedrock",
+				apiModelId: "anthropic.claude-sonnet-4-20250514-v1:0",
+				awsRegion: "us-east-1",
+				enableReasoningEffort: true,
+			})
+			mockSend.mockImplementation(async () => ({
+				stream: (async function* () {
+					yield { contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { text: "Look" } } } }
+					yield {
+						contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { signature: "sig" } } },
+					}
+					yield { contentBlockStop: { contentBlockIndex: 0 } }
+					yield {
+						contentBlockStart: {
+							contentBlockIndex: 1,
+							start: { toolUse: { toolUseId: "t1", name: "read" } },
+						},
+					}
+					yield { contentBlockStop: { contentBlockIndex: 1 } }
+				})(),
+			}))
+			const run = async (messages: any[]) => {
+				for await (const _chunk of handler.createMessage("system", messages)) {
+					// Only the request matters here.
+				}
+			}
+
+			await run([{ role: "user", content: "Read it" }])
+
+			const block = { type: "thinking", thinking: "Look", signature: "sig" }
+			expect(handler.getThinkingBlocks()).toEqual([{ block }])
+
+			await run([
+				{ role: "user", content: "Read it" },
+				{ role: "assistant", content: [block, { type: "tool_use", id: "t1", name: "read", input: {} }] },
+				{ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "done" }] },
+			])
+
+			expect(capturedPayload.messages[1].content[0]).toEqual({
+				reasoningContent: { reasoningText: { text: "Look", signature: "sig" } },
+			})
+		})
+
 		it("should include thinking parameter for Claude Sonnet 4 when reasoning is enabled", async () => {
 			handler = new AwsBedrockHandler({
 				apiProvider: "bedrock",

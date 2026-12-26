@@ -7,6 +7,7 @@ import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
 import { ApiHandler, ApiHandlerCreateMessageMetadata } from "../../api"
 import { ApiMessage } from "../task-persistence/apiMessages"
+import { stripThinkingBlocks } from "../../api/transform/anthropic-stream"
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
 import { findLast } from "../../shared/array"
 import { logger } from "../../shared/logger"
@@ -296,8 +297,8 @@ async function compactWithPTLRetry(
 				if (chunk.type === "text") {
 					s += chunk.text
 				} else if (chunk.type === "usage") {
-					c = chunk.totalCost ?? 0
-					t = chunk.outputTokens ?? 0
+					c = chunk.totalCost ?? c
+					t += chunk.outputTokens ?? 0
 				}
 			}
 			if (s.trim().length > 0) {
@@ -404,8 +405,9 @@ export async function summarizeConversation(options: SummarizeConversationOption
 
 	if (canAttemptCacheSharing) {
 		try {
+			// Thinking has to stay where the main conversation sends it: tool calls need it, and the cache too.
 			const cacheResult = await compactWithPTLRetry(
-				messagesForLLM,
+				apiHandler.replaysThinkingBlocks?.() ? messagesForLLM : stripThinkingBlocks(messagesForLLM),
 				systemPrompt,
 				apiHandler,
 				condenseInstructions,
@@ -441,7 +443,7 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		const promptToUse = getSummaryPrompt()
 		try {
 			const fallbackResult = await compactWithPTLRetry(
-				messagesForLLM,
+				stripThinkingBlocks(messagesForLLM),
 				promptToUse,
 				apiHandler,
 				condenseInstructions,
@@ -626,12 +628,12 @@ ${commandBlocks}
 	newMessages.push(summaryMessage)
 
 	// Count the tokens in the context for the next API request
-	// After condense, the context will contain: system prompt + summary + tool definitions
+	// After condense, the context will contain: system prompt + all summaries + tool definitions
 	const systemPromptMessage: ApiMessage = { role: "user", content: systemPrompt }
 
 	// Count actual summaryMessage content directly instead of using outputTokens as a proxy
 	// This ensures we account for wrapper text (## Conversation Summary, [SYSTEM-REMINDER], [SLASH-COMMAND], **Environment Details**)
-	const contextBlocks = [systemPromptMessage, summaryMessage].flatMap((message) =>
+	const contextBlocks = [systemPromptMessage, ...getEffectiveApiHistory(newMessages)].flatMap((message) =>
 		typeof message.content === "string" ? [{ text: message.content, type: "text" as const }] : message.content,
 	)
 
@@ -745,24 +747,19 @@ export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
 		const summaryIndex = messages.indexOf(lastSummary)
 		const workingWindow = messages.slice(summaryIndex).filter((msg) => !msg.isSummary && !msg.condenseParent)
 
-		let effectiveMessages = [...allSummaries, ...workingWindow]
-		effectiveMessages = filterOrphanToolResults(effectiveMessages)
-
 		// Still need to filter out any truncated messages within this range
+		// (the marker itself can lie before the last summary)
 		const existingTruncationIds = new Set<string>()
-		for (const msg of effectiveMessages) {
+		for (const msg of messages) {
 			if (msg.isTruncationMarker && msg.truncationId) {
 				existingTruncationIds.add(msg.truncationId)
 			}
 		}
 
-		return effectiveMessages.filter((msg) => {
-			// Filter out truncated messages if their truncation marker exists
-			if (msg.truncationParent && existingTruncationIds.has(msg.truncationParent)) {
-				return false
-			}
-			return true
-		})
+		const effectiveMessages = [...allSummaries, ...workingWindow].filter(
+			(msg) => !(msg.truncationParent && existingTruncationIds.has(msg.truncationParent)),
+		)
+		return filterOrphanToolResults(effectiveMessages)
 	}
 
 	// No summary - filter based on condenseParent and truncationParent as before
@@ -929,7 +926,7 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 
 	// For 'up_to': send only messagesToSummarize (cache hit on prefix)
 	// For 'from': send all messages (cache on early prefix)
-	const apiMessages = direction === "up_to" ? messagesToSummarize : messages
+	const apiMessages = stripThinkingBlocks(direction === "up_to" ? messagesToSummarize : messages)
 
 	const messagesWithToolResults = injectSyntheticToolResults(apiMessages)
 	const messagesWithTextToolBlocks = transformMessagesForCondensing(
@@ -941,7 +938,6 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 
 	let summary = ""
 	let cost = 0
-	let _outputTokens = 0
 
 	try {
 		const stream = apiHandler.createMessage(promptToUse, requestMessages)
@@ -949,8 +945,7 @@ export async function summarizePartialConversation(options: SummarizePartialOpti
 			if (chunk.type === "text") {
 				summary += chunk.text
 			} else if (chunk.type === "usage") {
-				cost = chunk.totalCost ?? 0
-				_outputTokens = chunk.outputTokens ?? 0
+				cost = chunk.totalCost ?? cost
 			}
 		}
 	} catch (error) {

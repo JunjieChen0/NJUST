@@ -24,15 +24,10 @@ export default `
 (protocol_declaration
   name: (type_identifier) @name) @definition.interface
 
-; Method declarations in classes/structs/enums/extensions
+; Method declarations in classes/structs/enums/extensions, including static ones.
+; A separate pattern on (modifiers (property_modifier)) takes over 10 seconds to compile.
 (function_declaration
   name: (simple_identifier) @name) @definition.method
-
-; Static/class method declarations
-(function_declaration
-  (modifiers
-    (property_modifier))
-  name: (simple_identifier) @name) @definition.static_method
 
 ; Initializers - captures designated initializers
 (init_declaration

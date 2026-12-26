@@ -5,6 +5,7 @@
 import axios from "axios"
 import { openRouterDefaultModelId, requestyDefaultModelId } from "@njust-ai/core/providers"
 import { REQUESTY_BASE_URL } from "../../shared/utils/requesty"
+import { getErrorMessage } from "../../shared/error-utils"
 import type { ProviderSettings } from "@njust-ai/types"
 
 interface OAuthHost {
@@ -36,7 +37,7 @@ export async function handleOpenRouterCallback(host: OAuthHost, code: string, co
 			throw new Error("Invalid response from OpenRouter API")
 		}
 	} catch (error) {
-		host.log(`Error exchanging code for API key: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`)
+		host.log(`Error exchanging code for API key: ${getErrorMessage(error)}`)
 		throw error
 	}
 

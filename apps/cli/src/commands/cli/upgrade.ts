@@ -4,6 +4,7 @@ import * as fs from "fs/promises"
 import * as fsSync from "fs"
 import * as path from "path"
 import * as os from "os"
+import { pipeline } from "stream/promises"
 
 import { VERSION } from "@/lib/utils/version.js"
 import { isRecord } from "@/lib/utils/guards.js"
@@ -91,6 +92,11 @@ export function compareVersions(a: string, b: string): number {
 	return 0
 }
 
+/** An open connection keeps the process alive. */
+async function closeResponse(response: Response): Promise<void> {
+	await response.body?.cancel().catch(() => {})
+}
+
 export async function getLatestCliVersion(fetchImpl: typeof fetch = fetch): Promise<string> {
 	const response = await fetchImpl(RELEASES_URL, {
 		headers: {
@@ -100,6 +106,7 @@ export async function getLatestCliVersion(fetchImpl: typeof fetch = fetch): Prom
 	})
 
 	if (!response.ok) {
+		await closeResponse(response)
 		throw new Error(`Failed to check latest version (HTTP ${response.status})`)
 	}
 
@@ -201,6 +208,7 @@ export async function fetchManifest(version: string, fetchImpl: typeof fetch = f
 	})
 
 	if (!response.ok) {
+		await closeResponse(response)
 		throw new Error(`Failed to fetch CLI manifest (HTTP ${response.status})`)
 	}
 
@@ -262,6 +270,7 @@ export async function downloadAndVerify(
 	})
 
 	if (!response.ok) {
+		await closeResponse(response)
 		throw new Error(`Failed to download tarball (HTTP ${response.status})`)
 	}
 
@@ -271,36 +280,42 @@ export async function downloadAndVerify(
 
 	const contentLength = Number(response.headers.get("content-length") ?? 0)
 	if (contentLength > 0 && contentLength !== expectedSize) {
+		await closeResponse(response)
 		throw new Error(`Content-Length mismatch: expected ${expectedSize}, got ${contentLength}`)
 	}
 
 	const tarballPath = path.join(destDir, "njust-ai-cli.tar.gz")
-	const fileStream = fsSync.createWriteStream(tarballPath)
 	const reader = response.body.getReader()
-
 	let totalBytes = 0
 
-	try {
-		while (true) {
-			const { done, value } = await reader.read()
-			if (done) break
-			totalBytes += value.length
-			if (totalBytes > MAX_TARBALL_SIZE) {
-				fileStream.destroy()
-				await fs.unlink(tarballPath).catch(() => {})
-				throw new Error(`Download exceeds maximum allowed size (${MAX_TARBALL_SIZE} bytes)`)
+	async function* readChunks() {
+		try {
+			while (true) {
+				const { done, value } = await reader.read()
+				if (done) return
+				totalBytes += value.length
+				if (totalBytes > MAX_TARBALL_SIZE) {
+					throw new Error(`Download exceeds maximum allowed size (${MAX_TARBALL_SIZE} bytes)`)
+				}
+				yield value
 			}
-			if (!fileStream.write(value)) {
-				await new Promise<void>((resolve) => fileStream.once("drain", () => resolve()))
-			}
+		} finally {
+			// Closes the connection when the download stops early; otherwise it keeps the process alive
+			await reader.cancel().catch(() => {})
 		}
+	}
+
+	const file = fsSync.createWriteStream(tarballPath)
+	// Also ends a read that is waiting for the server, which would hold up the pipeline
+	file.once("error", () => void reader.cancel().catch(() => {}))
+	const fileClosed = new Promise<void>((resolve) => file.once("close", resolve))
+	try {
+		await pipeline(readChunks, file)
 	} catch (err) {
-		fileStream.destroy()
+		// The file may still be about to open; deleting it now would leave it behind
+		await fileClosed
 		await fs.unlink(tarballPath).catch(() => {})
 		throw err
-	} finally {
-		fileStream.end()
-		await new Promise<void>((resolve) => fileStream.on("close", () => resolve()))
 	}
 
 	if (totalBytes !== expectedSize) {

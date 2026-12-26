@@ -6,12 +6,11 @@ import * as path from "path"
 import { parse as parseToml } from "smol-toml"
 
 import { getCangjiePromptServices } from "../cangjie-context"
+import { extractCangjiePackageName } from "../../../../services/cangjie-lsp/cangjieImportPaths"
 import { logger } from "../../../../shared/logger"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { simpleHash } from "./budget"
-
-const PACKAGE_DECL_REGEX = /^\s*package\s+([\w.]+)\s*$/m
 
 export interface CjpmProjectInfo {
 	name: string
@@ -84,8 +83,7 @@ export async function verifyPackageDeclarations(
 			if (declaredPkg === null) {
 				try {
 					const content = await fs.promises.readFile(filePath, "utf-8")
-					const match = content.match(PACKAGE_DECL_REGEX)
-					declaredPkg = match ? (match[1] ?? null) : null
+					declaredPkg = extractCangjiePackageName(content) ?? null
 				} catch {
 					continue
 				}
@@ -632,8 +630,8 @@ export async function buildCompactProjectOverviewSection(
 	if (activeFilePath) {
 		const normalizedActivePath = activeFilePath.replace(/\\/g, "/")
 		for (const m of resolvedMembers) {
-			const memberRoot = path.join(cwd, m.path).replace(/\\/g, "/")
-			if (normalizedActivePath.startsWith(memberRoot)) {
+			const memberRoot = path.join(cwd, m.path).replace(/\\/g, "/").replace(/\/+$/, "")
+			if (normalizedActivePath.startsWith(`${memberRoot}/`)) {
 				activeMemberName = m.name
 				break
 			}

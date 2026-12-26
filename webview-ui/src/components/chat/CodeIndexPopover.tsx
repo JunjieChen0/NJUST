@@ -38,6 +38,7 @@ import {
 	Button,
 } from "@src/components/ui"
 import { useRooPortal } from "@src/components/ui/hooks/useRooPortal"
+import { keepEditedFields } from "./utils/keepEditedFields"
 import { useEscapeKey } from "@src/hooks/useEscapeKey"
 import {
 	useOpenRouterModelProviders,
@@ -175,6 +176,17 @@ const createValidationSchema = (provider: EmbedderProvider, t: any) => {
 	}
 }
 
+/** Secret fields and the flag in `codeIndexSecretStatus` that tells whether one is stored. */
+const SECRET_FIELDS = [
+	["codeIndexOpenAiKey", "hasOpenAiKey"],
+	["codeIndexQdrantApiKey", "hasQdrantApiKey"],
+	["codebaseIndexOpenAiCompatibleApiKey", "hasOpenAiCompatibleApiKey"],
+	["codebaseIndexGeminiApiKey", "hasGeminiApiKey"],
+	["codebaseIndexMistralApiKey", "hasMistralApiKey"],
+	["codebaseIndexVercelAiGatewayApiKey", "hasVercelAiGatewayApiKey"],
+	["codebaseIndexOpenRouterApiKey", "hasOpenRouterApiKey"],
+] as const
+
 export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 	children,
 	indexingStatus: externalIndexingStatus,
@@ -188,7 +200,7 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 
 	const [indexingStatus, setIndexingStatus] = useState<IndexingStatus>(externalIndexingStatus)
 
-	const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle")
+	const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "error">("idle")
 	const [saveError, setSaveError] = useState<string | null>(null)
 
 	// Form validation state
@@ -232,7 +244,9 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 		setIndexingStatus(externalIndexingStatus)
 	}, [externalIndexingStatus])
 
-	// Initialize settings from global state
+	// Initialize settings from global state. Every state update brings a new object, so compare the
+	// content: otherwise any update would discard what is being typed here.
+	const codebaseIndexConfigJson = JSON.stringify(codebaseIndexConfig)
 	useEffect(() => {
 		if (codebaseIndexConfig) {
 			const settings = {
@@ -261,12 +275,13 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 					codebaseIndexConfig.codebaseIndexOpenRouterSpecificProvider || "",
 			}
 			setInitialSettings(settings)
-			setCurrentSettings(settings)
+			setCurrentSettings((current) => keepEditedFields(current, initialSettings, settings))
 
 			// Request secret status to check if secrets exist
 			vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
 		}
-	}, [codebaseIndexConfig])
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [codebaseIndexConfigJson])
 
 	// Request initial indexing status
 	useEffect(() => {
@@ -288,9 +303,8 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 		return () => window.removeEventListener("message", handleMessage)
 	}, [open])
 
-	// Use a ref to capture current settings for the save handler
-	const currentSettingsRef = useRef(currentSettings)
-	currentSettingsRef.current = currentSettings
+	// The settings of the last save; the fields can change again before it is confirmed
+	const submittedSettingsRef = useRef(currentSettings)
 
 	// Listen for indexing status updates and save responses
 	useEffect(() => {
@@ -307,25 +321,21 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				}
 			} else if (event.data.type === "codeIndexSettingsSaved") {
 				if (event.data.success) {
-					setSaveStatus("saved")
-					// Update initial settings to match current settings after successful save
-					// This ensures hasUnsavedChanges becomes false
-					const savedSettings = { ...currentSettingsRef.current }
+					// Update initial settings to match current settings, so that hasUnsavedChanges becomes false
+					// Saved keys are only marked from now on: sent again, they could replace newer ones.
+					const submitted = submittedSettingsRef.current
+					const savedSettings = { ...submitted }
+					for (const [field] of SECRET_FIELDS) {
+						if (savedSettings[field]) savedSettings[field] = SECRET_PLACEHOLDER
+					}
 					setInitialSettings(savedSettings)
-					// Also update current settings to maintain consistency
-					setCurrentSettings(savedSettings)
-					// Request secret status to ensure we have the latest state
-					// This is important to maintain placeholder display after save
-
+					setCurrentSettings((current) => keepEditedFields(current, submitted, savedSettings))
+					// The latest secret status keeps the placeholders displayed after the save
 					vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
-
 					setSaveStatus("idle")
 				} else {
 					setSaveStatus("error")
 					setSaveError(event.data.error || t("settings:codeIndex.saveError"))
-					// Clear error message after 5 seconds
-					setSaveStatus("idle")
-					setSaveError(null)
 				}
 			}
 		}
@@ -347,49 +357,17 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 
 					// Only update to placeholder if the field is currently empty or already a placeholder
 					// This preserves user input when they're actively editing
-					if (!prev.codeIndexOpenAiKey || prev.codeIndexOpenAiKey === SECRET_PLACEHOLDER) {
-						updated.codeIndexOpenAiKey = secretStatus.hasOpenAiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (!prev.codeIndexQdrantApiKey || prev.codeIndexQdrantApiKey === SECRET_PLACEHOLDER) {
-						updated.codeIndexQdrantApiKey = secretStatus.hasQdrantApiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (
-						!prev.codebaseIndexOpenAiCompatibleApiKey ||
-						prev.codebaseIndexOpenAiCompatibleApiKey === SECRET_PLACEHOLDER
-					) {
-						updated.codebaseIndexOpenAiCompatibleApiKey = secretStatus.hasOpenAiCompatibleApiKey
-							? SECRET_PLACEHOLDER
-							: ""
-					}
-					if (!prev.codebaseIndexGeminiApiKey || prev.codebaseIndexGeminiApiKey === SECRET_PLACEHOLDER) {
-						updated.codebaseIndexGeminiApiKey = secretStatus.hasGeminiApiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (!prev.codebaseIndexMistralApiKey || prev.codebaseIndexMistralApiKey === SECRET_PLACEHOLDER) {
-						updated.codebaseIndexMistralApiKey = secretStatus.hasMistralApiKey ? SECRET_PLACEHOLDER : ""
-					}
-					if (
-						!prev.codebaseIndexVercelAiGatewayApiKey ||
-						prev.codebaseIndexVercelAiGatewayApiKey === SECRET_PLACEHOLDER
-					) {
-						updated.codebaseIndexVercelAiGatewayApiKey = secretStatus.hasVercelAiGatewayApiKey
-							? SECRET_PLACEHOLDER
-							: ""
-					}
-					if (
-						!prev.codebaseIndexOpenRouterApiKey ||
-						prev.codebaseIndexOpenRouterApiKey === SECRET_PLACEHOLDER
-					) {
-						updated.codebaseIndexOpenRouterApiKey = secretStatus.hasOpenRouterApiKey
-							? SECRET_PLACEHOLDER
-							: ""
+					for (const [field, storedFlag] of SECRET_FIELDS) {
+						if (!prev[field] || prev[field] === SECRET_PLACEHOLDER) {
+							updated[field] = secretStatus[storedFlag] ? SECRET_PLACEHOLDER : ""
+						}
 					}
 
 					return updated
 				}
 
 				// Only update settings if we're not in the middle of saving
-				// After save is complete (saved status), we still want to update to maintain consistency
-				if (saveStatus === "idle" || saveStatus === "saved") {
+				if (saveStatus !== "saving") {
 					setCurrentSettings(updateWithSecrets)
 					setInitialSettings(updateWithSecrets)
 				}
@@ -429,8 +407,14 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 		return false
 	}, [currentSettings, initialSettings])
 
+	const clearSaveError = useCallback(() => {
+		setSaveStatus((prev) => (prev === "error" ? "idle" : prev))
+		setSaveError(null)
+	}, [])
+
 	const updateSetting = (key: keyof LocalCodeIndexSettings, value: any) => {
 		setCurrentSettings((prev) => ({ ...prev, [key]: value }))
+		clearSaveError()
 		// Clear validation error for this field when user starts typing
 		if (formErrors[key]) {
 			setFormErrors((prev) => {
@@ -504,11 +488,12 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 				// Discard changes: Reset to initial settings
 				setCurrentSettings(initialSettings)
 				setFormErrors({}) // Clear any validation errors
+				clearSaveError()
 				confirmDialogHandler.current?.() // Execute the pending action (e.g., close popover)
 			}
 			setDiscardDialogShow(false)
 		},
-		[initialSettings],
+		[initialSettings, clearSaveError],
 	)
 
 	// Handle popover close with unsaved changes check
@@ -527,6 +512,7 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 			return
 		}
 
+		submittedSettingsRef.current = currentSettings
 		setSaveStatus("saving")
 		setSaveError(null)
 

@@ -155,10 +155,10 @@ describe("Context Management", () => {
 
 			// 3 messages excluding first, 1.0 fraction = 3 messages to remove
 			// 3 is odd, so it rounds up to 4 (but only 3 available, so 3 are tagged)
-			// messagesRemoved reflects the calculated value (4)
+			// messagesRemoved is the number of messages that were hidden (3)
 			const result = truncateConversation(messages, 1, taskId)
 
-			expect(result.messagesRemoved).toBe(4)
+			expect(result.messagesRemoved).toBe(3)
 			// Should have all original messages + truncation marker
 			expect(result.messages.length).toBe(5) // 4 original + 1 marker
 			expect(result.messages[0]).toEqual(messages[0])
@@ -582,7 +582,6 @@ describe("Context Management", () => {
 
 			const modelInfo = createModelInfo(100000, 30000)
 			const totalTokens = 70001 // Above threshold
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			const result = await manageContext({
@@ -636,7 +635,6 @@ describe("Context Management", () => {
 
 			const modelInfo = createModelInfo(100000, 30000)
 			const totalTokens = 70001 // Above threshold
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			// When truncating, always uses 0.5 fraction
@@ -750,7 +748,6 @@ describe("Context Management", () => {
 			// Set tokens to be below the allowedTokens threshold but above the percentage threshold
 			const contextWindow = modelInfo.contextWindow
 			const totalTokens = 60000 // Below allowedTokens but 60% of context window
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			const result = await manageContext({
@@ -1001,98 +998,6 @@ describe("Context Management", () => {
 				summarizeSpy.mockRestore()
 			})
 		})
-
-		describe("lightweight summary path", () => {
-			it("falls through to LLM condensation when lightweight summary has no source material", async () => {
-				const summarizeSpy = vi.spyOn(condenseModule, "summarizeConversation").mockResolvedValue({
-					messages: [{ role: "user", content: "LLM summary", isSummary: true }],
-					summary: "LLM summary",
-					cost: 0.03,
-				})
-				const modelInfo = createModelInfo(100000, 30000)
-				const emptySourceMessages = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
-
-				const result = await manageContext({
-					messages: emptySourceMessages,
-					totalTokens: 70001,
-					contextWindow: modelInfo.contextWindow,
-					maxTokens: modelInfo.maxTokens,
-					apiHandler: mockApiHandler,
-					autoCondenseContext: true,
-					autoCondenseContextPercent: 100,
-					systemPrompt: "System prompt",
-					taskId,
-					profileThresholds: {},
-					currentProfileId: "default",
-				})
-
-				expect(summarizeSpy).toHaveBeenCalled()
-				expect(result.summary).toBe("LLM summary")
-
-				summarizeSpy.mockRestore()
-			})
-
-			it("generates a zero-cost summary from recent user context and file operations", async () => {
-				vi.clearAllMocks()
-				const summarizeSpy = vi.spyOn(condenseModule, "summarizeConversation")
-				const modelInfo = createModelInfo(100000, 30000)
-				const lightweightMessages: ApiMessage[] = [
-					{ role: "user", content: "Please update the dashboard filters." },
-					{
-						role: "assistant",
-						content: [
-							{
-								type: "tool_use",
-								id: "tool-1",
-								name: "write_to_file",
-								input: { path: "src/dashboard.ts" },
-							},
-							{ type: "text", text: "Need to finish the TODO around saved filters." },
-						],
-					},
-					{ role: "user", content: "Also keep the pending TODO visible." },
-					{
-						role: "assistant",
-						content: [
-							{
-								type: "tool_use",
-								id: "tool-2",
-								name: "apply_diff",
-								input: { filePath: "src/filterStore.ts" },
-							},
-							{ type: "text", text: "Pending TODO: add regression coverage." },
-						],
-					},
-					{ role: "user", content: "" },
-				]
-
-				const result = await manageContext({
-					messages: lightweightMessages,
-					totalTokens: 70001,
-					contextWindow: modelInfo.contextWindow,
-					maxTokens: modelInfo.maxTokens,
-					apiHandler: mockApiHandler,
-					autoCondenseContext: true,
-					autoCondenseContextPercent: 100,
-					systemPrompt: "System prompt",
-					taskId,
-					profileThresholds: {},
-					currentProfileId: "default",
-				})
-
-				expect(summarizeSpy).not.toHaveBeenCalled()
-				expect(result.cost).toBe(0)
-				expect(result.summary).toContain("## Conversation Summary (auto-extracted)")
-				expect(result.summary).toContain("Please update the dashboard filters.")
-				expect(result.summary).toContain("src/dashboard.ts")
-				expect(result.summary).toContain("src/filterStore.ts")
-				expect(result.summary).toContain("write_to_file")
-				expect(result.summary).toContain("Pending TODO: add regression coverage.")
-				expect(result.messages.some((msg) => msg.isSummary)).toBe(true)
-
-				summarizeSpy.mockRestore()
-			})
-		})
 	})
 
 	/**
@@ -1134,13 +1039,13 @@ describe("Context Management", () => {
 
 			const modelInfo = createModelInfo(100000, 30000)
 			const totalTokens = 70001 // Above threshold
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			const filesReadByRoo = ["src/test.ts", "src/utils.ts"]
 			const cwd = "/test/project"
 			const mockRooIgnoreController = asMock<import("../../ignore/RooIgnoreController").RooIgnoreController>({
 				filterPaths: vi.fn(),
+				validateAccess: vi.fn().mockReturnValue(true),
 			})
 
 			const result = await manageContext({
@@ -1209,7 +1114,6 @@ describe("Context Management", () => {
 
 			const modelInfo = createModelInfo(100000, 30000)
 			const totalTokens = 70001 // Above threshold
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			const result = await manageContext({
@@ -1268,7 +1172,6 @@ describe("Context Management", () => {
 
 			const modelInfo = createModelInfo(100000, 30000)
 			const totalTokens = 70001 // Above threshold
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			const _result = await manageContext({
@@ -1336,7 +1239,6 @@ describe("Context Management", () => {
 			// Set tokens to 65% of context window - above profile threshold (60%) but below global default (100%)
 			const totalTokens = Math.floor(contextWindow * 0.65) // 65000 tokens
 
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			// Mock the summarizeConversation function
@@ -1399,7 +1301,6 @@ describe("Context Management", () => {
 			// Set tokens to 80% of context window - above global threshold (75%) but would be below if profile had its own
 			const totalTokens = Math.floor(contextWindow * 0.8) // 80000 tokens
 
-			// User content must be empty to prevent tryBuildLightweightSummary from intercepting
 			const messagesWithSmallContent = messages.map((m) => (m.role === "user" ? { ...m, content: "" } : m))
 
 			// Mock the summarizeConversation function

@@ -14,6 +14,7 @@ import {
 	DEFAULT_MAX_IMAGE_FILE_SIZE_MB,
 	DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB,
 	ImageMemoryTracker,
+	detectImageMimeType,
 	isSupportedImageFormat,
 	processImageFile,
 	readImageAsDataUrlWithBuffer,
@@ -113,5 +114,17 @@ describe("imageHelpers", () => {
 	it("exports default size constants", () => {
 		expect(DEFAULT_MAX_IMAGE_FILE_SIZE_MB).toBe(5)
 		expect(DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB).toBe(20)
+	})
+})
+
+describe("detectImageMimeType", () => {
+	it.each([
+		["image/png", [0x89, 0x50, 0x4e, 0x47]],
+		["image/jpeg", [0xff, 0xd8, 0xff, 0xe0]],
+		["image/gif", [...Buffer.from("GIF89a")]],
+		["image/webp", [...Buffer.from("RIFF\0\0\0\0WEBP")]],
+		[undefined, [...Buffer.from("<svg/>")]],
+	])("recognizes %s by content", (type, bytes) => {
+		expect(detectImageMimeType(Buffer.from(bytes))).toBe(type)
 	})
 })

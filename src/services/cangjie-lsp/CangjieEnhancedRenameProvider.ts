@@ -1,6 +1,7 @@
 import * as vscode from "vscode"
 import { promises as fsPromises } from "fs"
 import type { CangjieSymbolIndex } from "./CangjieSymbolIndex"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import { t } from "../../i18n"
 
 /**
@@ -130,14 +131,11 @@ export class CangjieEnhancedRenameProvider implements vscode.RenameProvider {
 		return edit
 	}
 
+	/** The index reflects saved files, so keep only positions that still hold the name in the open editors. */
 	private async filterRenameCandidates(
 		name: string,
 		refs: Array<{ filePath: string; line: number; column: number }>,
 	): Promise<Array<{ filePath: string; line: number; column: number }>> {
-		const useAst = vscode.workspace
-			.getConfiguration("njust-ai")
-			.get<boolean>("cangjieTools.useCjcAstForIndex", false)
-		if (!useAst) return refs
 		const fileCache = new Map<string, string[]>()
 		const out: Array<{ filePath: string; line: number; column: number }> = []
 		for (const ref of refs) {
@@ -145,60 +143,20 @@ export class CangjieEnhancedRenameProvider implements vscode.RenameProvider {
 			if (!lines) {
 				try {
 					const doc = vscode.workspace.textDocuments.find((d) => d.fileName === ref.filePath)
-					const content = doc?.getText()
-					if (content !== undefined) lines = content.split("\n")
-					else {
-						// Use async fs.promises.readFile instead of sync fs.readFileSync
-						const fileContent = await fsPromises.readFile(ref.filePath, "utf-8")
-						lines = fileContent.split("\n")
-					}
+					const content = doc?.getText() ?? (await fsPromises.readFile(ref.filePath, "utf-8"))
+					// Without strings and comments, but with `${name}` interpolations.
+					lines = maskCangjieSource(content).split("\n")
 					fileCache.set(ref.filePath, lines)
 				} catch {
 					continue
 				}
 			}
-			const lineText = lines[ref.line]
-			if (!lineText) continue
-			if (lineText.slice(ref.column, ref.column + name.length) !== name) continue
-			if (this.isIdentifierUsage(lineText, ref.column)) {
-				out.push(ref)
-			}
+			const line = lines[ref.line] ?? ""
+			const end = ref.column + name.length
+			// `count` may have become `counter` since the file was saved.
+			const isWholeWord = !/\w/.test(line[ref.column - 1] ?? "") && !/\w/.test(line[end] ?? "")
+			if (isWholeWord && line.slice(ref.column, end) === name) out.push(ref)
 		}
 		return out
-	}
-
-	private isIdentifierUsage(line: string, index: number): boolean {
-		let inString = false
-		let quote = ""
-		let escaped = false
-		for (let i = 0; i < line.length; i++) {
-			const ch = line[i]
-			const next = i + 1 < line.length ? line[i + 1] : ""
-			if (!inString && ch === "/" && next === "/") return index < i
-			if (inString) {
-				if (escaped) {
-					escaped = false
-					if (i === index) return false
-					continue
-				}
-				if (ch === "\\") {
-					escaped = true
-					if (i === index) return false
-					continue
-				}
-				if (ch === quote) {
-					inString = false
-					quote = ""
-				}
-				if (i === index) return false
-			} else if (ch === '"' || ch === "'") {
-				if (i <= index) {
-					inString = true
-					quote = ch
-				}
-			}
-			if (i === index) return !inString
-		}
-		return true
 	}
 }

@@ -8,6 +8,7 @@ vi.mock("vscode", () => ({
 	window: {
 		showErrorMessage: vi.fn(),
 	},
+	Uri: { file: (fsPath: string) => ({ fsPath }) },
 }))
 
 vi.mock("os", async (importOriginal) => ({
@@ -64,6 +65,10 @@ vi.mock("../../../../ignore/RooIgnoreController", () => ({
 	RooIgnoreController: vi.fn(),
 }))
 
+vi.mock("../../../../utils/storage", () => ({
+	getStorageBasePath: (defaultPath: string) => Promise.resolve(defaultPath),
+}))
+
 vi.mock("../../../../utils/pathUtils", () => ({
 	isPathOutsideWorkspace: vi.fn(),
 }))
@@ -95,6 +100,9 @@ vi.mock("./shared-utils", () => ({
 
 import { MessageRouter } from "../MessageRouter"
 import { registerChatHandlers } from "../chatMessageHandler"
+import * as fs from "fs/promises"
+import * as path from "path"
+import { saveImage } from "../../../../integrations/misc/image-handler"
 import { isPathOutsideWorkspace } from "../../../../utils/pathUtils"
 
 const mockedIsPathOutsideWorkspace = vi.mocked(isPathOutsideWorkspace)
@@ -105,6 +113,7 @@ function createMockContext() {
 			postMessageToWebview: vi.fn(),
 			say: vi.fn(),
 			contextProxy: {} as any,
+			context: { globalStorageUri: { fsPath: path.resolve("/storage") } },
 		} as any,
 		getGlobalState: vi.fn(),
 		updateGlobalState: vi.fn(),
@@ -133,6 +142,27 @@ describe("handleOpenFile security", () => {
 		expect(mockOpenFile).not.toHaveBeenCalled()
 	})
 
+	it.each(["verification-logs/run.log", "delivery-diffs/claim.patch"])("opens %s of a task", async (file) => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+		const text = path.resolve("/storage/tasks/task-1", file)
+
+		await router.route(createMockContext(), { type: "openFile", text })
+
+		expect(mockOpenFile).toHaveBeenCalledWith(text, { create: false })
+	})
+
+	it.each([
+		"/storage/tasks/task-1/api_conversation_history.json",
+		"/storage/tasks/task-1/verification-logs/../../../settings/secret.json",
+		"/storage/settings/verification-logs/run.log",
+	])("still rejects %s", async (file) => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+
+		await router.route(createMockContext(), { type: "openFile", text: file })
+
+		expect(mockOpenFile).not.toHaveBeenCalled()
+	})
+
 	it("allows paths inside workspace", async () => {
 		mockedIsPathOutsideWorkspace.mockReturnValue(false)
 
@@ -153,5 +183,33 @@ describe("handleOpenFile security", () => {
 		await router.route(context, message)
 
 		expect(mockOpenFile).not.toHaveBeenCalled()
+	})
+})
+
+describe("saveImage", () => {
+	const webviewUri = "https://file+.vscode-resource.vscode-cdn.net/workspace/a.png?t=1"
+	let router: MessageRouter
+
+	beforeEach(() => {
+		vi.clearAllMocks()
+		router = new MessageRouter()
+		registerChatHandlers(router)
+		vi.mocked(fs.readFile).mockResolvedValue(Buffer.from("png"))
+	})
+
+	it("reads a generated image from its file", async () => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(false)
+
+		await router.route(createMockContext(), { type: "saveImage", dataUri: webviewUri, text: "/workspace/a.png" })
+
+		expect(vi.mocked(saveImage).mock.calls[0]?.[0]).toBe("data:image/png;base64,cG5n")
+	})
+
+	it("does not read a file outside the workspace", async () => {
+		mockedIsPathOutsideWorkspace.mockReturnValue(true)
+
+		await router.route(createMockContext(), { type: "saveImage", dataUri: webviewUri, text: "/etc/a.png" })
+
+		expect(fs.readFile).not.toHaveBeenCalled()
 	})
 })

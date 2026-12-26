@@ -82,8 +82,12 @@ vi.mock("vscode", () => ({
 
 vi.mock("fs", async () => {
 	const actual = await vi.importActual<typeof import("fs")>("fs")
+	const statSync = vi.fn()
 	return {
 		...actual,
+		openSync: (filePath: string) => filePath,
+		closeSync: () => {},
+		fstatSync: statSync,
 		default: {
 			...actual,
 			existsSync: vi.fn().mockReturnValue(false),
@@ -94,7 +98,7 @@ vi.mock("fs", async () => {
 		},
 		existsSync: vi.fn().mockReturnValue(false),
 		readFileSync: vi.fn(),
-		statSync: vi.fn(),
+		statSync,
 		mkdirSync: vi.fn(),
 		writeFileSync: vi.fn(),
 	}
@@ -115,11 +119,6 @@ vi.mock("../cangjieToolUtils", () => ({
 	resolveCangjieToolPath: vi.fn().mockReturnValue(undefined),
 	buildCangjieToolEnv: vi.fn().mockReturnValue({}),
 	invalidateCangjieToolEnvCache: vi.fn(),
-}))
-
-vi.mock("../cangjieImportPaths", () => ({
-	extractCangjieImportPackagePrefixes: vi.fn().mockReturnValue([]),
-	posixPathMatchesImportPackage: vi.fn().mockReturnValue(false),
 }))
 
 vi.mock("../../../shared/error-utils", () => ({
@@ -606,6 +605,51 @@ describe("CangjieSymbolIndex", () => {
 		})
 	})
 
+	describe("reindexFile and lookups", () => {
+		async function indexSource(index: CangjieSymbolIndex, source: string, defs: unknown[]) {
+			;(fs.statSync as ReturnType<typeof vi.fn>).mockReturnValue({ mtimeMs: 1 })
+			;(fs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(source)
+			;(parseCangjieDefinitions as ReturnType<typeof vi.fn>).mockReturnValue(defs)
+			;(extractCangjieDeclarationMeta as ReturnType<typeof vi.fn>).mockReturnValue({ modifiers: [] })
+			await index.reindexFile("/ws/a.cj")
+		}
+
+		it("indexes names that every JavaScript object inherits", async () => {
+			const index = new CangjieSymbolIndex(createMockOutputChannel() as any)
+
+			await indexSource(index, "let s = 1.toString()\nconstructor()", [])
+
+			expect(index.fileCount).toBe(1)
+			expect(index.findReferences("toString")).toEqual([{ filePath: "/ws/a.cj", line: 0, column: 10 }])
+			expect(index.findReferences("constructor")).toHaveLength(1)
+		})
+
+		it("keeps the prefix search in step with single-file updates", async () => {
+			const index = new CangjieSymbolIndex(createMockOutputChannel() as any)
+			await indexSource(index, "", [{ kind: "func", name: "oldName", startLine: 0, endLine: 0 }])
+			expect(index.findSymbolsByPrefix("old").map((s) => s.name)).toEqual(["oldName"])
+
+			await indexSource(index, "", [{ kind: "func", name: "newName", startLine: 0, endLine: 0 }])
+
+			expect(index.findSymbolsByPrefix("old")).toEqual([])
+			expect(index.findSymbolsByPrefix("ne").map((s) => s.name)).toEqual(["newName"])
+			index.dispose()
+		})
+
+		it("finds the class around a line between two of its methods", async () => {
+			const index = new CangjieSymbolIndex(createMockOutputChannel() as any)
+			await indexSource(index, "", [
+				{ kind: "class", name: "A", startLine: 0, endLine: 100 },
+				{ kind: "func", name: "f", startLine: 1, endLine: 5 },
+				{ kind: "func", name: "g", startLine: 6, endLine: 10 },
+				{ kind: "func", name: "h", startLine: 60, endLine: 70 },
+			])
+
+			expect(index.findEnclosingSymbol("/ws/a.cj", 50)?.name).toBe("A")
+			index.dispose()
+		})
+	})
+
 	describe("initialize and loadFromDisk", () => {
 		async function setupInitialize(workspacePath: string) {
 			// Set workspace folders so pickIndexRootFolder succeeds
@@ -623,7 +667,7 @@ describe("CangjieSymbolIndex", () => {
 			const mockOC = createMockOutputChannel()
 			const index = new CangjieSymbolIndex(mockOC as any)
 			const indexData = {
-				version: 5,
+				version: 6,
 				files: {
 					"/ws/a.cj": {
 						mtime: 1000,
@@ -644,7 +688,7 @@ describe("CangjieSymbolIndex", () => {
 			await setupInitialize("/ws")
 			;(fs.existsSync as ReturnType<typeof vi.fn>).mockImplementation((p: string) => {
 				if (p.endsWith("cjpm.toml")) return true
-				if (p.endsWith("symbols.json")) return true
+				if (p.endsWith("symbols.json") || p === "/ws/a.cj") return true
 				return false
 			})
 			;(fs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(JSON.stringify(indexData))
@@ -1437,42 +1481,12 @@ describe("CangjieSymbolIndex", () => {
 		})
 	})
 
-	describe("getFileDependencies and getReverseDependencies", () => {
-		it("returns empty array for file with no dependencies", () => {
-			const index = new CangjieSymbolIndex()
-			expect(index.getFileDependencies("/ws/a.cj")).toEqual([])
-		})
-
-		it("returns cached dependencies when available", () => {
-			const index = new CangjieSymbolIndex()
-			const depCache = (index as any).dependencyCache as Map<string, string[]>
-			depCache.set("/ws/a.cj", ["/ws/b.cj", "/ws/c.cj"])
-
-			const result = index.getFileDependencies("/ws/a.cj")
-			expect(result).toEqual(["/ws/b.cj", "/ws/c.cj"])
-		})
-
-		it("returns empty array for file with no reverse dependencies", () => {
-			const index = new CangjieSymbolIndex()
-			expect(index.getReverseDependencies("/ws/a.cj")).toEqual([])
-		})
-
-		it("returns cached reverse dependencies when available", () => {
-			const index = new CangjieSymbolIndex()
-			const revDepCache = (index as any).reverseDependencyCache as Map<string, string[]>
-			revDepCache.set("/ws/b.cj", ["/ws/a.cj", "/ws/c.cj"])
-
-			const result = index.getReverseDependencies("/ws/b.cj")
-			expect(result).toEqual(["/ws/a.cj", "/ws/c.cj"])
-		})
-	})
-
 	describe("rebuildNameIndex (via loadFromDisk)", () => {
 		it("rebuilds all secondary indexes from loaded data", () => {
 			const mockOC = createMockOutputChannel()
 			const index = new CangjieSymbolIndex(mockOC as any)
 			const indexData = {
-				version: 5,
+				version: 6,
 				files: {
 					"/ws/a.cj": {
 						mtime: 1000,
@@ -1576,30 +1590,6 @@ describe("CangjieSymbolIndex", () => {
 
 			// Should have created a deferred timer (reindexDebounceMs + 200 = 600ms)
 			expect((index as any).reindexTimers.has("/ws/test.cj")).toBe(true)
-		})
-	})
-
-	describe("evictOldestFromReadFileCache", () => {
-		it("evicts oldest entry when cache is full", async () => {
-			const mockOC = createMockOutputChannel()
-			const index = new CangjieSymbolIndex(mockOC as any)
-			const cache = (index as any).readFileCache as Map<string, { mtime: number; lines: string[] }>
-
-			// Fill cache to MAX (200)
-			for (let i = 0; i < 200; i++) {
-				cache.set(`/ws/file_${i}.cj`, { mtime: i, lines: [`line ${i}`] })
-			}
-			expect(cache.size).toBe(200)
-
-			// Now reindex a new file, which should evict the oldest
-			;(fs.statSync as ReturnType<typeof vi.fn>).mockReturnValue({ mtimeMs: 300 })
-			;(fs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValue("func newFunc() {}")
-			;(parseCangjieDefinitions as ReturnType<typeof vi.fn>).mockReturnValue([])
-
-			await index.reindexFile("/ws/new_file.cj")
-
-			// Oldest entry (file_0) should be evicted
-			expect(cache.has("/ws/file_0.cj")).toBe(false)
 		})
 	})
 

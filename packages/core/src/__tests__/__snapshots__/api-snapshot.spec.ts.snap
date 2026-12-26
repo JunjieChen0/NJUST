@@ -49,8 +49,10 @@ exports[`packages/core public API snapshot > namespace exports contain expected 
   "AutoApprovalHandler",
   "checkAutoApproval",
   "containsDangerousSubstitution",
+  "formatHighRiskPrompt",
   "getCommandDecision",
   "getSingleCommandDecision",
+  "isIrreversibleCommand",
   "needsConfirmationInBypass",
 ]
 `;

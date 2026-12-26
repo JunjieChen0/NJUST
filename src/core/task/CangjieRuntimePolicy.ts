@@ -2,6 +2,12 @@ import path from "path"
 import * as fs from "fs/promises"
 import { discoverProjectRoots } from "../verification/projectFingerprint"
 import { logger } from "../../shared/logger"
+import { extractCangjiePackageName } from "../../services/cangjie-lsp/cangjieImportPaths"
+import {
+	countCompilerErrors,
+	extractFirstCompilerError,
+	extractFirstCompilerErrorLocation,
+} from "../../services/cangjie-lsp/cjcDiagnostics"
 
 import {
 	isExplicitCangjieReadOnlyRequest,
@@ -25,7 +31,7 @@ const TEST_MENTION_RE = /测试|\bcjpm\s+test\b|\btests?\b/i
 const TEST_PROHIBITION_RE =
 	/(?:不要|不允许|禁止|不得)\s*(?:运行|执行)?\s*(?:测试|`?cjpm\s+test`?)|\b(?:do not|don't|never)\s+(?:run\s+)?(?:tests?|`?cjpm\s+test`?)/gi
 const SOURCE_DELETE_REQUEST_RE = /\u5220\u9664|\u79fb\u9664|\bdelete\b|\bremove\b/i
-const ALLOWED_SEGMENT_PREFIXES = [
+const ALLOWED_COMMANDS: ReadonlySet<string> = new Set([
 	"cjpm",
 	"cjc",
 	"cjfmt",
@@ -33,9 +39,9 @@ const ALLOWED_SEGMENT_PREFIXES = [
 	"cjdb",
 	"cjprof",
 	"rg",
-	"Get-ChildItem",
-	"Get-Content",
-	"Select-String",
+	"get-childitem",
+	"get-content",
+	"select-string",
 	"dir",
 	"ls",
 	"cat",
@@ -43,15 +49,14 @@ const ALLOWED_SEGMENT_PREFIXES = [
 	"pwd",
 	"echo",
 	"cd",
-	"Set-Location",
+	"set-location",
 	"where",
 	"where.exe",
-	"Get-Command",
-] as const
+	"get-command",
+])
 const BUILD_COMMAND_RE = /\b(?:cjpm\s+(?:build|check)\b|cjc\b)/i
 const CANGJIE_DIRECT_TOOLCHAIN_RE = /^\s*(?:cjpm|cjc|cjlint|cjfmt|cjdb|cjprof)\b/i
 const INIT_COMMAND_RE = /\bcjpm\s+init\b/i
-const PACKAGE_DECL_RE = /^\s*package\s+([\w.]+)\s*$/m
 const CANGJIE_CORPUS_ROOT = "CangjieCorpus-1.0.0"
 const STDLIB_EXTRA_EVIDENCE_PATHS: Readonly<Record<string, string[]>> = {
 	"std.collection": [`${CANGJIE_CORPUS_ROOT}/extra/HashMap.md`, `${CANGJIE_CORPUS_ROOT}/extra/ArrayList.md`],
@@ -275,13 +280,6 @@ function inferPackageForProjectPath(relPath: string, srcDir: string, rootPackage
 	return [rootPackageName, ...parts.slice(0, -1)].filter(Boolean).join(".")
 }
 
-function countCompilerErrors(output: string): number {
-	const errorLines = output
-		.split(/\r?\n/)
-		.filter((line) => /\berror\b|错误|鍑洪敊/i.test(line) && !/warning|note:/i.test(line))
-	return errorLines.length > 0 ? errorLines.length : output.trim() ? 1 : 0
-}
-
 function summarizeBuildRootCauses(output: string): string[] {
 	const byPattern = getMatchingCjcPatternsByCategory(output)
 	if (byPattern.length > 0) {
@@ -303,10 +301,6 @@ function summarizeBuildRootCauses(output: string): string[] {
 	return causes.length > 0 ? causes.slice(0, 4) : ["unknown compile failure"]
 }
 
-function normalizeDiagnosticLine(line: string): string {
-	return line.replace(/\s+/g, " ").trim().slice(0, 220)
-}
-
 function formatAuditDetail(detail: string | undefined): string {
 	if (!detail) return ""
 	const normalized = detail.replace(/\s+/g, " ").trim()
@@ -326,31 +320,6 @@ function formatEvidenceSource(source: EvidenceSource): string {
 		case "lsp_symbols":
 			return "LSP symbols"
 	}
-}
-
-function extractFirstCompilerError(output: string): string | undefined {
-	const lines = output.split(/\r?\n/).map(normalizeDiagnosticLine).filter(Boolean)
-	const important = lines.find(
-		(line) =>
-			!/^warning\b|^# note\b|^note:/i.test(line) &&
-			/(?:\berror\b|cannot|failed|invalid|mismatch|undeclared|not found|expected|parse)/i.test(line),
-	)
-	return important ?? lines[0]
-}
-
-function extractFirstCompilerErrorLocation(output: string): string | undefined {
-	const lines = output.split(/\r?\n/).map(normalizeDiagnosticLine).filter(Boolean)
-	for (const line of lines) {
-		const arrowMatch = line.match(/==>\s+(.+?\.cj):(\d+):(\d+):?$/i)
-		if (arrowMatch) {
-			return `${arrowMatch[1]}:${arrowMatch[2]}:${arrowMatch[3]}`
-		}
-		const plainMatch = line.match(/((?:[a-z]:)?[^:\s]+\.cj):(\d+):(\d+)/i)
-		if (plainMatch) {
-			return `${plainMatch[1]}:${plainMatch[2]}:${plainMatch[3]}`
-		}
-	}
-	return undefined
 }
 
 export function summarizeCangjieBuildFailure(output: string): CangjieBuildFailureSummary {
@@ -375,7 +344,7 @@ export function isAllowedCangjieCommand(command: string): boolean {
 	return segments.every((segment) => {
 		const stripped = stripLeadingDirectoryChange(segment)
 		if (!stripped) return true
-		return ALLOWED_SEGMENT_PREFIXES.some((prefix) => stripped.startsWith(prefix))
+		return ALLOWED_COMMANDS.has(stripped.split(/\s/, 1)[0]!.toLowerCase())
 	})
 }
 
@@ -583,10 +552,17 @@ export class CangjieRuntimePolicy {
 
 		const projectRoots = info.isWorkspace
 			? (info.members ?? []).map((member) => ({
+					projectDir: normalizeRelPath(member.path),
 					prefix: `${normalizeRelPath(member.path).replace(/\/+$/, "")}/${normalizeRelPath((member as { srcDir?: string }).srcDir || "src").replace(/\/+$/, "")}`,
 					rootPackageName: member.name,
 				}))
-			: [{ prefix: normalizeRelPath(info.srcDir || "src").replace(/\/+$/, ""), rootPackageName: info.name }]
+			: [
+					{
+						projectDir: "",
+						prefix: normalizeRelPath(info.srcDir || "src").replace(/\/+$/, ""),
+						rootPackageName: info.name,
+					},
+				]
 		const canonicalCwd = await fs.realpath(this.cwd)
 		for (const dependency of await discoverProjectRoots(this.cwd)) {
 			const relative = path.relative(canonicalCwd, dependency)
@@ -597,6 +573,7 @@ export class CangjieRuntimePolicy {
 				const dependencyInfo = await parseCjpmToml(dependency)
 				if (dependencyInfo && !dependencyInfo.isWorkspace)
 					projectRoots.push({
+						projectDir: normalizeRelPath(relative),
 						prefix: normalizeRelPath(path.join(relative, dependencyInfo.srcDir || "src")).replace(
 							/\/+$/,
 							"",
@@ -612,13 +589,15 @@ export class CangjieRuntimePolicy {
 		const match = projectRoots.find(
 			(root) => normalized === root.prefix || normalized.startsWith(`${root.prefix}/`),
 		)
+		const isBuildScript = projectRoots.some((root) => normalized === path.posix.join(root.projectDir, "build.cj"))
+		if (isBuildScript) return null
 		if (!match) {
 			const allowed = projectRoots.map((root) => `${root.prefix}/`).join(", ")
 			return `Cangjie source files must be written under the configured source directory. Allowed source roots: ${allowed}. Target: ${relPath}.`
 		}
 
 		if (nextContent !== undefined) {
-			const declared = nextContent.match(PACKAGE_DECL_RE)?.[1]
+			const declared = extractCangjiePackageName(nextContent)
 			const expected = inferPackageForProjectPath(normalized, match.prefix, match.rootPackageName)
 			if (expected && declared && declared !== expected) {
 				return `Invalid Cangjie package declaration for ${relPath}: declared "package ${declared}", expected "package ${expected}" from the project source layout.`

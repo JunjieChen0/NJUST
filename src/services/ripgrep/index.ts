@@ -8,6 +8,7 @@ import * as vscode from "vscode"
 import type { IPathValidator } from "../cloud-agent/interfaces/IPathAccessController"
 import { fileExistsAtPath } from "../../utils/fs"
 import { logger } from "../../shared/logger"
+import { getErrorMessage } from "../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 /*
@@ -194,58 +195,11 @@ async function execRipgrep(bin: string, args: string[]): Promise<string> {
 	})
 }
 
-// Maximum regex length to prevent ReDoS via extremely long patterns
 const MAX_REGEX_LENGTH = 500
 
-function isPotentiallyPathologicalRegex(pattern: string): { isSafe: boolean; reason?: string } {
-	if (pattern.length > MAX_REGEX_LENGTH) {
-		return {
-			isSafe: false,
-			reason: `Regex pattern is too long (${pattern.length} > ${MAX_REGEX_LENGTH} characters). Please simplify your search pattern.`,
-		}
-	}
-
-	// Detect actual nested quantifiers — the primary cause of catastrophic backtracking.
-	// Patterns like (a+)+, (a*)*, (a{n,m}){n,m} cause exponential time complexity.
-	const QUANTIFIER = /[+*?]|\{\d+(?:,\d*)?\}/
-	let inCharClass = false
-	for (let i = 0; i < pattern.length; i++) {
-		const ch = pattern[i]
-		if (ch === "\\" && i + 1 < pattern.length) {
-			i++
-			continue
-		}
-		if (inCharClass) {
-			if (ch === "]") {
-				inCharClass = false
-			}
-			continue
-		}
-		if (ch === "[") {
-			inCharClass = true
-			continue
-		}
-		if (ch === ")") {
-			// Check if followed by a quantifier → nested quantifier
-			const rest = pattern.slice(i + 1)
-			if (QUANTIFIER.test(rest.slice(0, 5))) {
-				return {
-					isSafe: false,
-					reason: "Regex pattern contains nested quantifiers (e.g., (x+)+) which can cause catastrophic backtracking. Please simplify your search pattern.",
-				}
-			}
-		}
-	}
-
-	// Detect backreferences (\1 through \9) which can cause exponential matching
-	if (/\\[1-9]/.test(pattern)) {
-		return {
-			isSafe: false,
-			reason: "Regex pattern contains backreferences (\\1, \\2, etc.) which can cause slow matching. Please simplify your search pattern.",
-		}
-	}
-
-	return { isSafe: true }
+/** ripgrep reports paths and lines that are not valid UTF-8 as base64 bytes. */
+function decodeRipgrepText(value: { text?: string; bytes?: string }): string {
+	return value.text ?? Buffer.from(value.bytes ?? "", "base64").toString("utf8")
 }
 
 export async function regexSearchFiles(
@@ -254,12 +208,11 @@ export async function regexSearchFiles(
 	regex: string,
 	filePattern?: string,
 	pathValidator?: IPathValidator,
+	{ exclude, contextLines = 1 }: { exclude?: string; contextLines?: number } = {},
 ): Promise<string> {
-	// Security: validate regex before passing to ripgrep
-	const regexCheck = isPotentiallyPathologicalRegex(regex)
-	if (!regexCheck.isSafe) {
-		logger.warn("Ripgrep", "Rejected potentially pathological regex:", regexCheck.reason)
-		return `Search error: ${regexCheck.reason}`
+	// ripgrep matches in linear time, so only the length needs a limit.
+	if (regex.length > MAX_REGEX_LENGTH) {
+		return `Search error: Regex pattern is too long (${regex.length} > ${MAX_REGEX_LENGTH} characters). Please simplify your search pattern.`
 	}
 
 	const vscodeAppRoot = vscode.env.appRoot
@@ -277,7 +230,12 @@ export async function regexSearchFiles(
 		args.push("--glob", filePattern)
 	}
 
-	args.push("--context", "1", "--no-messages", "--", directoryPath)
+	// Later globs win, so the exclusion comes last.
+	if (exclude) {
+		args.push("--glob", `!${exclude}`)
+	}
+
+	args.push("--context", String(contextLines), "--no-messages", "--", directoryPath)
 
 	let output: string
 	try {
@@ -285,19 +243,19 @@ export async function regexSearchFiles(
 	} catch (error) {
 		logger.error("Ripgrep", "Error executing ripgrep:", error)
 		TelemetryService.reportError(error, TelemetryEventName.SEARCH_ERROR)
-		return "No results found"
+		return `Search error: ${getErrorMessage(error)}`
 	}
 
 	const results: SearchFileResult[] = []
 	let currentFile: SearchFileResult | null = null
 
-	output.split("\n").forEach((line) => {
+	for (const line of output.split("\n")) {
 		if (line) {
 			try {
 				const parsed = JSON.parse(line)
 				if (parsed.type === "begin") {
 					currentFile = {
-						file: parsed.data.path.text.toString(),
+						file: decodeRipgrepText(parsed.data.path),
 						searchResults: [],
 					}
 				} else if (parsed.type === "end") {
@@ -307,7 +265,7 @@ export async function regexSearchFiles(
 				} else if ((parsed.type === "match" || parsed.type === "context") && currentFile) {
 					const line = {
 						line: parsed.data.line_number,
-						text: truncateLine(parsed.data.lines.text),
+						text: truncateLine(decodeRipgrepText(parsed.data.lines)),
 						isMatch: parsed.type === "match",
 						...(parsed.type === "match" && { column: parsed.data.absolute_offset }),
 					}
@@ -337,7 +295,10 @@ export async function regexSearchFiles(
 				TelemetryService.reportError(error, TelemetryEventName.SEARCH_ERROR)
 			}
 		}
-	})
+	}
+
+	// The line limit can cut the output off before the "end" message of the last file.
+	if (currentFile?.searchResults.length) results.push(currentFile)
 
 	// Filter results using RooIgnoreController if provided
 	const filteredResults = pathValidator

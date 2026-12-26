@@ -162,56 +162,74 @@ export class TaskStackManager {
 	/**
 	 * Remove and destroy the top task from the stack.
 	 * Repairs parent delegation metadata if needed.
+	 * `keepPausedParent` is for a finished subtask, whose parent goes on.
 	 */
-	async pop(options?: { skipDelegationRepair?: boolean }): Promise<void> {
-		if (this.stack.length === 0) {
-			return
+	async pop(options?: { skipDelegationRepair?: boolean; keepPausedParent?: boolean }): Promise<void> {
+		const task = this.stack.pop()
+		if (task) await this.destroy(task, options)
+		if (!options?.keepPausedParent) await this.closePausedParents()
+	}
+
+	/**
+	 * A parent that waits for a closed subtask has no loop that reads messages. It is closed as well,
+	 * and continues when it is opened from the history.
+	 */
+	private async closePausedParents(): Promise<void> {
+		while (this.stack.at(-1)?.isPaused) {
+			// Its own parent keeps waiting for it
+			await this.destroy(this.stack.pop()!, { skipDelegationRepair: true })
+		}
+	}
+
+	/** Remove and destroy the tasks with these IDs wherever they are in the stack, from the top down. */
+	async remove(taskIds: readonly string[]): Promise<void> {
+		for (const task of [...this.stack].reverse()) {
+			if (!taskIds.includes(task.taskId) || !this.stack.includes(task)) continue
+			this.stack = this.stack.filter((other) => other !== task)
+			await this.destroy(task)
+		}
+		await this.closePausedParents()
+	}
+
+	private async destroy(task: Task, options?: { skipDelegationRepair?: boolean }): Promise<void> {
+		const childTaskId = task.taskId
+		const parentTaskId = task.parentTaskId
+
+		task.emit(NJUST_AIEventName.TaskUnfocused)
+
+		try {
+			await task.abortTask(true)
+		} catch (e) {
+			const msg = getErrorMessage(e)
+			this.log(`[TaskStackManager#pop] abortTask() failed ${task.taskId}.${task.instanceId}: ${msg}`)
 		}
 
-		let task = this.stack.pop()
+		const cleanupFunctions = this.taskEventListeners.get(task)
+		if (cleanupFunctions) {
+			cleanupFunctions.forEach((cleanup) => cleanup())
+			this.taskEventListeners.delete(task)
+		}
 
-		if (task) {
-			const childTaskId = task.taskId
-			const parentTaskId = task.parentTaskId
-
-			task.emit(NJUST_AIEventName.TaskUnfocused)
-
+		if (parentTaskId && childTaskId && !options?.skipDelegationRepair) {
 			try {
-				await task.abortTask(true)
-			} catch (e) {
-				const msg = getErrorMessage(e)
-				this.log(`[TaskStackManager#pop] abortTask() failed ${task.taskId}.${task.instanceId}: ${msg}`)
-			}
+				const { historyItem: parentHistory } = await this.host.getTaskWithId(parentTaskId)
 
-			const cleanupFunctions = this.taskEventListeners.get(task)
-			if (cleanupFunctions) {
-				cleanupFunctions.forEach((cleanup) => cleanup())
-				this.taskEventListeners.delete(task)
-			}
-
-			task = undefined
-
-			if (parentTaskId && childTaskId && !options?.skipDelegationRepair) {
-				try {
-					const { historyItem: parentHistory } = await this.host.getTaskWithId(parentTaskId)
-
-					if (parentHistory.status === "delegated" && parentHistory.awaitingChildId === childTaskId) {
-						await this.host.updateTaskHistory({
-							...parentHistory,
-							status: "active",
-							awaitingChildId: undefined,
-						})
-						this.log(
-							`[TaskStackManager#pop] Repaired parent ${parentTaskId} metadata: delegated → active (child ${childTaskId} removed)`,
-						)
-					}
-				} catch (err) {
+				if (parentHistory.status === "delegated" && parentHistory.awaitingChildId === childTaskId) {
+					await this.host.updateTaskHistory({
+						...parentHistory,
+						status: "active",
+						awaitingChildId: undefined,
+					})
 					this.log(
-						`[TaskStackManager#pop] Failed to repair parent metadata for ${parentTaskId} (non-fatal): ${getErrorMessage(
-							err,
-						)}`,
+						`[TaskStackManager#pop] Repaired parent ${parentTaskId} metadata: delegated → active (child ${childTaskId} removed)`,
 					)
 				}
+			} catch (err) {
+				this.log(
+					`[TaskStackManager#pop] Failed to repair parent metadata for ${parentTaskId} (non-fatal): ${getErrorMessage(
+						err,
+					)}`,
+				)
 			}
 		}
 	}

@@ -1,8 +1,9 @@
 import * as path from "path"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
-const { mockExistsSync, mockReadFileSync, mockGetConfiguration, mockExecFile } = vi.hoisted(() => ({
+const { mockExistsSync, mockReaddirSync, mockReadFileSync, mockGetConfiguration, mockExecFile } = vi.hoisted(() => ({
 	mockExistsSync: vi.fn(),
+	mockReaddirSync: vi.fn(),
 	mockReadFileSync: vi.fn(),
 	mockGetConfiguration: vi.fn(),
 	mockExecFile: vi.fn(),
@@ -23,8 +24,14 @@ vi.mock("fs", async () => {
 	const actual = await vi.importActual<typeof import("fs")>("fs")
 	return {
 		...actual,
-		default: { ...actual, existsSync: mockExistsSync, readFileSync: mockReadFileSync },
+		default: {
+			...actual,
+			existsSync: mockExistsSync,
+			readdirSync: mockReaddirSync,
+			readFileSync: mockReadFileSync,
+		},
 		existsSync: mockExistsSync,
+		readdirSync: mockReaddirSync,
 		readFileSync: mockReadFileSync,
 	}
 })
@@ -38,7 +45,7 @@ vi.mock("../../../shared/package", () => ({
 }))
 
 vi.mock("../../../shared/logger", () => ({
-	logger: { warn: vi.fn(), info: vi.fn() },
+	logger: { warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }))
 
 vi.mock("../../../shared/error-utils", () => ({
@@ -75,6 +82,9 @@ describe("cangjieToolUtils", () => {
 			get: vi.fn().mockReturnValue(""),
 		})
 		mockExistsSync.mockReturnValue(false)
+		mockReaddirSync.mockReturnValue(
+			["windows", "linux", "darwin"].flatMap((os) => [`${os}_x86_64_cjnative`, `${os}_aarch64_cjnative`]),
+		)
 	})
 
 	afterEach(() => {
@@ -349,6 +359,36 @@ describe("cangjieToolUtils", () => {
 			process.env.CANGJIE_HOME = originalEnv
 		})
 
+		it("keeps the Windows search path whatever the case of its name", () => {
+			invalidateCangjieToolEnvCache()
+			mockExistsSync.mockReturnValue(true)
+			const originalEnv = process.env
+			const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+			Object.defineProperty(process, "platform", { value: "win32" })
+			process.env = { path: "C:\\Windows\\System32" }
+			try {
+				expect(buildCangjieToolEnv("C:\\cangjie").Path).toContain("C:\\Windows\\System32")
+			} finally {
+				process.env = originalEnv
+				Object.defineProperty(process, "platform", platform)
+			}
+		})
+
+		it("does not add the current folder when there is no search path", () => {
+			invalidateCangjieToolEnvCache()
+			mockExistsSync.mockReturnValue(true)
+			const originalEnv = process.env
+			const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+			Object.defineProperty(process, "platform", { value: "linux" })
+			process.env = {}
+			try {
+				expect(buildCangjieToolEnv("/opt/cangjie").PATH!.split(":")).not.toContain("")
+			} finally {
+				process.env = originalEnv
+				Object.defineProperty(process, "platform", platform)
+			}
+		})
+
 		it("sets LD_LIBRARY_PATH on non-win32 platform", () => {
 			invalidateCangjieToolEnvCache()
 			const origPlatform = Object.getOwnPropertyDescriptor(process, "platform")
@@ -364,7 +404,7 @@ describe("cangjieToolUtils", () => {
 			try {
 				const env = buildCangjieToolEnv("/opt/cangjie")
 				expect(env.LD_LIBRARY_PATH).toBeDefined()
-				expect(env.LD_LIBRARY_PATH).toContain("linux_x86_64_llvm")
+				expect(env.LD_LIBRARY_PATH).toMatch(/linux_(x86_64|aarch64)_cjnative/)
 				// Should use colon separator on non-Windows
 				expect(env.LD_LIBRARY_PATH).not.toContain(";")
 			} finally {
@@ -386,7 +426,7 @@ describe("cangjieToolUtils", () => {
 				const env = buildCangjieToolEnv("C:\\cangjie")
 				const pathValue = env.PATH || env.Path
 				expect(pathValue).toBeDefined()
-				expect(pathValue).toContain("windows_x86_64_llvm")
+				expect(pathValue).toMatch(/windows_(x86_64|aarch64)_cjnative/)
 				// LD_LIBRARY_PATH should NOT be set on Windows
 				expect(env.LD_LIBRARY_PATH).toBeUndefined()
 			} finally {
@@ -411,8 +451,8 @@ describe("cangjieToolUtils", () => {
 
 			try {
 				const env = buildCangjieToolEnv("C:\\cangjie")
-				expect(env.PATH).toContain("windows_x86_64_llvm")
-				expect(env.Path).toContain("windows_x86_64_llvm")
+				expect(env.PATH).toMatch(/windows_(x86_64|aarch64)_cjnative/)
+				expect(env.Path).toMatch(/windows_(x86_64|aarch64)_cjnative/)
 				expect(env.LD_LIBRARY_PATH).toBeUndefined()
 			} finally {
 				if (origPlatform) {
@@ -442,7 +482,7 @@ describe("cangjieToolUtils", () => {
 			try {
 				const env = buildCangjieToolEnv("/opt/cangjie")
 				expect(env.LD_LIBRARY_PATH).toContain("/existing/lib")
-				expect(env.LD_LIBRARY_PATH).toContain("linux_x86_64_llvm")
+				expect(env.LD_LIBRARY_PATH).toMatch(/linux_(x86_64|aarch64)_cjnative/)
 			} finally {
 				if (origPlatform) {
 					Object.defineProperty(process, "platform", origPlatform)

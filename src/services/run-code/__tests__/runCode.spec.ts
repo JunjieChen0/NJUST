@@ -257,7 +257,7 @@ describe("runCode", () => {
 		})
 
 		await runActiveEditorCode(outputChannelMock)
-		expect(terminalMock.sendText).toHaveBeenCalledWith("python -m mypackage")
+		expect(terminalMock.sendText).toHaveBeenCalledWith('python -m "mypackage"')
 	})
 
 	it("builds JS command with npm start if package.json has start script", async () => {
@@ -418,7 +418,7 @@ describe("runCode", () => {
 		})
 
 		await runActiveEditorCode(outputChannelMock)
-		expect(terminalMock.sendText).toHaveBeenCalledWith("go run ./src")
+		expect(terminalMock.sendText).toHaveBeenCalledWith('go run "./src"')
 	})
 
 	it("builds Go run pkg folder command if multiple .go files in folder", async () => {
@@ -705,6 +705,8 @@ describe("runCode", () => {
 		const request = runSandboxMock.mock.calls[0][0]
 		expect(request.command).toBe('python "/workspace/src/script.py"')
 		expect(request.command).not.toContain("D:\\repo")
+		// The runner maps the working directory itself.
+		expect(request).toMatchObject({ workspacePath: "D:\\repo", cwd: "D:\\repo" })
 		expect(request.resourceScopeId).toBe("user:run-code:run-code-execution")
 		expect(evaluatePolicyOnlyMock).toHaveBeenCalledWith(
 			"user",

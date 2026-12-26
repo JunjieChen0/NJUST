@@ -151,6 +151,11 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 					}
 				}
 
+				if (delta && "reasoning_content" in delta && delta.reasoning_content) {
+					assistantText += delta.reasoning_content as string
+					yield { type: "reasoning", text: delta.reasoning_content as string }
+				}
+
 				// Handle tool calls in stream - emit partial chunks for NativeToolCallParser
 				if (delta?.tool_calls) {
 					for (const toolCall of delta.tool_calls) {

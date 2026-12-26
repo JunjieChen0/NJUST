@@ -615,7 +615,8 @@ export class ProviderSettingsManager {
 			const content = await this.context.secrets.get(this.secretsKey)
 
 			if (!content) {
-				return this.defaultProviderProfiles
+				// Callers modify the result, so never hand out the defaults themselves.
+				return structuredClone(this.defaultProviderProfiles)
 			}
 
 			const providerProfiles = providerProfilesSchema
@@ -644,7 +645,28 @@ export class ProviderSettingsManager {
 							? providerSettingsWithIdSchema.loose()
 							: providerSettingsWithIdSchema
 					const result = schema.safeParse(sanitizedConfig)
-					return result.success ? { ...acc, [key]: result.data } : acc
+					if (result.success) return { ...acc, [key]: result.data }
+
+					// Drop only the unreadable fields: losing the profile would lose its API key too.
+					if (
+						typeof sanitizedConfig !== "object" ||
+						sanitizedConfig === null ||
+						Array.isArray(sanitizedConfig)
+					) {
+						logger.warn("ProviderSettingsManager", `Profile "${key}" is not an object`)
+						return acc
+					}
+					const invalidFields = new Set(result.error.issues.map((issue) => String(issue.path[0])))
+					const salvaged = schema.safeParse(
+						Object.fromEntries(
+							Object.entries(sanitizedConfig).filter(([field]) => !invalidFields.has(field)),
+						),
+					)
+					logger.warn(
+						"ProviderSettingsManager",
+						`Profile "${key}" has invalid fields: ${[...invalidFields].join(", ")}`,
+					)
+					return salvaged.success ? { ...acc, [key]: salvaged.data } : acc
 				},
 				{} as Record<string, ProviderSettingsWithId>,
 			)

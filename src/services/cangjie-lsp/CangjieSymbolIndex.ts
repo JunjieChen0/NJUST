@@ -10,9 +10,10 @@ import {
 	type CangjieDefKind,
 	type CangjieSymbolVisibility,
 } from "../tree-sitter/cangjieParser"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
 import { Package } from "../../shared/package"
-import { extractCangjieImportPackagePrefixes, posixPathMatchesImportPackage } from "./cangjieImportPaths"
 import { getErrorMessage } from "../../shared/error-utils"
+import { readFileWithStats } from "../../utils/readFileWithStats"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
@@ -24,87 +25,8 @@ interface PrefixTrieNode {
 	symbols: SymbolEntry[]
 }
 
-const INDEX_VERSION = 5
+const INDEX_VERSION = 6
 const REFERENCE_RE = /\b([A-Z]\w+|[a-z_]\w*)\b/g
-
-/**
- * Per-line lexer-lite: exclude `//` comments and single-quoted / double-quoted strings.
- * Not full AST; matches how we scan {@link REFERENCE_RE} hits.
- */
-function isCodeTokenPosition(line: string, index: number): boolean {
-	let inString = false
-	let quote = ""
-	let escaped = false
-	for (let i = 0; i < line.length; i++) {
-		const ch = line[i]
-		const next = i + 1 < line.length ? line[i + 1] : ""
-		if (!inString && ch === "/" && next === "/") {
-			return index < i
-		}
-		if (inString) {
-			if (escaped) {
-				escaped = false
-				continue
-			}
-			if (ch === "\\") {
-				escaped = true
-				continue
-			}
-			if (ch === quote) {
-				inString = false
-				quote = ""
-			}
-			if (i === index) return false
-		} else if (ch === '"' || ch === "'") {
-			if (i <= index) {
-				inString = true
-				quote = ch
-			}
-		}
-		if (i === index) return !inString
-	}
-	return true
-}
-
-/** Avoid `"Map"` matching `"HashMap"` / false positives in comments or string literals. */
-function _symbolNameUsedInSource(symName: string, content: string): boolean {
-	if (!symName) return false
-	const lines = content.split("\n")
-	if (!/^[A-Za-z_]\w*$/.test(symName)) {
-		for (const line of lines) {
-			let from = 0
-			while (from <= line.length) {
-				const idx = line.indexOf(symName, from)
-				if (idx < 0) break
-				if (isCodeTokenPosition(line, idx)) return true
-				from = idx + 1
-			}
-		}
-		return false
-	}
-	try {
-		const re = new RegExp(`\\b${symName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g")
-		for (const line of lines) {
-			let m: RegExpExecArray | null
-			re.lastIndex = 0
-			while ((m = re.exec(line)) !== null) {
-				if (isCodeTokenPosition(line, m.index)) return true
-			}
-		}
-		return false
-	} catch {
-		for (const line of lines) {
-			let from = 0
-			while (from <= line.length) {
-				const idx = line.indexOf(symName, from)
-				if (idx < 0) break
-				if (isCodeTokenPosition(line, idx)) return true
-				from = idx + 1
-			}
-		}
-		return false
-	}
-}
 
 export interface SymbolEntry {
 	name: string
@@ -149,16 +71,9 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 	private readonly reindexDebounceMs = 400
 	private reindexTimers = new Map<string, ReturnType<typeof setTimeout>>()
 	private indexing = false
-	/** mtime-scored raw lines for hot-path reference scans. LRU-evicted at MAX_READ_FILE_CACHE. */
-	private static readonly MAX_READ_FILE_CACHE = 200
 	/** Deduplicates reindex error logs (per file, per session). */
 	private _loggedIndexErrors = new Set<string>()
-	private readFileCache = new Map<string, { mtime: number; lines: string[] }>()
 	private referenceIndex = new Map<string, ReferenceEntry[]>()
-	private dependencyCache = new Map<string, string[]>()
-	private reverseDependencyCache = new Map<string, string[]>()
-	/** package name → Set of file paths belonging to that package (for O(1) import resolution). */
-	private packageToFilesIndex = new Map<string, Set<string>>()
 	private directoryIndex = new Map<string, Set<string>>()
 	private _fileCount = 0
 	private _symbolCount = 0
@@ -257,7 +172,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 				const parsed = JSON.parse(raw) as IndexData
 				if (parsed.version === INDEX_VERSION) {
 					this.data = parsed
-					this.readFileCache.clear()
 					this.rebuildNameIndex()
 					this.outputChannel.appendLine(
 						`[SymbolIndex] Loaded index with ${Object.keys(this.data.files).length} files`,
@@ -298,7 +212,7 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 				}
 			}
 		}
-		this.rebuildDependencyCaches()
+		this.rebuildPrefixTrie()
 		this.rebuildConversionEdges()
 	}
 
@@ -360,56 +274,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 	getConversionHintForTypes(fromTypeKey: string, toTypeKey: string): string | null {
 		if (!fromTypeKey || !toTypeKey) return null
 		return this.conversionEdgeMap.get(`${fromTypeKey}|${toTypeKey}`) ?? null
-	}
-
-	private rebuildPackageToFilesIndex(): void {
-		this.packageToFilesIndex.clear()
-		for (const [filePath, entry] of Object.entries(this.data.files)) {
-			for (const sym of entry.symbols) {
-				if (sym.kind === "package") {
-					const pkg = sym.name
-					let set = this.packageToFilesIndex.get(pkg)
-					if (!set) {
-						set = new Set()
-						this.packageToFilesIndex.set(pkg, set)
-					}
-					set.add(filePath)
-				}
-			}
-		}
-	}
-
-	private rebuildDependencyCaches(): void {
-		this.dependencyCache.clear()
-		this.reverseDependencyCache.clear()
-		this.rebuildPackageToFilesIndex()
-		this.rebuildPrefixTrie()
-		for (const filePath of Object.keys(this.data.files)) {
-			this.updateDependenciesForFile(filePath)
-		}
-	}
-
-	private removeDependenciesForFile(filePath: string): void {
-		const oldDeps = this.dependencyCache.get(filePath) ?? []
-		for (const dep of oldDeps) {
-			const arr = this.reverseDependencyCache.get(dep)
-			if (!arr) continue
-			const next = arr.filter((f) => f !== filePath)
-			if (next.length > 0) this.reverseDependencyCache.set(dep, next)
-			else this.reverseDependencyCache.delete(dep)
-		}
-		this.dependencyCache.delete(filePath)
-	}
-
-	private updateDependenciesForFile(filePath: string): void {
-		this.removeDependenciesForFile(filePath)
-		const deps = this.computeFileDependencies(filePath)
-		this.dependencyCache.set(filePath, deps)
-		for (const dep of deps) {
-			const arr = this.reverseDependencyCache.get(dep) ?? []
-			arr.push(filePath)
-			this.reverseDependencyCache.set(dep, arr)
-		}
 	}
 
 	private addFileToDirectoryIndex(filePath: string): void {
@@ -476,6 +340,7 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			}
 			list.push(sym)
 		}
+		this.addToPrefixTrie(symbols)
 		this._symbolCount += symbols.length
 	}
 
@@ -487,6 +352,7 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			if (idx >= 0) list.splice(idx, 1)
 			if (list.length === 0) this.nameIndex.delete(sym.name)
 		}
+		this.removeFromPrefixTrie(symbols)
 		this._symbolCount = Math.max(0, this._symbolCount - symbols.length)
 	}
 
@@ -529,8 +395,8 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 			const pending: string[] = []
 			for (const uri of files) {
 				const filePath = uri.fsPath
-				const stat = fs.statSync(filePath)
-				const mtime = stat.mtimeMs
+				const mtime = fs.statSync(filePath, { throwIfNoEntry: false })?.mtimeMs
+				if (mtime === undefined) continue
 				const existing = this.data.files[filePath]
 
 				if (existing && existing.mtime >= mtime) continue
@@ -543,13 +409,10 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 				await Promise.all(pending.slice(i, i + batchSize).map((fp) => this.reindexFile(fp)))
 			}
 			const updated = pending.length
-			if (updated > 0) this.rebuildDependencyCaches()
-
 			const staleFiles = Object.keys(this.data.files).filter((f) => !fs.existsSync(f))
 			for (const f of staleFiles) {
-				this.removeFile(f)
+				this.removeFileEntry(f)
 			}
-
 			if (updated > 0 || staleFiles.length > 0) {
 				this.scheduleSave()
 			}
@@ -604,24 +467,19 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 		if (!filePath.endsWith(".cj")) return
 
 		try {
-			const stat = fs.statSync(filePath)
-			const content = fs.readFileSync(filePath, "utf-8")
-			this.evictOldestFromReadFileCache()
-			this.readFileCache.set(filePath, { mtime: stat.mtimeMs, lines: content.split("\n") })
+			const { stats, content = "" } = readFileWithStats(filePath)
 			const defs = this.useCjcAst
 				? await parseCangjieWithFallback(filePath, content)
 				: parseCangjieDefinitions(content)
 			const lines = content.split("\n")
-			const refsByName: Record<string, Array<{ line: number; column: number }>> = {}
-			for (let i = 0; i < lines.length; i++) {
-				let match: RegExpExecArray | null
-				REFERENCE_RE.lastIndex = 0
-				while ((match = REFERENCE_RE.exec(lines[i]!)) !== null) {
-					if (!isCodeTokenPosition(lines[i]!, match.index)) continue
+			// A plain object would answer `toString` or `constructor` with its inherited methods.
+			const refsByName = new Map<string, Array<{ line: number; column: number }>>()
+			for (const [i, codeLine] of maskCangjieSource(content).split("\n").entries()) {
+				for (const match of codeLine.matchAll(REFERENCE_RE)) {
 					const name = match[1]!
-					const arr = refsByName[name] ?? []
+					const arr = refsByName.get(name) ?? []
 					arr.push({ line: i, column: match.index })
-					refsByName[name] = arr
+					refsByName.set(name, arr)
 				}
 			}
 
@@ -642,20 +500,19 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 					}
 				})
 
+			const references = Object.fromEntries(refsByName)
 			const oldEntry = this.data.files[filePath]
 			if (oldEntry) {
 				this.removeFromNameIndex(oldEntry.symbols)
 				this.removeReferencesFromIndex(filePath, oldEntry.references)
-				this.removeDependenciesForFile(filePath)
 				this.removeFileFromDirectoryIndex(filePath)
 			} else {
 				this._fileCount++
 			}
-			this.data.files[filePath] = { mtime: stat.mtimeMs, symbols, references: refsByName }
+			this.data.files[filePath] = { mtime: stats.mtimeMs, symbols, references }
 			this.addFileToDirectoryIndex(filePath)
 			this.addToNameIndex(symbols)
-			this.addReferencesToIndex(filePath, refsByName)
-			if (!this.indexing) this.updateDependenciesForFile(filePath)
+			this.addReferencesToIndex(filePath, references)
 			this.scheduleSave()
 		} catch (err) {
 			// File may have been deleted or be unreadable
@@ -668,41 +525,20 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 	}
 
 	private removeFile(filePath: string): void {
-		// Skip removal during fullIndex to avoid data race
-		if (this.indexing) return
-		this.readFileCache.delete(filePath)
+		// fullIndex drops files that no longer exist when it finishes
+		if (this.indexing || !this.data.files[filePath]) return
+		this.removeFileEntry(filePath)
+	}
+
+	private removeFileEntry(filePath: string): void {
 		const entry = this.data.files[filePath]
 		if (entry) {
 			this.removeFromNameIndex(entry.symbols)
 			this.removeReferencesFromIndex(filePath, entry.references)
-			this.removeDependenciesForFile(filePath)
 			this.removeFileFromDirectoryIndex(filePath)
 			delete this.data.files[filePath]
 			this._fileCount = Math.max(0, this._fileCount - 1)
 			this.scheduleSave()
-		}
-	}
-
-	private evictOldestFromReadFileCache(): void {
-		if (this.readFileCache.size >= CangjieSymbolIndex.MAX_READ_FILE_CACHE) {
-			const oldest = this.readFileCache.keys().next().value
-			if (oldest !== undefined) this.readFileCache.delete(oldest)
-		}
-	}
-
-	private getFileLinesCached(filePath: string): string | null {
-		try {
-			const st = fs.statSync(filePath)
-			const hit = this.readFileCache.get(filePath)
-			if (hit && hit.mtime === st.mtimeMs) {
-				return hit.lines.join("\n")
-			}
-			const content = fs.readFileSync(filePath, "utf-8")
-			const lines = content.split("\n")
-			this.readFileCache.set(filePath, { mtime: st.mtimeMs, lines })
-			return content
-		} catch {
-			return null
 		}
 	}
 
@@ -763,69 +599,33 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 	}
 
 	findSymbolsByPrefix(prefix: string, limit = 50): SymbolEntry[] {
-		const results: SymbolEntry[] = []
-		const lowerPrefix = prefix.toLowerCase()
-		// Walk the trie to the node corresponding to the full prefix
+		if (!prefix) return this.getAllSymbols().slice(0, limit)
 		let node: PrefixTrieNode | undefined = this.prefixTrie
-		for (const ch of lowerPrefix) {
+		for (const ch of prefix.toLowerCase()) {
 			node = node.children.get(ch)
 			if (!node) return [] // No symbols share this prefix
 		}
-		// Collect from this node (symbols at this prefix) and all descendants (BFS)
-		const queue: PrefixTrieNode[] = [node]
-		while (queue.length > 0 && results.length < limit) {
-			const cur = queue.shift()!
-			for (const sym of cur.symbols) {
-				if (results.length >= limit) break
-				results.push(sym)
-			}
-			for (const child of cur.children.values()) {
-				queue.push(child)
-			}
-		}
-		return results
+		// Every node already lists all symbols below it.
+		return node.symbols.slice(0, limit)
 	}
 
-	getAllSymbols(): SymbolEntry[] {
+	getAllSymbols(scopeUri?: vscode.Uri): SymbolEntry[] {
 		const all: SymbolEntry[] = []
 		for (const file of Object.values(this.data.files)) {
 			all.push(...file.symbols)
 		}
-		return all
+		return this.filterSymbolsByScope(all, scopeUri)
 	}
 
 	/**
 	 * Smallest enclosing symbol for a 0-based line in filePath (innermost by line span).
 	 */
-	/**
-	 * O(log N) via binary search over startLine-sorted symbols + span-minimum selection.
-	 */
 	findEnclosingSymbol(filePath: string, line: number): SymbolEntry | null {
-		const fileEntry = this.data.files[filePath]
-		if (!fileEntry) return null
-		const symbols = fileEntry.symbols
-
-		// Binary search for the last symbol with startLine <= line
-		let lo = 0,
-			hi = symbols.length - 1
 		let best: SymbolEntry | null = null
-		let bestSpan = Infinity
-		// Find the insertion point via binary search
-		while (lo <= hi) {
-			const mid = (lo + hi) >> 1
-			const s = symbols[mid]!
-			if (s.startLine <= line) {
-				if (line <= s.endLine && s.kind !== "import" && s.kind !== "package") {
-					const span = s.endLine - s.startLine
-					if (span < bestSpan) {
-						best = s
-						bestSpan = span
-					}
-				}
-				lo = mid + 1
-			} else {
-				hi = mid - 1
-			}
+		for (const sym of this.data.files[filePath]?.symbols ?? []) {
+			if (sym.kind === "import" || sym.kind === "package") continue
+			if (line < sym.startLine || line > sym.endLine) continue
+			if (!best || sym.endLine - sym.startLine < best.endLine - best.startLine) best = sym
 		}
 		return best
 	}
@@ -856,56 +656,6 @@ export class CangjieSymbolIndex implements vscode.Disposable {
 
 	get symbolCount(): number {
 		return this._symbolCount
-	}
-
-	// ── Cross-file dependency graph queries ──
-
-	/**
-	 * O(I) lookup using packageToFilesIndex. Each import prefix is matched
-	 * against the package→files reverse index, avoiding the old O(N*M) scan.
-	 */
-	private computeFileDependencies(filePath: string): string[] {
-		try {
-			const raw = this.getFileLinesCached(filePath)
-			if (raw === null) return []
-			const importedPackages = new Set(extractCangjieImportPackagePrefixes(raw))
-			if (importedPackages.size === 0) return []
-
-			const depFiles = new Set<string>()
-			// Fast path: iterate only over import package names, use reverse index.
-			for (const pkg of importedPackages) {
-				const candidates = this.packageToFilesIndex.get(pkg)
-				if (!candidates) continue
-				for (const fp of candidates) {
-					if (fp === filePath) continue
-					// Verify the path still matches (guard against stale index entries).
-					const relPath = fp.replace(/\\/g, "/")
-					if (posixPathMatchesImportPackage(relPath, pkg)) {
-						depFiles.add(fp)
-					}
-				}
-			}
-			return [...depFiles]
-		} catch {
-			return []
-		}
-	}
-
-	/**
-	 * Extract import paths from a file and map them to indexed files.
-	 * Returns files that the given file depends on (imports from).
-	 */
-	getFileDependencies(filePath: string): string[] {
-		return this.dependencyCache.get(filePath) ?? []
-	}
-
-	/**
-	 * Find all files that import/reference symbols defined in the given file.
-	 * These are the "reverse dependencies" — files that would break if the
-	 * given file's API changes.
-	 */
-	getReverseDependencies(filePath: string): string[] {
-		return this.reverseDependencyCache.get(filePath) ?? []
 	}
 
 	/**

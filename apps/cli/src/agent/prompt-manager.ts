@@ -91,6 +91,10 @@ export class PromptManager {
 		return this.isPrompting
 	}
 
+	private hasInputEnded(): boolean {
+		return this.stdin.readableEnded || this.stdin.destroyed
+	}
+
 	/**
 	 * Prompt for text input using readline.
 	 *
@@ -99,6 +103,9 @@ export class PromptManager {
 	 * @throws If input is cancelled or an error occurs
 	 */
 	async promptForInput(prompt: string): Promise<string> {
+		// An ended stream does not report its end again, so the prompt would wait forever.
+		if (this.hasInputEnded()) throw new Error("Input was cancelled")
+
 		return new Promise((resolve, reject) => {
 			this.beforePrompt()
 			this.isPrompting = true
@@ -109,22 +116,20 @@ export class PromptManager {
 			})
 
 			rl.question(prompt, (answer) => {
-				rl.close()
-				this.isPrompting = false
-				this.afterPrompt()
 				resolve(answer)
+				rl.close()
 			})
 
 			rl.on("close", () => {
 				this.isPrompting = false
 				this.afterPrompt()
+				// Ctrl+C, Ctrl+D or the end of piped input; has no effect after an answer.
+				reject(new Error("Input was cancelled"))
 			})
 
 			rl.on("error", (err) => {
-				rl.close()
-				this.isPrompting = false
-				this.afterPrompt()
 				reject(err)
+				rl.close()
 			})
 		})
 	}
@@ -155,6 +160,8 @@ export class PromptManager {
 	 * @returns TimedPromptResult with value, timedOut flag, and cancelled flag
 	 */
 	async promptWithTimeout(prompt: string, timeoutMs: number, defaultValue: string): Promise<TimedPromptResult> {
+		if (this.hasInputEnded()) return { value: defaultValue, timedOut: false, cancelled: true }
+
 		return new Promise((resolve) => {
 			this.beforePrompt()
 			this.isPrompting = true
@@ -190,6 +197,8 @@ export class PromptManager {
 			const cleanup = () => {
 				clearTimeout(timeout)
 				this.stdin.removeListener("data", onData)
+				this.stdin.removeListener("end", onEnd)
+				this.stdin.removeListener("close", onEnd)
 
 				if (this.stdin.isTTY && wasRaw !== undefined) {
 					this.stdin.setRawMode(wasRaw)
@@ -201,9 +210,7 @@ export class PromptManager {
 			}
 
 			// Handle incoming data
-			const onData = (data: Buffer) => {
-				const char = data.toString()
-
+			const onChar = (char: string) => {
 				// Handle Ctrl+C
 				if (char === "\x03") {
 					cleanup()
@@ -244,7 +251,30 @@ export class PromptManager {
 				this.stdout.write(char)
 			}
 
+			// Pasted or piped input arrives as one chunk that holds many characters.
+			const onData = (data: Buffer) => {
+				for (const char of data.toString()) {
+					if (resolved) return
+					onChar(char)
+				}
+			}
+
+			// Piped input may end without a line break.
+			const onEnd = () => {
+				if (resolved) return
+				resolved = true
+				cleanup()
+				this.stdout.write("\n")
+				resolve(
+					inputBuffer
+						? { value: inputBuffer, timedOut: false, cancelled: false }
+						: { value: defaultValue, timedOut: false, cancelled: true },
+				)
+			}
+
 			this.stdin.on("data", onData)
+			this.stdin.on("end", onEnd)
+			this.stdin.on("close", onEnd)
 		})
 	}
 

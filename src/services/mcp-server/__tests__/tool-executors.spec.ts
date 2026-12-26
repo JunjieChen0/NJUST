@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 import * as path from "path"
 import * as fs from "fs/promises"
 import { execCommand, execListFiles, execSearchFiles, execWriteFile, execApplyDiff } from "../tool-executors"
+import { SHELL_CHAINING } from "../../sandbox/commandSecurity"
 import { tmpdir } from "os"
 import { mkdtemp, rm } from "fs/promises"
 
@@ -118,6 +119,17 @@ describe("execCommand security boundaries", () => {
 			).rejects.toThrow("Shell I/O redirection is not allowed")
 		})
 	})
+
+	it.each(["rd /s /q build", "Remove-Item -Recurse src", "del *.ts", "git push -f"])(
+		"rejects the bulk deletion or lost history of %s, as nobody can confirm it",
+		async (command) => {
+			await setupDirs()
+
+			await expect(
+				execCommand(workspaceCwd, { command }, { source: "mcp", taskId: "test" }, ["*"]),
+			).rejects.toThrow("Command blocked for safety")
+		},
+	)
 
 	describe("allowedCommands enforcement", () => {
 		it("rejects command not in allowed list", async () => {
@@ -256,7 +268,8 @@ describe("execSearchFiles with rooIgnoreController", () => {
 	let tempDir: string
 
 	async function setupDirs() {
-		tempDir = await mkdtemp(path.join(tmpdir(), "test-search-files-"))
+		// The search resolves links, and the temporary folder is one on macOS
+		tempDir = await fs.realpath(await mkdtemp(path.join(tmpdir(), "test-search-files-")))
 		workspaceCwd = path.join(tempDir, "workspace")
 		await fs.mkdir(workspaceCwd, { recursive: true })
 		await fs.mkdir(path.join(workspaceCwd, "src"), { recursive: true })
@@ -330,6 +343,22 @@ describe("symlink escape prevention", () => {
 		await expect(execWriteFile(workspaceCwd, { path: "link/new.txt", content: "escaped" })).rejects.toThrow(
 			"Path escapes workspace boundary",
 		)
+	})
+
+	it("changes nothing when one block of a diff does not match", async () => {
+		await setupDirs()
+		const file = path.join(workspaceCwd, "a.txt")
+		await fs.writeFile(file, "first\nsecond\n", "utf-8")
+		const block = (search: string, replace: string) =>
+			`<<<<<<< SEARCH\n${search}\n=======\n${replace}\n>>>>>>> REPLACE\n`
+
+		await expect(
+			execApplyDiff(workspaceCwd, {
+				path: "a.txt",
+				diff: block("first", "changed") + block("missing text", "x"),
+			}),
+		).rejects.toThrow("nothing was changed")
+		expect(await fs.readFile(file, "utf-8")).toBe("first\nsecond\n")
 	})
 
 	it("rejects apply_diff through symlink to outside directory", async () => {
@@ -525,9 +554,12 @@ describe("Git metadata write protection", () => {
 	})
 })
 
-describe("COMMAND_CHAIN_RE regex security", () => {
-	// Duplicate the regex for direct testing (same pattern as tool-executors.ts)
-	const RE = /(?:^|\s)(?:&&|\|\||[;&|])(?:\s|$)|[\r\n]/
+describe("shell chaining", () => {
+	const RE = SHELL_CHAINING
+
+	it("catches operators without spaces around them", () => {
+		expect(RE.test("echo a;echo b")).toBe(true)
+	})
 
 	it("catches && chaining", () => {
 		expect(RE.test("echo a && echo b")).toBe(true)

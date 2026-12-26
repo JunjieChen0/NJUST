@@ -221,6 +221,7 @@ The authentication service address has no built-in default. Set `NJUST_AI_AUTH_B
 | `-e, --extension <path>`                | Path to the extension bundle directory                                                  | Auto-detected                                 |
 | `-d, --debug`                           | Enable debug output (includes detailed debug information, prompts, paths, etc)          | `false`                                       |
 | `-a, --require-approval`                | Require manual approval before actions execute                                          | `false`                                       |
+| `--no-require-approval`                 | Do not ask for approval, even if the settings file requires it                          | None                                          |
 | `--allow-protected-write`               | Allow non-interactive runs to modify protected config files                             | `false`                                       |
 | `-k, --api-key <key>`                   | API key for the LLM provider                                                            | From env var                                  |
 | `--provider <provider>`                 | API provider (njust-ai, anthropic, openai, openrouter, etc.)                            | `openrouter` (or `njust-ai` if authenticated) |

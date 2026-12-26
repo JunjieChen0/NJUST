@@ -215,6 +215,22 @@ describe("DiffViewProvider", () => {
 			)
 		})
 
+		it("empties a file completely", async () => {
+			;(diffViewProvider as any).originalContent = "Original content\n"
+			await diffViewProvider.update("", true)
+
+			expect(mockWorkspaceEdit.replace).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "")
+		})
+
+		it("does not report the added line break as an edit by the user", async () => {
+			;(diffViewProvider as any).originalContent = "Original content\n"
+			;(diffViewProvider as any).closeAllDiffViews = vi.fn().mockResolvedValue(undefined)
+			;(diffViewProvider as any).activeDiffEditor.document.getText = () => "New content\n"
+			await diffViewProvider.update("New content", true)
+
+			expect((await diffViewProvider.saveChanges(false)).userEdits).toBeUndefined()
+		})
+
 		it("should not add newline when original content does not end with one", async () => {
 			;(diffViewProvider as any).originalContent = "Original content"
 			await diffViewProvider.update("New content", true)
@@ -512,6 +528,17 @@ describe("DiffViewProvider", () => {
 			expect(mockDelay).toHaveBeenCalledWith(3000)
 			expect(vscode.languages.getDiagnostics).toHaveBeenCalled()
 			expect(result.newProblemsMessage).toBe("")
+		})
+
+		it("should save a file whose new content is empty", async () => {
+			const save = vi.fn().mockResolvedValue(true)
+			;(diffViewProvider as any).newContent = ""
+			;(diffViewProvider as any).activeDiffEditor.document = { getText: () => "", isDirty: true, save }
+			;(diffViewProvider as any).closeAllDiffViews = vi.fn().mockResolvedValue(undefined)
+
+			await diffViewProvider.saveChanges(false)
+
+			expect(save).toHaveBeenCalledTimes(1)
 		})
 
 		it("should skip diagnostics when diagnosticsEnabled is false", async () => {

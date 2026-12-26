@@ -6,14 +6,7 @@ import { getErrorMessage } from "../../shared/error-utils"
 import { t } from "../../i18n"
 
 export type WebSearchProviderName =
-	| "tavily"
-	| "bing"
-	| "google"
-	| "baidu"
-	| "serpapi"
-	| "duckduckgo"
-	| "baidu-free"
-	| "sogou-free"
+	"tavily" | "bing" | "google" | "baidu" | "serpapi" | "duckduckgo" | "baidu-free" | "sogou-free"
 
 export interface WebSearchResult {
 	title: string
@@ -566,6 +559,13 @@ export class SogouFreeSearchProvider implements WebSearchProvider {
 	}
 }
 
+/** DuckDuckGo wraps results in "//duckduckgo.com/l/?uddg=<target>"; return the target itself. */
+function resolveDuckDuckGoUrl(href: string): string {
+	const url = normalizeMaybeProtocolRelativeUrl(href.replace(/&amp;/g, "&"))
+	if (!/^https?:\/\/(?:[\w-]+\.)?duckduckgo\.com\/l\/\?/i.test(url)) return url
+	return new URL(url).searchParams.get("uddg") ?? url
+}
+
 export class DuckDuckGoSearchProvider implements WebSearchProvider {
 	async search(query: string, count: number, signal?: AbortSignal): Promise<WebSearchResult[]> {
 		const { controller, clear } = makeAbortController(signal)
@@ -592,17 +592,18 @@ export class DuckDuckGoSearchProvider implements WebSearchProvider {
 				throw new Error("DuckDuckGo returned a verification / anti-bot page. Try another search provider.")
 			}
 			const results: WebSearchResult[] = []
-			const linkRegex = /<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*class="result-link"[^>]*>([\s\S]*?)<\/a>/gi
-			const snippetRegex = /<td[^>]*class="result-snippet"[^>]*>([\s\S]*?)<\/td>/gi
+			const linkRegex = /<a\s([^>]*class=["']result-link["'][^>]*)>([\s\S]*?)<\/a>/gi
+			const snippetRegex = /<td[^>]*class=["']result-snippet["'][^>]*>([\s\S]*?)<\/td>/gi
 			const links: { url: string; title: string }[] = []
 			const snippets: string[] = []
 
 			let m: RegExpExecArray | null
 			while ((m = linkRegex.exec(html)) !== null && links.length < 100) {
-				links.push({ url: m[1]!, title: m[2]!.replace(/<[^>]*>/g, "").trim() })
+				const href = m[1]!.match(/\bhref=(["'])(.+?)\1/i)?.[2] ?? ""
+				links.push({ url: resolveDuckDuckGoUrl(href), title: stripHtmlTags(m[2]!).trim() })
 			}
 			while ((m = snippetRegex.exec(html)) !== null && snippets.length < 100) {
-				snippets.push(m[1]!.replace(/<[^>]*>/g, "").trim())
+				snippets.push(stripHtmlTags(m[1]!).trim())
 			}
 
 			for (let i = 0; i < Math.min(links.length, count); i++) {
@@ -629,6 +630,9 @@ export class DuckDuckGoSearchProvider implements WebSearchProvider {
 
 export type SerpApiEngine = "bing" | "google" | "baidu" | "yandex" | "yahoo" | "duckduckgo"
 
+/** Engines whose query parameter is not "q". */
+const SERPAPI_QUERY_PARAMS: Partial<Record<SerpApiEngine, string>> = { yahoo: "p", yandex: "text" }
+
 export class SerpApiSearchProvider implements WebSearchProvider {
 	private static readonly MAX_RETRIES = 3
 	private static readonly BASE_DELAY_MS = 2000
@@ -642,9 +646,10 @@ export class SerpApiSearchProvider implements WebSearchProvider {
 		const { controller, clear } = makeAbortController(signal)
 
 		try {
+			const queryParam = SERPAPI_QUERY_PARAMS[this.engine] ?? "q"
 			const params = new URLSearchParams({
 				api_key: this.apiKey,
-				q: query,
+				[queryParam]: query,
 				num: String(Math.min(count, 10)),
 				engine: this.engine,
 			})

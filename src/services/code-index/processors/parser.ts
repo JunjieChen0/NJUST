@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises"
 import { createHash } from "crypto"
 import * as path from "path"
-import { Node } from "web-tree-sitter"
+import type { Node, Query, Tree } from "web-tree-sitter"
 import { LanguageParser, loadRequiredLanguageParsers } from "../../tree-sitter/languageParser"
 import { parseMarkdown } from "../../tree-sitter/markdownParser"
 import { parseCangjieWithFallback } from "../../tree-sitter/cangjieParser"
@@ -145,10 +145,23 @@ export class CodeParser implements ICodeParser {
 		}
 
 		const tree = language.parser.parse(content)
+		try {
+			return this.parseTree(tree, language.query, filePath, content, fileHash, seenSegmentHashes)
+		} finally {
+			// Syntax trees live in WebAssembly memory, which is not garbage collected.
+			tree?.delete()
+		}
+	}
 
-		// We don't need to get the query string from languageQueries since it's already loaded
-		// in the language object
-		const captures = tree ? language.query.captures(tree.rootNode) : []
+	private parseTree(
+		tree: Tree | null,
+		query: Query,
+		filePath: string,
+		content: string,
+		fileHash: string,
+		seenSegmentHashes: Set<string>,
+	): CodeBlock[] {
+		const captures = tree ? query.captures(tree.rootNode) : []
 
 		// Check if captures are empty
 		if (captures.length === 0) {

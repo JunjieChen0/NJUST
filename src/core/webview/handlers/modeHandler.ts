@@ -92,12 +92,16 @@ async function handleRefreshCustomTools(context: MessageHandlerContext, _message
 	try {
 		// Require workspace trust before loading project-local custom tools.
 		const experiments = getGlobalState("experiments")
-		const isTrusted = experiments?.customToolsWorkspaceTrusted ?? vscode.workspace.isTrusted ?? false
-		if (experiments?.customTools && !isTrusted) {
+		// Loading runs the files, and the settings page asks for it before the user saves the setting:
+		// custom tools must be turned on, as in build-tools.ts.
+		const isTrusted =
+			experiments?.customTools === true &&
+			(experiments.customToolsWorkspaceTrusted ?? vscode.workspace.isTrusted === true)
+		if (!isTrusted) {
 			await provider.postMessageToWebview({
 				type: "customToolsResult",
 				tools: [],
-				error: "Workspace not trusted for custom tools. Trust this workspace first.",
+				error: t("common:errors.custom_tools_not_trusted"),
 			})
 			return
 		}
@@ -166,22 +170,8 @@ async function handleDeleteCustomMode(context: MessageHandlerContext, message: W
 			return
 		}
 
+		// Also deletes the rules folder of the mode.
 		await provider.customModesManager.deleteCustomMode(message.slug)
-
-		if (rulesFolderExists) {
-			try {
-				await fs.rm(rulesFolderPath, { recursive: true, force: true })
-				provider.log(`Deleted rules folder for mode ${message.slug}: ${rulesFolderPath}`)
-			} catch (error) {
-				provider.log(`Failed to delete rules folder for mode ${message.slug}: ${error}`)
-				vscode.window.showErrorMessage(
-					t("common:errors.delete_rules_folder_failed", {
-						rulesFolderPath,
-						error: getErrorMessage(error),
-					}),
-				)
-			}
-		}
 
 		await updateGlobalState("mode", defaultModeSlug)
 		await provider.postStateToWebview()
@@ -384,14 +374,28 @@ async function handleOpenSkillFile(context: MessageHandlerContext, message: Webv
 	await skillsOpenSkillFile(context.provider, message)
 }
 
+/** The command as listed by `requestCommands`, which also includes empty files and linked folders. */
+async function findListedCommand(context: MessageHandlerContext, message: WebviewMessage) {
+	const { getCommands } = await import("../../../services/command/commands")
+	const commands = await getCommands(context.getCurrentCwd())
+	const source = message.values?.source
+	return commands.find((command) => command.name === message.text && (!source || command.source === source))
+}
+
 async function handleOpenCommandFile(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	const { provider, getCurrentCwd } = context
+	const { provider } = context
 	try {
 		if (message.text) {
-			const { getCommand } = await import("../../../services/command/commands")
-			const command = await getCommand(getCurrentCwd(), message.text)
-			if (command?.filePath) {
-				void openFile(command.filePath)
+			const command = await findListedCommand(context, message)
+			const source = message.values?.source
+			// The list also contains the skills of the current mode
+			const skill = provider
+				.getSkillsManager()
+				?.getSkillsForMode(await context.getCurrentMode())
+				.find(({ name, source: skillSource }) => name === message.text && skillSource === source)
+			const filePath = command?.filePath ?? skill?.path
+			if (filePath) {
+				void openFile(filePath)
 			} else {
 				vscode.window.showErrorMessage(t("common:errors.command_not_found", { name: message.text }))
 			}
@@ -403,14 +407,22 @@ async function handleOpenCommandFile(context: MessageHandlerContext, message: We
 }
 
 async function handleDeleteCommand(context: MessageHandlerContext, message: WebviewMessage): Promise<void> {
-	const { provider, getCurrentCwd } = context
+	const { provider } = context
 	try {
 		if (message.text && message.values?.source) {
-			const { getCommand } = await import("../../../services/command/commands")
-			const command = await getCommand(getCurrentCwd(), message.text)
-			if (command?.filePath) {
-				await fs.unlink(command.filePath)
-				provider.log(`Deleted command file: ${command.filePath}`)
+			const command = await findListedCommand(context, message)
+			if (command?.isInLinkedFolder) {
+				vscode.window.showErrorMessage(
+					t("common:errors.command_in_linked_folder", {
+						name: message.text,
+						path: command.linkPath ?? command.filePath,
+					}),
+				)
+			} else if (command?.filePath) {
+				// Of a linked command only the link is deleted, as the file can be used elsewhere.
+				const deletedPath = command.linkPath ?? command.filePath
+				await fs.unlink(deletedPath)
+				provider.log(`Deleted command file: ${deletedPath}`)
 			} else {
 				vscode.window.showErrorMessage(t("common:errors.command_not_found", { name: message.text }))
 			}

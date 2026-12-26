@@ -92,7 +92,7 @@ export function buildContextualCodingRules(
 			"- ❌ `let c = Counter(); c.inc()` — let 绑定的 struct 不能调用 mut 方法 → ✅ `var c = Counter()`\n" +
 			"- Do not apply the struct mut-method rule to HashMap.add unless the HashMap API signature or compiler diagnostic explicitly says `mut func add`.\n" +
 			"- ❌ `struct Node { let next: Node }` — struct 不能自引用 → ✅ `class Node { let next: ?Node = None }`\n" +
-			"- ❌ Option 直接 unwrap → ✅ 用 `??` 默认值或 match/if-let 安全解包\n"
+			"- ❌ Option 直接 unwrap → ✅ 用 `??` 默认值或 `match` 或 `if (let Some(v) <- opt)` 安全解包\n"
 		if (budget >= antiPatterns.length) {
 			parts.push(antiPatterns)
 			budget -= antiPatterns.length
@@ -103,8 +103,8 @@ export function buildContextualCodingRules(
 	if (hasSyncImport) {
 		const concurrencyRules =
 			"### 并发注意事项\n" +
-			"- spawn 块内不能直接捕获 `var` 变量\n" +
-			"- 共享可变状态必须使用 Mutex/AtomicInt 保护\n" +
+			"- spawn 块内不能捕获 `var` 局部变量\n" +
+			"- 共享可变状态必须使用 Mutex 或 AtomicInt64 等原子类型保护\n" +
 			"- 使用 `synchronized` 块或 `mutex.lock()/unlock()` 确保互斥\n"
 		if (budget >= concurrencyRules.length) {
 			parts.push(concurrencyRules)
@@ -118,7 +118,7 @@ export function buildContextualCodingRules(
 			"### Workspace 项目规则\n" +
 			"- `[workspace]` 和 `[package]` 不能在同一 cjpm.toml\n" +
 			'- 模块间依赖: `{ path = "../module_name" }` 写在子模块的 `[dependencies]`\n' +
-			"- `cjpm run --name <模块>` 运行指定模块\n" +
+			"- `cjpm run --name <产物名>` 运行指定的可执行产物\n" +
 			"- 每个模块需独立的 cjpm.toml 和 src/ 目录\n"
 		if (budget >= wsWorkflow.length) {
 			parts.push(wsWorkflow)

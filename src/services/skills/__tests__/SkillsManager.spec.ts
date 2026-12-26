@@ -1,3 +1,4 @@
+import { asMock } from "../../../__tests__/helpers/asMock"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 import * as path from "path"
@@ -41,8 +42,15 @@ const SHARED_DIR = process.platform === "win32" ? "C:\\shared\\skills" : "/share
 const p = (...segments: string[]) => path.join(...segments)
 
 // Mock fs/promises module
+const mockOpen = vi.hoisted(() => vi.fn())
+mockOpen.mockImplementation(async (file: string) => ({
+	stat: async () => (await mockStat(file)) ?? { size: 0 },
+	readFile: (encoding: string) => mockReadFile(file, encoding),
+	close: async () => {},
+}))
 vi.mock("fs/promises", () => ({
 	default: {
+		open: mockOpen,
 		stat: mockStat,
 		readFile: mockReadFile,
 		readdir: mockReaddir,
@@ -53,6 +61,7 @@ vi.mock("fs/promises", () => ({
 		rename: mockRename,
 		rmdir: mockRmdir,
 	},
+	open: mockOpen,
 	stat: mockStat,
 	readFile: mockReadFile,
 	readdir: mockReaddir,
@@ -151,6 +160,31 @@ describe("SkillsManager", () => {
 	})
 
 	describe("discoverSkills", () => {
+		it("does not replace the list with that of an older scan", async () => {
+			const older = new Map([["old", {}]])
+			const newer = new Map([["new", {}]])
+			const finish: Array<() => void> = []
+			const manager = asMock<{
+				getSkillsDirectories: () => Promise<unknown[]>
+				scanSkillsDirectory: (skills: Map<string, unknown>) => Promise<void>
+				skills: Map<string, unknown>
+			}>(skillsManager)
+			manager.getSkillsDirectories = async () => [{}]
+			manager.scanSkillsDirectory = (skills) => {
+				const [entry] = finish.length === 0 ? older : newer
+				return new Promise((resolve) => finish.push(() => resolve(void skills.set(entry![0], entry![1]))))
+			}
+			const scans = [skillsManager.discoverSkills(), skillsManager.discoverSkills()]
+			await vi.waitFor(() => expect(finish).toHaveLength(2))
+
+			finish[1]!()
+			await scans[1]
+			finish[0]!()
+			await scans[0]
+
+			expect([...manager.skills.keys()]).toEqual(["new"])
+		})
+
 		it("should discover skills from global directory", async () => {
 			const pdfSkillDir = p(globalSkillsDir, "pdf-processing")
 			const pdfSkillMd = p(pdfSkillDir, "SKILL.md")

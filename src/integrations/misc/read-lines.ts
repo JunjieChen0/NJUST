@@ -53,7 +53,7 @@ export function readLines(filepath: string, endLine?: number, startLine?: number
 		}
 
 		// Set up stream
-		const input = createReadStream(filepath)
+		const input = createReadStream(filepath, { encoding: "utf8" })
 		let buffer = ""
 		let lineCount = 0
 		let result = ""
@@ -64,7 +64,7 @@ export function readLines(filepath: string, endLine?: number, startLine?: number
 		// Process data chunks directly
 		input.on("data", (chunk) => {
 			// Add chunk to buffer
-			buffer += chunk.toString()
+			buffer += chunk
 
 			let pos = 0
 			let nextNewline = buffer.indexOf("\n", pos)

@@ -15,6 +15,9 @@ import type { CloudAgentProfile } from "../../services/cloud-agent/types/profile
 import type { ICloudAgentClient, ICloudAgentService } from "../../services/cloud-agent/interfaces/ICloudAgentService"
 import { CloudAgentService } from "../../services/cloud-agent/CloudAgentService"
 import { allowRooIgnorePathAccess } from "../ignore/RooIgnoreController"
+import { isIrreversibleCommand } from "../auto-approval"
+import { checkCommandSafety } from "../tools/helpers/commandSafety"
+import { getCommandPolicyError } from "../../services/mcp-server/commandPolicy"
 import { AskIgnoredError } from "./AskIgnoredError"
 import { NJUST_AIEventName } from "@njust-ai/types"
 import { getErrorMessage } from "../../shared/error-utils"
@@ -58,8 +61,6 @@ interface BehaviorConfig {
 	compileLoopEnabled: boolean
 	compileMaxRetries: number
 	requestTimeoutMs: number
-	allowedCommands: string[]
-	deniedCommands: string[]
 	/**
 	 * Require a user approval before executing server-requested read-only
 	 * deferred tools (read_file / list_files / search_files). The server is a
@@ -79,8 +80,6 @@ function readBehaviorConfig(): BehaviorConfig {
 		compileLoopEnabled: getExtensionSetting(config, "cloudAgent.compileLoop.enabled"),
 		compileMaxRetries: getExtensionSetting(config, "cloudAgent.compileLoop.maxRetries"),
 		requestTimeoutMs: getExtensionSetting(config, "cloudAgent.requestTimeoutMs"),
-		allowedCommands: getExtensionSetting(config, "allowedCommands"),
-		deniedCommands: getExtensionSetting(config, "deniedCommands"),
 	}
 }
 
@@ -110,6 +109,9 @@ function makeClientOptions(profile: CloudAgentProfile, signal: AbortSignal, requ
  */
 export class CloudAgentOrchestrator {
 	private readonly writtenPaths = new Set<string>()
+	private lifecycleGuard: DeferredLifecycleGuard | undefined
+	/** The session the server still holds open, so it can be told when the run ends early. */
+	private openRun: { runId: string | undefined } | undefined
 	constructor(
 		private readonly host: ICloudAgentHost,
 		private readonly service: ICloudAgentService = new CloudAgentService(),
@@ -346,6 +348,37 @@ export class CloudAgentOrchestrator {
 		userMessage: string,
 		images?: string[],
 	): Promise<RunFailures | undefined> {
+		try {
+			return await this.driveDeferredLoop(client, profile, behavior, callbacks, userMessage, images)
+		} finally {
+			if (this.openRun) {
+				const notified = this.service.sendDeferredAbort(
+					profile,
+					this.host.taskId,
+					this.openRun.runId,
+					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
+				)
+				// It never rejects, and an unreachable server must not hold up a cancelled task.
+				if (this.host.abort) void notified
+				else await notified
+			}
+			this.openRun = undefined
+			this.lifecycleGuard = undefined
+		}
+	}
+
+	private trackOpenRun(response: DeferredResponse): void {
+		this.openRun = response.status === "pending" ? { runId: response.run_id } : undefined
+	}
+
+	private async driveDeferredLoop(
+		client: ICloudAgentClient,
+		profile: CloudAgentProfile,
+		behavior: BehaviorConfig,
+		callbacks: CloudAgentCallbacks,
+		userMessage: string,
+		images?: string[],
+	): Promise<RunFailures | undefined> {
 		const maxIterations = this.service.deferredConstants.maxIterations
 		let hadWorkspaceOpsForCompile = false
 		/** Unresolved problems from any round; any entry blocks a successful completion. */
@@ -365,7 +398,10 @@ export class CloudAgentOrchestrator {
 				makeCallbacks(this.host),
 				makeClientOptions(profile, startAbort.signal, behavior.requestTimeoutMs),
 			)
+			// A cancelled start may still have opened a session, whose run id never arrived.
+			this.openRun = { runId: undefined }
 			deferredResp = await startClient.deferredStart(this.host.taskId, userMessage, this.host.cwd, images)
+			this.trackOpenRun(deferredResp)
 			await this.host.say(
 				"api_req_finished",
 				JSON.stringify({
@@ -377,6 +413,7 @@ export class CloudAgentOrchestrator {
 		} catch (error) {
 			logger.debug("CloudAgentOrchestrator", "Cloud Agent deferred/start failed", error)
 			if (this.host.abort) return undefined
+			this.openRun = undefined
 			return [`Cloud Agent deferred/start error: ${getErrorMessage(error)}`]
 		} finally {
 			this.host.setCurrentRequestAbortController(undefined)
@@ -390,35 +427,18 @@ export class CloudAgentOrchestrator {
 			? createAuthContext(profile.id, tokenSource)
 			: unauthenticatedContext()
 
-		const lifecycleGuard = new DeferredLifecycleGuard({
+		const lifecycleGuard = (this.lifecycleGuard = new DeferredLifecycleGuard({
 			maxIterations,
 			maxDurationMs: this.service.deferredConstants.maxDurationMs,
-		})
+		}))
 
 		let iteration = 0
 		while (deferredResp.status === "pending" && !this.host.abort) {
 			const pendingTools = deferredResp.pending_tools ?? []
 			const phaseCheck = lifecycleGuard.transitionToPending(pendingTools.length)
-			if (phaseCheck.action === "abort") {
-				await this.host.say("error", `Deferred lifecycle abort: ${phaseCheck.reason}`)
-				await this.service.sendDeferredAbort(
-					profile,
-					this.host.taskId,
-					lastNotifiedRunId,
-					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-				)
-				break
-			}
-
-			const iterCheck = lifecycleGuard.incrementIteration()
-			if (iterCheck.action === "abort") {
-				await this.host.say("error", `Deferred lifecycle abort: ${iterCheck.reason}`)
-				await this.service.sendDeferredAbort(
-					profile,
-					this.host.taskId,
-					lastNotifiedRunId,
-					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-				)
+			const limitCheck = phaseCheck.action === "abort" ? phaseCheck : lifecycleGuard.incrementIteration()
+			if (limitCheck.action === "abort") {
+				await this.host.say("error", `Deferred lifecycle abort: ${limitCheck.reason}`)
 				break
 			}
 			iteration = lifecycleGuard.getIteration()
@@ -468,8 +488,7 @@ export class CloudAgentOrchestrator {
 				const result = await this.service.executeDeferredToolCall(this.host.cwd, call, authContext, {
 					taskId: this.host.taskId,
 					resourceScopeId: createTaskResourceScopeId(this.host.taskId, this.host.instanceId),
-					allowedCommands: behavior.allowedCommands,
-					deniedCommands: behavior.deniedCommands,
+					...this.host.getCommandLists(),
 					pathValidator: this.host.rooIgnoreController,
 					writeProtector: this.host.rooProtectedController,
 				})
@@ -493,12 +512,6 @@ export class CloudAgentOrchestrator {
 
 			const runIdForResume = deferredResp.run_id
 			if (!runIdForResume?.trim()) {
-				await this.service.sendDeferredAbort(
-					profile,
-					this.host.taskId,
-					lastNotifiedRunId,
-					behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-				)
 				return [t("errors.cloud_agent.missing_run_id")]
 			}
 
@@ -527,14 +540,10 @@ export class CloudAgentOrchestrator {
 					makeClientOptions(profile, resumeAbort.signal, behavior.requestTimeoutMs),
 				)
 				deferredResp = await resumeClient.deferredResume(runIdForResume, this.host.taskId, toolResults)
+				this.trackOpenRun(deferredResp)
 				const nextRev = deferredResp.server_revision
 				if (lastServerRevision !== undefined && nextRev !== undefined && nextRev !== lastServerRevision) {
-					await this.service.sendDeferredAbort(
-						profile,
-						this.host.taskId,
-						deferredResp.run_id,
-						behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-					)
+					this.openRun = { runId: deferredResp.run_id }
 					return [t("errors.cloud_agent.server_revision_changed", { old: lastServerRevision, new: nextRev })]
 				}
 				if (nextRev !== undefined) {
@@ -563,6 +572,7 @@ export class CloudAgentOrchestrator {
 				if (this.host.abort) break
 				const status =
 					typeof error === "object" && error !== null ? (error as { status?: number }).status : undefined
+				if (status === 404) this.openRun = undefined
 				if (status === 404 && sessionRecoveries < this.service.deferredConstants.sessionRecoveryMax) {
 					sessionRecoveries++
 					await this.host.say(
@@ -581,11 +591,13 @@ export class CloudAgentOrchestrator {
 							makeCallbacks(this.host),
 							makeClientOptions(profile, restartAbort.signal, behavior.requestTimeoutMs),
 						)
+						this.openRun = { runId: undefined }
 						deferredResp = await restartClient.deferredStart(
 							this.host.taskId,
 							t("tools.deferred_session_recovery", { runId: runIdForResume.slice(0, 8) }),
 							this.host.cwd,
 						)
+						this.trackOpenRun(deferredResp)
 						lastNotifiedRunId = deferredResp.run_id
 						lastServerRevision = deferredResp.server_revision
 						await this.host.say(
@@ -598,20 +610,11 @@ export class CloudAgentOrchestrator {
 					} catch (restartError) {
 						logger.debug("CloudAgentOrchestrator", "Cloud Agent session recovery failed", restartError)
 						if (this.host.abort) break
+						this.openRun = undefined
 						return [t("errors.cloud_agent.session_recovery_failed", { msg: getErrorMessage(restartError) })]
-					} finally {
-						this.host.setCurrentRequestAbortController(undefined)
 					}
 				}
 
-				if (status !== 404) {
-					await this.service.sendDeferredAbort(
-						profile,
-						this.host.taskId,
-						runIdForResume,
-						behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-					)
-				}
 				return [`Cloud Agent deferred/resume error: ${getErrorMessage(error)}`]
 			} finally {
 				this.host.setCurrentRequestAbortController(undefined)
@@ -620,12 +623,6 @@ export class CloudAgentOrchestrator {
 
 		if (iteration >= maxIterations && deferredResp.status === "pending") {
 			await this.host.say("error", t("errors.cloud_agent.max_iterations_reached", { max: maxIterations }))
-			await this.service.sendDeferredAbort(
-				profile,
-				this.host.taskId,
-				lastNotifiedRunId,
-				behavior.requestTimeoutMs > 0 ? behavior.requestTimeoutMs : undefined,
-			)
 		}
 
 		if (deferredResp.status === "done") {
@@ -764,10 +761,24 @@ export class CloudAgentOrchestrator {
 		return undefined
 	}
 
+	/** Asks for an approval and shows what the user wrote with the answer. */
+	private async askUser(...args: Parameters<ICloudAgentHost["ask"]>): ReturnType<ICloudAgentHost["ask"]> {
+		const askedAt = Date.now()
+		let answer: Awaited<ReturnType<ICloudAgentHost["ask"]>>
+		try {
+			answer = await this.host.ask(...args)
+		} finally {
+			this.lifecycleGuard?.excludeTime(Date.now() - askedAt)
+		}
+		if (answer.text) await this.host.say("user_feedback", answer.text, answer.images)
+		return answer
+	}
+
 	private async approveDeferredToolCall(
 		call: DeferredToolCall,
 		behavior: BehaviorConfig,
 	): Promise<DeferredToolResult | undefined> {
+		const refuse = (content: string): DeferredToolResult => ({ call_id: call.call_id, content, is_error: true })
 		// Server-selected reads have a different trust boundary from local
 		// auto-approved reads: a malicious Cloud Agent can pick an arbitrary
 		// workspace path and get its contents back via `resume`. Require an
@@ -776,16 +787,9 @@ export class CloudAgentOrchestrator {
 		// that applies regardless of this setting.
 		const readApproval = behavior.confirmDeferredReadTools ? buildDeferredReadApproval(call) : undefined
 		if (readApproval) {
-			const askResult = await this.host.ask("tool", JSON.stringify(readApproval), false)
-			if (askResult.text) {
-				await this.host.say("user_feedback", askResult.text, askResult.images)
-			}
+			const askResult = await this.askUser("tool", JSON.stringify(readApproval), false)
 			if (askResult.response !== "yesButtonClicked") {
-				return {
-					call_id: call.call_id,
-					content: `Deferred tool rejected by user: ${call.tool}`,
-					is_error: true,
-				}
+				return refuse(`Deferred tool rejected by user: ${call.tool}`)
 			}
 			return undefined
 		}
@@ -796,23 +800,19 @@ export class CloudAgentOrchestrator {
 
 			const accessAllowed = allowRooIgnorePathAccess(this.host.rooIgnoreController, op.path)
 			if (!accessAllowed) {
-				return { call_id: call.call_id, content: `Access denied by .rooignore: ${op.path}`, is_error: true }
+				return refuse(`Access denied by .rooignore: ${op.path}`)
 			}
 
-			const isWriteProtected = (await this.host.rooProtectedController?.isWriteProtected(op.path)) || false
-			const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
-				isWriteProtected,
-			})
-			const askResult = await this.host.ask("tool", toolJson, false)
-			if (askResult.text) {
-				await this.host.say("user_feedback", askResult.text, askResult.images)
+			// Never carried out for a server, so there is nothing to ask
+			if (await this.host.rooProtectedController?.isWriteProtected(op.path)) {
+				return refuse(`Write protected: ${op.path}`)
 			}
+			const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
+				isWriteProtected: false,
+			})
+			const askResult = await this.askUser("tool", toolJson, false)
 			if (askResult.response !== "yesButtonClicked") {
-				return {
-					call_id: call.call_id,
-					content: `Deferred tool rejected by user: ${call.tool}`,
-					is_error: true,
-				}
+				return refuse(`Deferred tool rejected by user: ${call.tool}`)
 			}
 
 			return undefined
@@ -824,23 +824,21 @@ export class CloudAgentOrchestrator {
 
 			const blockedPath = this.host.rooIgnoreController?.validateCommand(command)
 			if (blockedPath) {
-				return {
-					call_id: call.call_id,
-					content: `Access denied by .rooignore: ${blockedPath}`,
-					is_error: true,
-				}
+				return refuse(`Access denied by .rooignore: ${blockedPath}`)
 			}
 
-			const askResult = await this.host.ask("command", command, false)
-			if (askResult.text) {
-				await this.host.say("user_feedback", askResult.text, askResult.images)
+			// Never carried out for a server either
+			const safety = checkCommandSafety(command)
+			if (safety.requiresConfirmation || isIrreversibleCommand(command)) {
+				const reasons = safety.reasons.join("; ") || "bulk deletion or lost history"
+				return refuse(`Command blocked for safety: ${reasons}`)
 			}
+			const { allowedCommands, deniedCommands } = this.host.getCommandLists()
+			const policyError = getCommandPolicyError(command, allowedCommands, deniedCommands)
+			if (policyError) return refuse(policyError)
+			const askResult = await this.askUser("command", command, false)
 			if (askResult.response !== "yesButtonClicked") {
-				return {
-					call_id: call.call_id,
-					content: `Deferred tool rejected by user: ${call.tool}`,
-					is_error: true,
-				}
+				return refuse(`Deferred tool rejected by user: ${call.tool}`)
 			}
 		}
 
@@ -1005,18 +1003,19 @@ export class CloudAgentOrchestrator {
 					notApplied++
 					continue
 				}
-				const isWriteProtected = (await this.host.rooProtectedController?.isWriteProtected(op.path)) || false
+				if (await this.host.rooProtectedController?.isWriteProtected(op.path)) {
+					await this.host.say("error", `Write protected: ${op.path}`)
+					notApplied++
+					continue
+				}
 				const toolJson = await this.service.buildCloudWorkspaceOpToolMessage(this.host.cwd, op, {
-					isWriteProtected,
+					isWriteProtected: false,
 				})
 
 				let response: ClineAskResponse
 				try {
-					const askResult = await this.host.ask("tool", toolJson, false)
+					const askResult = await this.askUser("tool", toolJson, false)
 					response = askResult.response
-					if (askResult.text) {
-						await this.host.say("user_feedback", askResult.text, askResult.images)
-					}
 				} catch (err) {
 					logger.debug("CloudAgentOrchestrator", "Workspace op approval interrupted", err)
 					if (err instanceof AskIgnoredError) return failed
@@ -1058,13 +1057,15 @@ export class CloudAgentOrchestrator {
 				paths: ops.map((op) => op.path),
 				source: "cloud-agent",
 			})
+			for (const op of ops) {
+				if (!(await this.host.rooProtectedController?.isWriteProtected(op.path))) continue
+				await this.host.say("error", `Write protected: ${op.path}`)
+				return { ok: false, reason: t("errors.cloud_agent.workspace_ops_rejected", { count: ops.length }) }
+			}
 			let batchApproved: ClineAskResponse
 			try {
-				const askResult = await this.host.ask("tool", batchSummary, false)
+				const askResult = await this.askUser("tool", batchSummary, false)
 				batchApproved = askResult.response
-				if (askResult.text) {
-					await this.host.say("user_feedback", askResult.text, askResult.images)
-				}
 			} catch (err) {
 				logger.debug("CloudAgentOrchestrator", "Workspace batch approval interrupted", err)
 				if (err instanceof AskIgnoredError) return failed

@@ -537,6 +537,18 @@ describe("ExtensionHost", () => {
 			},
 		)
 
+		it("resumes a paused task in one-shot JSON runs, where nobody else can answer", () => {
+			const host = createTestHost({ nonInteractive: true, disableOutput: true, answerAsksSilently: true })
+			host.markWebviewReady()
+			const client = getPrivate<ExtensionClient>(host, "client")
+			const send = vi.spyOn(host, "sendToExtension")
+			client.handleMessage({
+				type: "state",
+				state: { clineMessages: [{ ts: 1, type: "ask", ask: "resume_task", partial: false }] },
+			} as ExtensionMessage)
+			expect(send).toHaveBeenCalledWith({ type: "askResponse", askResponse: "yesButtonClicked" })
+		})
+
 		it("rejects terminal request errors but keeps recoverable error messages running", async () => {
 			const host = createTestHost({ nonInteractive: true, exitOnError: false })
 			host.markWebviewReady()
@@ -740,6 +752,7 @@ describe("ExtensionHost", () => {
 
 			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
 			expect(initialSettings.autoApprovalEnabled).toBe(false)
+			expect(initialSettings.unattendedMode).toBe(false)
 		})
 
 		it("should set reasoning effort when specified", () => {

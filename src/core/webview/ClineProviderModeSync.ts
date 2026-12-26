@@ -13,13 +13,12 @@ import { t } from "../../i18n"
 import { defaultModeSlug, getModeBySlug, type Mode } from "../../shared/modes"
 import { cangjieDiagnosticModeSwitch } from "../../services/cangjie-lsp/cangjieDiagnosticModeSwitch"
 import { getErrorMessage } from "../../shared/error-utils"
-import type { Task } from "../task/Task"
 import type { ClineProvider } from "./ClineProvider"
 import { shouldRebuildTaskApiHandler } from "./ClineProviderProfiles"
 
 export async function restoreHistoryModeAndProfileWithProvider(
 	provider: ClineProvider,
-	historyItem: HistoryItem & { rootTask?: Task; parentTask?: Task },
+	historyItem: Pick<HistoryItem, "id" | "mode" | "apiConfigName">,
 	skipProfileRestoreFromHistory: boolean,
 ): Promise<void> {
 	if (historyItem.mode) {
@@ -205,6 +204,9 @@ function updateTaskApiHandlerIfNeeded(
 ): void {
 	const task = provider.getCurrentTask()
 	if (!task) return
+	// The task is starting a subtask, which the new profile is for. Its own profile is restored
+	// when the subtask ends; a reset now would lose the state of its running tool call.
+	if (task.isPaused && task.isTaskLoopActive) return
 
 	const { forceRebuild = false } = options
 
@@ -302,27 +304,23 @@ export async function deleteProviderProfileWithProvider(
 	provider: ClineProvider,
 	profileToDelete: ProviderSettingsEntry,
 ): Promise<void> {
-	const globalSettings = provider.contextProxy.getValues()
-	let profileToActivate: string | undefined = globalSettings.currentApiConfigName
-
-	if (profileToDelete.name === profileToActivate) {
-		profileToActivate = getProviderProfileEntriesWithProvider(provider).find(
-			({ name }) => name !== profileToDelete.name,
-		)?.name
-	}
-
-	if (!profileToActivate) {
+	const remaining = getProviderProfileEntriesWithProvider(provider).filter(
+		({ name }) => name !== profileToDelete.name,
+	)
+	const nextProfile = remaining[0]
+	if (!nextProfile) {
 		throw new Error("You cannot delete the last profile")
 	}
 
-	const entries = getProviderProfileEntriesWithProvider(provider).filter(({ name }) => name !== profileToDelete.name)
+	await provider.providerSettingsManager.deleteConfig(profileToDelete.name)
 
-	await provider.contextProxy.setValues({
-		...globalSettings,
-		currentApiConfigName: profileToActivate,
-		listApiConfigMeta: entries,
-	})
+	// The name is not stored until the user switches profiles for the first time.
+	if ((provider.contextProxy.getValue("currentApiConfigName") ?? "default") === profileToDelete.name) {
+		await provider.activateProviderProfile({ name: nextProfile.name })
+		return
+	}
 
+	await provider.contextProxy.setValue("listApiConfigMeta", await provider.providerSettingsManager.listConfig())
 	await provider.postStateToWebview()
 }
 

@@ -81,6 +81,8 @@ export class OutputInterceptor {
 	private artifactPath: string
 	private totalBytes: number = 0
 	private spilledToDisk: boolean = false
+	/** True when the full output could not be saved; only the preview is available then */
+	private saveFailed: boolean = false
 	private readonly previewBytes: number
 	/** Budget for the head buffer (50% of total preview) */
 	private readonly headBudget: number
@@ -294,24 +296,37 @@ export class OutputInterceptor {
 	 * @private
 	 */
 	private spillToDisk(): void {
-		// Ensure directory exists
-		const dir = path.dirname(this.artifactPath)
-		if (!fs.existsSync(dir)) {
-			fs.mkdirSync(dir, { recursive: true })
-		}
+		try {
+			// Ensure directory exists
+			const dir = path.dirname(this.artifactPath)
+			if (!fs.existsSync(dir)) {
+				fs.mkdirSync(dir, { recursive: true })
+			}
 
-		this.writeStream = fs.createWriteStream(this.artifactPath)
+			this.writeStream = fs.createWriteStream(this.artifactPath)
+			// Without a listener, a full disk would be thrown as an uncaught exception.
+			this.writeStream.on("error", (error) => this.handleSaveError(error))
 
-		// Write ALL pending chunks to disk for lossless storage.
-		// This ensures no content is lost, even if the preview buffers have dropped middle content.
-		for (const chunk of this.pendingChunks) {
-			this.writeStream.write(chunk)
+			// Write ALL pending chunks to disk for lossless storage.
+			// This ensures no content is lost, even if the preview buffers have dropped middle content.
+			for (const chunk of this.pendingChunks) {
+				this.writeStream.write(chunk)
+			}
+		} catch (error) {
+			this.handleSaveError(error)
 		}
 
 		// Clear pending chunks to free memory - subsequent writes go directly to disk
 		this.pendingChunks = []
 
 		this.spilledToDisk = true
+	}
+
+	/** The command itself is unaffected, so keep going with the preview only. */
+	private handleSaveError(error: unknown): void {
+		logger.warn("OutputInterceptor", `Could not save the command output to ${this.artifactPath}`, error)
+		this.saveFailed = true
+		this.writeStream = null
 	}
 
 	/**
@@ -355,11 +370,11 @@ export class OutputInterceptor {
 
 		// Close write stream if open and wait for it to fully flush.
 		// This ensures the artifact is completely written before we advertise the artifact_id.
-		if (this.writeStream) {
-			await new Promise<void>((resolve, reject) => {
-				this.writeStream!.end(() => resolve())
-				this.writeStream!.on("error", reject)
-			})
+		const stream = this.writeStream
+		if (stream) {
+			// The callback receives a write error before the "error" event reaches handleSaveError.
+			const error = await new Promise<Error | null | undefined>((resolve) => stream.end(resolve))
+			if (error) this.saveFailed = true
 		}
 
 		// Prepare preview: head + [omission indicator] + tail
@@ -375,7 +390,7 @@ export class OutputInterceptor {
 		return {
 			preview,
 			totalBytes: this.totalBytes,
-			artifactPath: this.spilledToDisk ? this.artifactPath : null,
+			artifactPath: this.spilledToDisk && !this.saveFailed ? this.artifactPath : null,
 			truncated: this.spilledToDisk,
 		}
 	}

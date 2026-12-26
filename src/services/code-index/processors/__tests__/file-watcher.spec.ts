@@ -465,6 +465,83 @@ describe("FileWatcher", () => {
 		})
 	})
 
+	it("finishes one batch before starting the next", async () => {
+		vi.useFakeTimers()
+		try {
+			let finishFirst = () => {}
+			mockVectorStore.upsertPoints.mockImplementationOnce(() => new Promise<void>((r) => (finishFirst = r)))
+			vi.mocked(codeParser.parseFile).mockResolvedValue([makeBlock({ segmentHash: "a" })] as never)
+			await fileWatcher.initialize()
+			// The ignore controller registers its own handlers on the same mocked watcher later.
+			const changeFile = mockOnDidChange
+
+			changeFile({ fsPath: "/mock/workspace/src/a.ts" })
+			await vi.advanceTimersByTimeAsync(600)
+			changeFile({ fsPath: "/mock/workspace/src/a.ts" })
+			await vi.advanceTimersByTimeAsync(600)
+			expect(mockVectorStore.upsertPoints).toHaveBeenCalledTimes(1)
+
+			finishFirst()
+			await vi.waitFor(() => expect(mockVectorStore.upsertPoints).toHaveBeenCalledTimes(2))
+		} finally {
+			vi.mocked(codeParser.parseFile).mockResolvedValue([])
+			vi.useRealTimers()
+		}
+	})
+
+	it("writes nothing more to the index after it was disposed", async () => {
+		vi.useFakeTimers()
+		try {
+			let finishParsing = (_blocks: never) => {}
+			vi.mocked(codeParser.parseFile).mockImplementationOnce(() => new Promise((r) => (finishParsing = r)))
+			await fileWatcher.initialize()
+			mockOnDidChange({ fsPath: "/mock/workspace/src/a.ts" })
+			await vi.advanceTimersByTimeAsync(600)
+			expect(codeParser.parseFile).toHaveBeenCalled()
+			const onProgress = vi.fn()
+			fileWatcher.onBatchProgressUpdate(onProgress)
+
+			fileWatcher.dispose()
+			finishParsing([makeBlock({ segmentHash: "a" })] as never)
+			await vi.advanceTimersByTimeAsync(100)
+
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).not.toHaveBeenCalled()
+			expect(mockVectorStore.upsertPoints).not.toHaveBeenCalled()
+			expect(mockCacheManager.updateHash).not.toHaveBeenCalled()
+			expect(onProgress).not.toHaveBeenCalled()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it.each(["change", "delete"])("leaves the shared cache alone when disposed during a %s", async (type) => {
+		vi.useFakeTimers()
+		try {
+			let finishDeleting = () => {}
+			mockVectorStore.deletePointsByMultipleFilePaths.mockImplementationOnce(
+				() => new Promise<void>((resolve) => (finishDeleting = resolve)),
+			)
+			vi.mocked(codeParser.parseFile).mockResolvedValueOnce([makeBlock({ segmentHash: "a" })] as never)
+			await fileWatcher.initialize()
+			const onFinish = vi.fn()
+			fileWatcher.onDidFinishBatchProcessing(onFinish)
+			const handler = type === "change" ? mockOnDidChange : mockOnDidDelete
+			handler({ fsPath: "/mock/workspace/src/a.ts" })
+			await vi.advanceTimersByTimeAsync(600)
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalled()
+
+			fileWatcher.dispose()
+			finishDeleting()
+			await vi.advanceTimersByTimeAsync(100)
+
+			expect(mockCacheManager.deleteHash).not.toHaveBeenCalled()
+			expect(mockVectorStore.upsertPoints).not.toHaveBeenCalled()
+			expect(onFinish).not.toHaveBeenCalled()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	describe("dispose", () => {
 		it("should dispose of the watcher when disposed", async () => {
 			await fileWatcher.initialize()

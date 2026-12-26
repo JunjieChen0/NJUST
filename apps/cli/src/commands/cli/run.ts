@@ -188,7 +188,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 	const legacyRequireApprovalFromSettings =
 		settings.requireApproval ??
 		(settings.dangerouslySkipPermissions === undefined ? undefined : !settings.dangerouslySkipPermissions)
-	const effectiveRequireApproval = flagOptions.requireApproval || legacyRequireApprovalFromSettings || false
+	const effectiveRequireApproval = flagOptions.requireApproval ?? legacyRequireApprovalFromSettings ?? false
 	const effectiveExitOnComplete = flagOptions.print || flagOptions.oneshot || settings.oneshot || false
 	const rawConsecutiveMistakeLimit =
 		flagOptions.consecutiveMistakeLimit ?? settings.consecutiveMistakeLimit ?? DEFAULT_FLAGS.consecutiveMistakeLimit
@@ -249,7 +249,8 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 	}
 
 	if (extensionHostOptions.provider === "njust-ai") {
-		if (rooToken) {
+		// An explicit --api-key wins over the saved login.
+		if (rooToken && !flagOptions.apiKey) {
 			try {
 				const client = createClient({ url: SDK_BASE_URL, authToken: rooToken })
 				const me = await client.auth.me.query()
@@ -261,9 +262,9 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 				extensionHostOptions.apiKey = rooToken
 				extensionHostOptions.user = me.user
 			} catch {
-				// If an explicit API key was provided via flag or env var, fall through
+				// If an explicit API key was provided via env var, fall through
 				// to the general API key resolution below instead of exiting.
-				if (!flagOptions.apiKey && !getApiKeyFromEnv(extensionHostOptions.provider)) {
+				if (!getApiKeyFromEnv(extensionHostOptions.provider)) {
 					console.error("[CLI] Your NJUST_AI Router token is not valid.")
 					console.error("[CLI] Please run: njust-ai auth login")
 					console.error("[CLI] Or use --api-key or set NJUST_AI_API_KEY to provide your own API key.")
@@ -375,6 +376,12 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 		process.exit(1)
 	}
 
+	// --stdin-prompt-stream has no command to approve a request either: every message counts as a rejection.
+	if (outputFormat !== "text" && effectiveRequireApproval) {
+		console.error("[CLI] Error: JSON output cannot ask for approval; use --no-require-approval")
+		process.exit(1)
+	}
+
 	const useStdinPromptStream = flagOptions.stdinPromptStream
 	let resolvedResumeSessionId: string | undefined
 
@@ -445,6 +452,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 		const signalOnlyExit = flagOptions.signalOnlyExit
 
 		extensionHostOptions.disableOutput = useJsonOutput
+		extensionHostOptions.answerAsksSilently = useJsonOutput && !useStdinPromptStream
 
 		const host = new ExtensionHost(extensionHostOptions)
 		let streamRequestId: string | undefined

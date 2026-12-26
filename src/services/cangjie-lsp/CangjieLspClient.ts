@@ -3,7 +3,10 @@ import * as path from "path"
 import * as fs from "fs"
 import * as os from "os"
 import {
+	CloseAction,
+	ErrorAction,
 	LanguageClient,
+	State,
 	LanguageClientOptions,
 	Middleware,
 	ServerOptions,
@@ -15,6 +18,8 @@ import { logger } from "../../shared/logger"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
 import { t } from "../../i18n"
+import { buildCangjieToolEnv, inferCangjieHomeFromServerPath } from "./cangjieToolUtils"
+import { readCjpmPackageName } from "./cangjieSourceLayout"
 
 const CANGJIE_LANGUAGE_ID = "cangjie"
 const LSP_SERVER_NAME = "Cangjie Language Server"
@@ -61,26 +66,6 @@ function buildMiddleware(): Middleware {
 // ---------------------------------------------------------------------------
 // cjpm.toml package name reader & false-positive diagnostic filter
 // ---------------------------------------------------------------------------
-
-const CJPM_PKG_NAME_RE = /^\s*name\s*=\s*"([^"]+)"/m
-
-function readCjpmPackageName(projectRoot: string): string | undefined {
-	try {
-		const tomlPath = path.join(projectRoot, "cjpm.toml")
-		const content = fs.readFileSync(tomlPath, "utf-8")
-
-		const pkgIdx = content.indexOf("[package]")
-		if (pkgIdx === -1) return undefined
-
-		const nextSectionIdx = content.indexOf("\n[", pkgIdx + 1)
-		const pkgSection = nextSectionIdx === -1 ? content.slice(pkgIdx) : content.slice(pkgIdx, nextSectionIdx)
-
-		const match = pkgSection.match(CJPM_PKG_NAME_RE)
-		return match ? match[1] : undefined
-	} catch {
-		return undefined
-	}
-}
 
 const PKG_SUPPOSED_RE = /package\s+name\s+supposed\s+to\s+be\s+'([^']+)'/i
 
@@ -157,16 +142,8 @@ export function detectCangjieHome(serverPath?: string): string | undefined {
 	}
 
 	if (serverPath) {
-		const resolved = path.resolve(serverPath)
-		const binDir = path.dirname(resolved)
-		const parentDir = path.dirname(binDir)
-		if (fs.existsSync(path.join(parentDir, "runtime")) || fs.existsSync(path.join(parentDir, "lib"))) {
-			return parentDir
-		}
-		const grandParent = path.dirname(parentDir)
-		if (fs.existsSync(path.join(grandParent, "runtime")) || fs.existsSync(path.join(grandParent, "lib"))) {
-			return grandParent
-		}
+		const sdkRoot = inferCangjieHomeFromServerPath(serverPath)
+		if (sdkRoot) return sdkRoot
 	}
 
 	const wellKnownPaths =
@@ -181,43 +158,6 @@ export function detectCangjieHome(serverPath?: string): string | undefined {
 	}
 
 	return undefined
-}
-
-/**
- * Build the environment variables the LSP server needs.
- * Mirrors the logic in envsetup.ps1 / envsetup.sh.
- */
-function buildServerEnv(cangjieHome: string): Record<string, string> {
-	const env = { ...process.env } as Record<string, string>
-	env["CANGJIE_HOME"] = cangjieHome
-
-	const sep = process.platform === "win32" ? ";" : ":"
-	const extraPaths: string[] = []
-
-	if (process.platform === "win32") {
-		extraPaths.push(path.join(cangjieHome, "runtime", "lib", "windows_x86_64_llvm"))
-		extraPaths.push(path.join(cangjieHome, "lib", "windows_x86_64_llvm"))
-	} else {
-		extraPaths.push(path.join(cangjieHome, "runtime", "lib", "linux_x86_64_llvm"))
-		extraPaths.push(path.join(cangjieHome, "lib", "linux_x86_64_llvm"))
-	}
-	extraPaths.push(path.join(cangjieHome, "bin"))
-	extraPaths.push(path.join(cangjieHome, "tools", "bin"))
-	extraPaths.push(path.join(cangjieHome, "tools", "lib"))
-
-	const existing = env["PATH"] || env["Path"] || ""
-	const pathKey = process.platform === "win32" ? "Path" : "PATH"
-	env[pathKey] = extraPaths.filter((p) => fs.existsSync(p)).join(sep) + sep + existing
-
-	if (process.platform !== "win32") {
-		const ldPaths = extraPaths.filter((p) => fs.existsSync(p))
-		const existingLd = env["LD_LIBRARY_PATH"] || ""
-		if (ldPaths.length > 0) {
-			env["LD_LIBRARY_PATH"] = ldPaths.join(sep) + (existingLd ? sep + existingLd : "")
-		}
-	}
-
-	return env
 }
 
 /**
@@ -274,7 +214,13 @@ export type CangjieLspState = "idle" | "starting" | "running" | "warning" | "err
 export type CangjieLspStateListener = (state: CangjieLspState, message?: string) => void
 
 const MAX_AUTO_RESTARTS = 3
+/** Connection errors in a row, as in the default error handler of the language client */
+const MAX_CONNECTION_ERRORS = 3
 const RESTART_DELAYS_MS = [2_000, 5_000, 10_000]
+/** A server that ran this long before crashing gets a fresh set of restart attempts. */
+const STABLE_RUN_MS = 60_000
+/** Leaves time for the other cleanup before VS Code ends the extension host. */
+const STOP_TIMEOUT_MS = 3_000
 
 function normalizeCwdKey(cwd: string): string {
 	return path.normalize(cwd)
@@ -300,6 +246,8 @@ function getLanguageClientDiagnostics(client: LanguageClient): vscode.Diagnostic
 
 export class CangjieLspClient {
 	private client: LanguageClient | undefined
+	/** Clients whose start, when it ends late, no longer matters */
+	private readonly stoppedClients = new WeakSet<LanguageClient>()
 	private readonly _lspOutputChannel: vscode.OutputChannel
 	private configChangeDisposable: vscode.Disposable | undefined
 	private lazyStartDisposable: vscode.Disposable | undefined
@@ -310,9 +258,12 @@ export class CangjieLspClient {
 	private stateListeners: CangjieLspStateListener[] = []
 	private onCangjieActivatedCallback: (() => void) | undefined
 	private autoRestartCount = 0
+	private runningSinceMs: number | undefined
+	private fileWatcher: vscode.FileSystemWatcher | undefined
 	private restartTimer: ReturnType<typeof setTimeout> | undefined
-	/** Serialize config-driven stop→start so rapid settings changes do not overlap. */
-	private configRestartChain: Promise<void> = Promise.resolve()
+	/** Serialize stop→start so rapid settings changes and automatic restarts do not overlap. */
+	private restartChain: Promise<void> = Promise.resolve()
+	private isDisposed = false
 	private firstCompletionLogged = false
 	private firstHoverLogged = false
 	/** After cjpm build success: drop stale LSP Error diagnostics for this root (ms since epoch). */
@@ -383,26 +334,34 @@ export class CangjieLspClient {
 	}
 
 	private attachCangjieLspConfigListener(): void {
+		if (this.isDisposed) return
 		this.configChangeDisposable?.dispose()
 		this.configChangeDisposable = vscode.workspace.onDidChangeConfiguration((e) => {
 			if (!e.affectsConfiguration(`${Package.name}.cangjieLsp`)) {
 				return
 			}
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Configuration changed, restarting server...")
-			this.configRestartChain = this.configRestartChain
-				.catch((err) => {
-					logger.debug("CangjieLspClient", "config restart chain", err)
-				})
-				.then(async () => {
-					await this.stop()
-					await this.start()
-				})
-				.catch((err) => {
-					const msg = getErrorMessage(err)
-					this.extensionOutputChannel.appendLine(`[CangjieLSP] Config restart failed: ${msg}`)
-					TelemetryService.reportError(err, TelemetryEventName.CANGJIE_LSP_ERROR)
-				})
+			void this.restartInBackground()
 		})
+	}
+
+	/** Restarts run one after another, so that two of them cannot leave two servers behind. */
+	private queueRestart(): Promise<void> {
+		const restart = this.restartChain.then(async () => {
+			await this.stop()
+			await this.start()
+		})
+		this.restartChain = restart.catch(() => {}) // The caller handles the error
+		return restart
+	}
+
+	private async restartInBackground(): Promise<void> {
+		try {
+			await this.queueRestart()
+		} catch (err) {
+			this.extensionOutputChannel.appendLine(`[CangjieLSP] Restart failed: ${getErrorMessage(err)}`)
+			TelemetryService.reportError(err, TelemetryEventName.CANGJIE_LSP_ERROR)
+		}
 	}
 
 	private setState(state: CangjieLspState, message?: string): void {
@@ -418,6 +377,7 @@ export class CangjieLspClient {
 	 * workspaces that don't contain Cangjie code.
 	 */
 	async start(): Promise<void> {
+		if (this.isDisposed) return
 		const config = getConfig()
 
 		if (!config.enabled) {
@@ -427,6 +387,9 @@ export class CangjieLspClient {
 			this.attachCangjieLspConfigListener()
 			return
 		}
+
+		// Before starting, which a change of the settings or stop() can interrupt
+		this.attachCangjieLspConfigListener()
 
 		const hasOpenCangjieFile = vscode.workspace.textDocuments.some(
 			(doc) => doc.languageId === CANGJIE_LANGUAGE_ID || doc.fileName.endsWith(".cj"),
@@ -445,8 +408,6 @@ export class CangjieLspClient {
 				}
 			})
 		}
-
-		this.attachCangjieLspConfigListener()
 	}
 
 	private findCjpmRoot(): string | undefined {
@@ -482,7 +443,7 @@ export class CangjieLspClient {
 		this.extensionOutputChannel.appendLine(`[CangjieLSP] Starting server: ${serverExecutable}`)
 
 		const args = buildServerArgs(config)
-		const serverEnv = cangjieHome ? buildServerEnv(cangjieHome) : { ...process.env }
+		const serverEnv = cangjieHome ? buildCangjieToolEnv(cangjieHome) : { ...process.env }
 
 		if (cangjieHome) {
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Server environment: CANGJIE_HOME=${cangjieHome}`)
@@ -518,6 +479,9 @@ export class CangjieLspClient {
 			)
 		}
 
+		this.fileWatcher?.dispose()
+		this.fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.cj")
+
 		const baseMiddleware = buildMiddleware()
 		const clientOptions: LanguageClientOptions = {
 			documentSelector: [{ scheme: "file", language: CANGJIE_LANGUAGE_ID }],
@@ -527,7 +491,15 @@ export class CangjieLspClient {
 				: undefined,
 			initializationOptions: cjpmRoot ? { projectRoot: cjpmRoot } : undefined,
 			synchronize: {
-				fileEvents: vscode.workspace.createFileSystemWatcher("**/*.cj"),
+				fileEvents: this.fileWatcher,
+			},
+			// The client would otherwise restart a crashed server too, next to the one scheduleAutoRestart() starts.
+			errorHandler: {
+				// A connection that keeps failing is closed, which counts as a crash.
+				error: (_error, _message, count) => ({
+					action: count && count <= MAX_CONNECTION_ERRORS ? ErrorAction.Continue : ErrorAction.Shutdown,
+				}),
+				closed: () => ({ action: CloseAction.DoNotRestart, handled: true }),
 			},
 			middleware: {
 				handleDiagnostics: (uri, diagnostics, next) => {
@@ -576,32 +548,40 @@ export class CangjieLspClient {
 			},
 		}
 
-		this.client = new LanguageClient("cangjieLsp", LSP_SERVER_NAME, serverOptions, clientOptions)
+		const client = new LanguageClient("cangjieLsp", LSP_SERVER_NAME, serverOptions, clientOptions)
+		this.client = client
 
 		// Register before start() so a crash/stop between start resolving and this listener cannot be missed.
 		this.clientStateDisposable?.dispose()
 		this.clientStateDisposable = this.client.onDidChangeState((e) => {
-			if (e.newState === 1 /* Stopped */ && (this._state === "running" || this._state === "starting")) {
+			// A failed start is reported as stopped too, but comes from "starting" and is handled below.
+			const hasCrashed = e.oldState === 2 /* Running */ && e.newState === 1 /* Stopped */
+			if (hasCrashed && (this._state === "running" || this._state === "starting")) {
 				this.extensionOutputChannel.appendLine("[CangjieLSP] Server process stopped unexpectedly.")
 				this.setState("error", "Server stopped unexpectedly")
 				this.client = undefined
 				this.scheduleAutoRestart()
+				this.fireOnCangjieActivatedOnce()
 			}
 		})
 
 		const startTime = Date.now()
 		try {
-			await this.client.start()
+			await client.start()
+			// Stopped by stopClient(), or crashed right after it was initialized
+			if (this.isDisposed || this.stoppedClients.has(client) || this.client !== client) return
 			const elapsed = Date.now() - startTime
 			this.extensionOutputChannel.appendLine(`[Perf] LSP server started in ${elapsed}ms`)
 			this.extensionOutputChannel.appendLine("[CangjieLSP] Server started successfully.")
+			this.runningSinceMs = Date.now()
 			this.setState("running")
-			this.autoRestartCount = 0
 			this.fireOnCangjieActivatedOnce()
 		} catch (error) {
 			const message = getErrorMessage(error)
 			this.extensionOutputChannel.appendLine(`[CangjieLSP] Failed to start server: ${message}`)
+			if (this.isDisposed || this.stoppedClients.has(client) || this.client !== client) return
 			TelemetryService.reportError(error, TelemetryEventName.CANGJIE_LSP_ERROR)
+			this.client = undefined
 			this.setState("error", message)
 			if (message.includes("initialize fail") || message.includes("system api")) {
 				vscode.window
@@ -626,6 +606,10 @@ export class CangjieLspClient {
 	}
 
 	private scheduleAutoRestart(): void {
+		if (this.runningSinceMs !== undefined && Date.now() - this.runningSinceMs >= STABLE_RUN_MS) {
+			this.autoRestartCount = 0
+		}
+		this.runningSinceMs = undefined
 		if (this.autoRestartCount >= MAX_AUTO_RESTARTS) {
 			this.extensionOutputChannel.appendLine(
 				`[CangjieLSP] Auto-restart limit reached (${MAX_AUTO_RESTARTS}). Use "Cangjie: Restart Language Server" to retry manually.`,
@@ -650,10 +634,9 @@ export class CangjieLspClient {
 			`[CangjieLSP] Auto-restarting in ${delayMs / 1000}s (attempt ${this.autoRestartCount}/${MAX_AUTO_RESTARTS})…`,
 		)
 
-		this.restartTimer = setTimeout(async () => {
+		this.restartTimer = setTimeout(() => {
 			this.restartTimer = undefined
-			await this.stop()
-			void this.doStart(getConfig())
+			void this.restartInBackground()
 		}, delayMs)
 	}
 
@@ -673,9 +656,7 @@ export class CangjieLspClient {
 
 		if (this.client) {
 			try {
-				if (this.client.isRunning()) {
-					await this.client.stop()
-				}
+				await this.stopClient(this.client)
 			} catch (error) {
 				const message = getErrorMessage(error)
 				this.extensionOutputChannel.appendLine(`[CangjieLSP] Error stopping server: ${message}`)
@@ -683,16 +664,41 @@ export class CangjieLspClient {
 			}
 			this.client = undefined
 		}
+		this.fileWatcher?.dispose()
+		this.fileWatcher = undefined
 		this.setState("stopped")
+	}
+
+	/** Waits a limited time: a server that never finishes starting must not block a restart or the shutdown. */
+	private async stopClient(client: LanguageClient): Promise<void> {
+		this.stoppedClients.add(client)
+		const stopping = (async () => {
+			// A server that is still starting cannot be stopped; start() returns the attempt in progress.
+			if (client.state === State.Starting) {
+				await client.start().catch((error: unknown) => {
+					logger.debug("CangjieLspClient", "server failed to start while being stopped", error)
+				})
+			}
+			if (client.isRunning()) await client.stop()
+		})()
+		let timer: NodeJS.Timeout | undefined
+		const timeout = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(new Error("LSP stop timeout")), STOP_TIMEOUT_MS)
+		})
+		try {
+			await Promise.race([stopping, timeout])
+		} finally {
+			clearTimeout(timer)
+		}
 	}
 
 	async restart(): Promise<void> {
 		this.autoRestartCount = 0
-		await this.stop()
-		await this.start()
+		await this.queueRestart()
 	}
 
 	async dispose(): Promise<void> {
+		this.isDisposed = true
 		if (this.restartTimer) {
 			clearTimeout(this.restartTimer)
 			this.restartTimer = undefined
@@ -706,17 +712,16 @@ export class CangjieLspClient {
 		this.clientStateDisposable?.dispose()
 		this.clientStateDisposable = undefined
 
-		if (this.client?.isRunning()) {
+		if (this.client) {
 			try {
-				await Promise.race([
-					this.client.stop(),
-					new Promise((_, reject) => setTimeout(() => reject(new Error("LSP stop timeout")), 5_000)),
-				])
+				await this.stopClient(this.client)
 			} catch {
 				// intentionally ignored: LSP stop timeout, process cleaned up by VS Code
 			}
 		}
 		this.client = undefined
+		this.fileWatcher?.dispose()
+		this.fileWatcher = undefined
 
 		try {
 			this._lspOutputChannel.dispose()

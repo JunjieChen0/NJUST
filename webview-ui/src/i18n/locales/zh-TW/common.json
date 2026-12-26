@@ -115,5 +115,7 @@
 	"costs": {
 		"own": "自身",
 		"subtasks": "子工作"
-	}
+	},
+	"dismiss": "關閉",
+	"dismissAndDontShowAgain": "關閉並不再顯示"
 }

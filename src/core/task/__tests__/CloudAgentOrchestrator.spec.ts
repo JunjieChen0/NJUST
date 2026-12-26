@@ -45,6 +45,7 @@ function createMockHost(overrides: Partial<ICloudAgentHost> = {}): ICloudAgentHo
 		emit: vi.fn().mockReturnValue(true),
 		setCurrentRequestAbortController: vi.fn(),
 		markCompleted: vi.fn(),
+		getCommandLists: () => ({ allowedCommands: [], deniedCommands: [] }),
 		...overrides,
 	}
 }
@@ -863,6 +864,42 @@ describe("CloudAgentOrchestrator", () => {
 			])
 		})
 
+		const runCommand = async (command: string, getCommandLists: ICloudAgentHost["getCommandLists"]) => {
+			mockClientInstance.deferredStart.mockResolvedValueOnce({
+				run_id: "run-1",
+				status: "pending",
+				pending_tools: [{ call_id: "c1", tool: "execute_command", arguments: { command } }],
+			})
+			mockClientInstance.deferredResume.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
+			const host = createMockHost({
+				ask: vi.fn().mockResolvedValue({ response: "yesButtonClicked" }),
+				getCommandLists,
+			})
+			await new CloudAgentOrchestrator(host).run("hello")
+			return vi.mocked(host.ask).mock.calls.filter(([type]) => type === "command").length
+		}
+
+		it("asks about an allowed command and then runs it", async () => {
+			const lists = { allowedCommands: ["npm"], deniedCommands: ["git push"] }
+			expect(await runCommand("npm test", () => lists)).toBe(1)
+			expect(vi.mocked(executeDeferredToolCall).mock.calls[0]?.[3]).toMatchObject(lists)
+		})
+
+		it.each([
+			["npm test", "Command denied by policy: npm test"],
+			...['"npm" test', "(npm test)", "FOO=1 npm test", "npx npm test"].map((command) => [
+				command,
+				`Command requires explicit approval in the setting njust-ai.allowedCommands: ${command}`,
+			]),
+		])("refuses %s without asking when it is denied or not allowed", async (command, content) => {
+			const lists = { allowedCommands: ["git log"], deniedCommands: ["npm"] }
+			expect(await runCommand(command!, () => lists)).toBe(0)
+			expect(executeDeferredToolCall).not.toHaveBeenCalled()
+			expect(mockClientInstance.deferredResume).toHaveBeenCalledWith("run-1", "test-task-id", [
+				{ call_id: "c1", content, is_error: true },
+			])
+		})
+
 		it("asks for approval before executing deferred write_file", async () => {
 			mockClientInstance.deferredStart.mockResolvedValueOnce({
 				run_id: "run-1",
@@ -952,6 +989,37 @@ describe("CloudAgentOrchestrator", () => {
 					content: "Deferred tool rejected by user: execute_command",
 					is_error: true,
 				},
+			])
+		})
+
+		it("refuses high-risk commands and writes to protected files without asking", async () => {
+			mockClientInstance.deferredStart.mockResolvedValueOnce({
+				run_id: "run-1",
+				status: "pending",
+				pending_tools: [
+					{ call_id: "c1", tool: "execute_command", arguments: { command: "rm a.txt" } },
+					{ call_id: "c2", tool: "write_file", arguments: { path: ".rooignore", content: "" } },
+				],
+			})
+			mockClientInstance.deferredResume.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
+			const host = createMockHost({
+				ask: vi.fn().mockResolvedValue({ response: "noButtonClicked" }),
+				rooProtectedController: asMock<ICloudAgentHost["rooProtectedController"]>({
+					isWriteProtected: () => true,
+				}),
+			})
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(vi.mocked(host.ask).mock.calls.map(([type]) => type)).toEqual(["completion_result"])
+			expect(executeDeferredToolCall).not.toHaveBeenCalled()
+			expect(mockClientInstance.deferredResume).toHaveBeenCalledWith("run-1", "test-task-id", [
+				{
+					call_id: "c1",
+					content: expect.stringMatching(/^Command blocked for safety: ./),
+					is_error: true,
+				},
+				{ call_id: "c2", content: "Write protected: .rooignore", is_error: true },
 			])
 		})
 
@@ -1093,6 +1161,78 @@ describe("CloudAgentOrchestrator", () => {
 
 			expect(host.say).toHaveBeenCalledWith("error", expect.stringContaining("errors.cloud_agent.missing_run_id"))
 			expect(CloudAgentClientMock.sendDeferredAbort).toHaveBeenCalled()
+		})
+
+		it("tells the server to end the session when the user cancels", async () => {
+			mockClientInstance.deferredStart.mockResolvedValueOnce({
+				run_id: "run-1",
+				status: "pending",
+				pending_tools: [{ call_id: "c1", tool: "execute_command", arguments: { command: "ls" } }],
+			})
+			let aborted = false
+			const host = createMockHost({
+				ask: asMock<ICloudAgentHost["ask"]>(
+					vi.fn(async () => {
+						aborted = true
+						return { response: "noButtonClicked" }
+					}),
+				),
+			})
+			Object.defineProperty(host, "abort", { get: () => aborted })
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(CloudAgentClientMock.sendDeferredAbort).toHaveBeenCalledTimes(1)
+			expect(CloudAgentClientMock.sendDeferredAbort.mock.calls[0]![2]).toBe("run-1")
+			expect(mockClientInstance.deferredResume).not.toHaveBeenCalled()
+		})
+
+		it("ends the session that a cancelled recovery may have opened", async () => {
+			let aborted = false
+			mockClientInstance.deferredStart
+				.mockResolvedValueOnce({ run_id: "run-1", status: "pending", pending_tools: [] })
+				.mockImplementationOnce(async () => {
+					aborted = true
+					throw new Error("aborted")
+				})
+			mockClientInstance.deferredResume.mockRejectedValueOnce(Object.assign(new Error("gone"), { status: 404 }))
+			const host = createMockHost()
+			Object.defineProperty(host, "abort", { get: () => aborted })
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(mockClientInstance.deferredStart).toHaveBeenCalledTimes(2)
+			expect(CloudAgentClientMock.sendDeferredAbort).toHaveBeenCalledTimes(1)
+		})
+
+		it("does not count the time the user takes to approve", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] })
+			try {
+				mockClientInstance.deferredStart.mockResolvedValueOnce({
+					run_id: "run-1",
+					status: "pending",
+					pending_tools: [{ call_id: "c1", tool: "execute_command", arguments: { command: "ls" } }],
+				})
+				mockClientInstance.deferredResume
+					.mockResolvedValueOnce({ run_id: "run-1", status: "pending", pending_tools: [] })
+					.mockResolvedValueOnce({ run_id: "run-1", status: "done", ok: true })
+				const host = createMockHost({
+					ask: asMock<ICloudAgentHost["ask"]>(
+						vi.fn(async () => {
+							vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+							return { response: "yesButtonClicked" }
+						}),
+					),
+				})
+
+				await new CloudAgentOrchestrator(host).run("hello")
+
+				expect(mockClientInstance.deferredResume).toHaveBeenCalledTimes(2)
+				expect(host.markCompleted).toHaveBeenCalled()
+				expect(CloudAgentClientMock.sendDeferredAbort).not.toHaveBeenCalled()
+			} finally {
+				vi.useRealTimers()
+			}
 		})
 
 		it("aborts when server_revision changes", async () => {
@@ -1750,6 +1890,31 @@ describe("CloudAgentOrchestrator", () => {
 			} finally {
 				setSpy.mockRestore()
 			}
+		})
+
+		it.each([true, false])("asks nothing about protected files (one by one: %s)", async (confirmOps) => {
+			mockVscodeConfig({
+				"cloudAgent.deferredProtocol": false,
+				"cloudAgent.confirmRemoteWorkspaceOps": confirmOps,
+			})
+			mockClientInstance.submitTask.mockResolvedValueOnce({
+				memorySummary: "done",
+				tokensIn: 1,
+				tokensOut: 1,
+				cost: 0,
+				workspaceOps: [{ op: "write_file", path: ".rooignore", content: "" }],
+			})
+			const host = createMockHost({
+				ask: vi.fn().mockResolvedValue({ response: "yesButtonClicked" }),
+				rooProtectedController: asMock<ICloudAgentHost["rooProtectedController"]>({
+					isWriteProtected: () => true,
+				}),
+			})
+
+			await new CloudAgentOrchestrator(host).run("hello")
+
+			expect(vi.mocked(host.ask).mock.calls.map(([type]) => type)).not.toContain("tool")
+			expect(host.say).toHaveBeenCalledWith("error", "Write protected: .rooignore")
 		})
 
 		it("requires a one-time batch approval and skips writes when declined", async () => {

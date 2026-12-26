@@ -32,6 +32,10 @@ export class FileWatcher implements IFileWatcher {
 	private ignoreController: RooIgnoreController
 	private accumulatedEvents: Map<string, { uri: vscode.Uri; type: "create" | "change" | "delete" }> = new Map()
 	private batchProcessDebounceTimer?: NodeJS.Timeout
+	/** Aborted by dispose(); initialize() can start the watcher again */
+	private run = new AbortController()
+	/** Batches run one after another, so an older version of a file never overwrites a newer one. */
+	private batchQueue: Promise<void> = Promise.resolve()
 	private readonly BATCH_DEBOUNCE_DELAY_MS = 500
 	private readonly FILE_PROCESSING_CONCURRENCY_LIMIT = 10
 	private readonly batchSegmentThreshold: number
@@ -102,6 +106,7 @@ export class FileWatcher implements IFileWatcher {
 	 */
 	// eslint-disable-next-line @typescript-eslint/require-await
 	async initialize(): Promise<void> {
+		this.run = new AbortController()
 		// Create file watcher
 		const filePattern = new vscode.RelativePattern(
 			this.workspacePath,
@@ -119,13 +124,12 @@ export class FileWatcher implements IFileWatcher {
 	 * Disposes the file watcher
 	 */
 	dispose(): void {
+		// Batches under way must not write to the index any more: it can belong to another model by now
+		this.run.abort()
 		this.fileWatcher?.dispose()
 		if (this.batchProcessDebounceTimer) {
 			clearTimeout(this.batchProcessDebounceTimer)
 		}
-		this._onDidStartBatchProcessing.dispose()
-		this._onBatchProgressUpdate.dispose()
-		this._onDidFinishBatchProcessing.dispose()
 		this.accumulatedEvents.clear()
 	}
 
@@ -163,7 +167,11 @@ export class FileWatcher implements IFileWatcher {
 		if (this.batchProcessDebounceTimer) {
 			clearTimeout(this.batchProcessDebounceTimer)
 		}
-		this.batchProcessDebounceTimer = setTimeout(() => this.triggerBatchProcessing(), this.BATCH_DEBOUNCE_DELAY_MS)
+		this.batchProcessDebounceTimer = setTimeout(() => {
+			this.batchQueue = this.batchQueue
+				.then(() => this.triggerBatchProcessing())
+				.catch((error) => logger.error("FileWatcher", "Failed to process file changes:", error))
+		}, this.BATCH_DEBOUNCE_DELAY_MS)
 	}
 
 	/**
@@ -193,6 +201,7 @@ export class FileWatcher implements IFileWatcher {
 		totalFilesInBatch: number,
 		pathsToExplicitlyDelete: string[],
 		filesToUpsertDetails: Array<{ path: string; uri: vscode.Uri; originalType: "create" | "change" }>,
+		signal: AbortSignal,
 	): Promise<{ overallBatchError?: Error; clearedPaths: Set<string>; processedCount: number }> {
 		let overallBatchError: Error | undefined
 		const allPathsToClearFromDB = new Set<string>(pathsToExplicitlyDelete)
@@ -206,6 +215,8 @@ export class FileWatcher implements IFileWatcher {
 		if (allPathsToClearFromDB.size > 0 && this.vectorStore) {
 			try {
 				await this.vectorStore.deletePointsByMultipleFilePaths(Array.from(allPathsToClearFromDB))
+				// The next run shares the cache and the listeners.
+				signal.throwIfAborted()
 
 				for (const path of pathsToExplicitlyDelete) {
 					this.cacheManager.deleteHash(path)
@@ -225,7 +236,7 @@ export class FileWatcher implements IFileWatcher {
 
 				// Mark all paths as error
 				overallBatchError = error as Error
-				for (const path of pathsToExplicitlyDelete) {
+				for (const path of signal.aborted ? [] : pathsToExplicitlyDelete) {
 					batchResults.push({ path, status: "error", error: error as Error })
 					processedCountInBatch++
 					this._onBatchProgressUpdate.fire({
@@ -246,6 +257,7 @@ export class FileWatcher implements IFileWatcher {
 		processedCountInBatch: number,
 		totalFilesInBatch: number,
 		pathsToExplicitlyDelete: string[],
+		signal: AbortSignal,
 	): Promise<{
 		pointsForBatchUpsert: PointStruct[]
 		successfullyProcessedForUpsert: Array<{ path: string; newHash?: string }>
@@ -256,6 +268,7 @@ export class FileWatcher implements IFileWatcher {
 		const filesToProcessConcurrently = [...filesToUpsertDetails]
 
 		for (let i = 0; i < filesToProcessConcurrently.length; i += this.FILE_PROCESSING_CONCURRENCY_LIMIT) {
+			if (signal.aborted) break
 			const chunkToProcess = filesToProcessConcurrently.slice(i, i + this.FILE_PROCESSING_CONCURRENCY_LIMIT)
 
 			const chunkProcessingPromises = chunkToProcess.map(async (fileDetail) => {
@@ -276,6 +289,7 @@ export class FileWatcher implements IFileWatcher {
 			})
 
 			const settledChunkResults = await Promise.allSettled(chunkProcessingPromises)
+			if (signal.aborted) break // The next run has the same listeners.
 
 			for (const settledResult of settledChunkResults) {
 				let resultPath: string | undefined
@@ -346,6 +360,7 @@ export class FileWatcher implements IFileWatcher {
 		pointsForBatchUpsert: PointStruct[],
 		successfullyProcessedForUpsert: Array<{ path: string; newHash?: string }>,
 		batchResults: FileProcessingResult[],
+		signal: AbortSignal,
 		overallBatchError?: Error,
 	): Promise<Error | undefined> {
 		// Runs with zero points too (e.g. a file that was emptied), so its new hash is committed.
@@ -357,6 +372,7 @@ export class FileWatcher implements IFileWatcher {
 					let upsertError: Error | undefined
 
 					while (retryCount < MAX_BATCH_RETRIES) {
+						signal.throwIfAborted()
 						try {
 							await this.vectorStore.upsertPoints(batch)
 							break
@@ -375,6 +391,7 @@ export class FileWatcher implements IFileWatcher {
 					}
 				}
 
+				signal.throwIfAborted()
 				for (const { path, newHash } of successfullyProcessedForUpsert) {
 					if (newHash) {
 						this.cacheManager.updateHash(path, newHash)
@@ -400,6 +417,7 @@ export class FileWatcher implements IFileWatcher {
 	private async processBatch(
 		eventsToProcess: Map<string, { uri: vscode.Uri; type: "create" | "change" | "delete" }>,
 	): Promise<void> {
+		const { signal } = this.run
 		const batchResults: FileProcessingResult[] = []
 		let processedCountInBatch = 0
 		const totalFilesInBatch = eventsToProcess.size
@@ -440,8 +458,10 @@ export class FileWatcher implements IFileWatcher {
 			processedCountInBatch,
 			totalFilesInBatch,
 			pathsToExplicitlyDelete,
+			signal,
 		)
 		processedCountInBatch = upsertCount
+		if (signal.aborted) return
 
 		// Phase 2: Delete explicit deletions plus old points of files that will be re-upserted.
 		// Replaced files are marked on disk first (their real hash is committed only after
@@ -456,13 +476,16 @@ export class FileWatcher implements IFileWatcher {
 				logger.error("FileWatcher", "Failed to save incomplete-index markers; skipping replacement:", error)
 			}
 		}
+		if (signal.aborted) return
 		const { overallBatchError: deletionError, processedCount: deletionCount } = await this._handleBatchDeletions(
 			batchResults,
 			processedCountInBatch,
 			totalFilesInBatch,
 			pathsToExplicitlyDelete,
 			markError ? [] : filesToUpsertDetails.filter((file) => pathsToReplace.has(file.path)),
+			signal,
 		)
+		if (signal.aborted) return
 		overallBatchError = markError ?? deletionError
 		processedCountInBatch = deletionCount
 
@@ -471,8 +494,10 @@ export class FileWatcher implements IFileWatcher {
 			pointsForBatchUpsert,
 			successfullyProcessedForUpsert,
 			batchResults,
+			signal,
 			overallBatchError,
 		)
+		if (signal.aborted) return
 
 		// Finalize
 		this._onDidFinishBatchProcessing.fire({

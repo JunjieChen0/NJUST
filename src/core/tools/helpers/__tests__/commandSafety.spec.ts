@@ -112,4 +112,8 @@ describe("checkCommandSafety", () => {
 		expect(result.shellAnalysis.riskLevel).toBe(riskLevel)
 		expect(result.requiresConfirmation).toBe(requiresConfirmation)
 	})
+
+	it.each(["echo =(whoami)", "ls *(e:whoami:)"])("does not take %s for a harmless command", (command) => {
+		expect(checkCommandSafety(command)).toMatchObject({ riskLevel: "dangerous", requiresConfirmation: true })
+	})
 })

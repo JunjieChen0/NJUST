@@ -1,5 +1,7 @@
 import * as vscode from "vscode"
 import { parseCangjieDefinitions } from "../../services/tree-sitter/cangjieParser"
+import { maskCangjieSource } from "../tree-sitter/cangjieSourceScanner"
+import { findNameColumn } from "./nameColumn"
 
 const KIND_TO_TOKEN_TYPE: Record<string, string> = {
 	class: "type",
@@ -36,14 +38,14 @@ export class CangjieSemanticTokensProvider implements vscode.DocumentSemanticTok
 		const builder = new vscode.SemanticTokensBuilder(CangjieSemanticTokensProvider._legend)
 		const content = document.getText()
 		const defs = parseCangjieDefinitions(content)
+		const codeLines = maskCangjieSource(content).split("\n")
 
 		for (const def of defs) {
 			const tokenType = KIND_TO_TOKEN_TYPE[def.kind]
 			if (!tokenType) continue
 
 			const line = def.startLine
-			const lineText = document.lineAt(line).text
-			const nameIdx = lineText.indexOf(def.name)
+			const nameIdx = findNameColumn(codeLines[line] ?? "", def.name)
 			if (nameIdx === -1) continue
 
 			const modifierFlags = KIND_TO_MODIFIER[def.kind] ?? []

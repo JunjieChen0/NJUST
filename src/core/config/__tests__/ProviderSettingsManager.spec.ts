@@ -856,6 +856,30 @@ describe("ProviderSettingsManager", () => {
 			expect(storedConfig.apiConfigs.retiredProvider.groqApiKey).toBe("legacy-groq-key")
 		})
 
+		it("keeps a profile and its API key when one field is invalid", async () => {
+			mockSecrets.get.mockResolvedValue(
+				JSON.stringify({
+					currentApiConfigName: "main",
+					apiConfigs: {
+						main: { id: "main-id", apiProvider: "anthropic", apiKey: "sk-test", modelTemperature: "warm" },
+					},
+				}),
+			)
+
+			const profile = await providerSettingsManager.getProfile({ name: "main" })
+
+			expect(profile).toMatchObject({ id: "main-id", apiProvider: "anthropic", apiKey: "sk-test" })
+			expect(profile.modelTemperature).toBeUndefined()
+		})
+
+		it("does not bring back saved profiles after a reset", async () => {
+			await providerSettingsManager.saveConfig("work", { apiProvider: "anthropic", apiKey: "sk-test" })
+
+			await providerSettingsManager.resetAllConfigs()
+
+			expect((await providerSettingsManager.listConfig()).map(({ name }) => name)).toEqual(["default"])
+		})
+
 		it("should sanitize invalid providers and remove non-object profiles during load", async () => {
 			const invalidConfig = {
 				currentApiConfigName: "valid",
@@ -873,6 +897,7 @@ describe("ProviderSettingsManager", () => {
 					},
 					// Incorrect type - should be completely removed
 					anotherInvalid: "not an object",
+					list: ["not an object"],
 				},
 				migrations: {
 					rateLimitSecondsMigrated: true,

@@ -93,6 +93,7 @@ export function createToolValidator<T = Record<string, unknown>>(schema: z.ZodTy
 	}
 }
 
+// The tools also check their own schema before they run; an entry here must use the same names.
 // ── Native tool schemas ───────────────────────────────────────────────
 const toolSchemas = {
 	read_file: z.object({
@@ -200,15 +201,6 @@ const toolSchemas = {
 	}),
 
 	// Additional tools migrating from manual if-checks
-	brief: z.object({
-		message: z.string().min(1, "message must not be empty").optional(),
-	}),
-
-	config: z.object({
-		key: z.string().min(1, "key must not be empty"),
-		value: z.unknown().optional(),
-	}),
-
 	generate_image: z.object({
 		path: z.string().min(1, "path must not be empty"),
 		prompt: z.string().min(1, "prompt must not be empty"),
@@ -229,17 +221,6 @@ const toolSchemas = {
 		recursive: optionalBooleanCoerced,
 	}),
 
-	lsp: z.object({
-		filePath: z.string().min(1, "filePath is required"),
-		line: z.number().int().nonnegative().optional(),
-		character: z.number().int().nonnegative().optional(),
-		symbolName: z.string().optional(),
-	}),
-
-	read_command_output: z.object({
-		command_id: z.string().min(1, "command_id must not be empty"),
-	}),
-
 	run_slash_command: z.object({
 		command: z.string().min(1, "command must not be empty"),
 		args: z.string().optional(),
@@ -247,15 +228,6 @@ const toolSchemas = {
 
 	send_message: z.object({
 		message: z.string().min(1, "message must not be empty"),
-	}),
-
-	skill: z.object({
-		skill_id: z.string().min(1, "skill_id must not be empty"),
-		args: z.record(z.string(), z.unknown()).optional(),
-	}),
-
-	sleep: z.object({
-		duration: z.union([z.number().positive(), z.string().min(1)]),
 	}),
 
 	task_create: z.object({
@@ -309,12 +281,6 @@ const toolSchemas = {
 	access_mcp_resource: z.object({
 		server_name: z.string().min(1, "server_name must not be empty"),
 		uri: z.string().min(1, "uri must not be empty"),
-	}),
-
-	notebook_edit: z.object({
-		file_path: pathSchema,
-		cell_index: optionalPositiveIntCoerced,
-		new_source: z.string().optional(),
 	}),
 
 	powershell: z.object({

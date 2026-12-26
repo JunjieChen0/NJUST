@@ -51,7 +51,11 @@ function makeEntry(remoteIp: string, createdAt: number, lastActivityAt?: number)
 	}
 }
 
-function postJson(port: number, body: string): Promise<{ status: number; body: string }> {
+function postJson(
+	port: number,
+	body: string | Buffer[],
+	headers: Record<string, string> = {},
+): Promise<{ status: number; body: string }> {
 	return new Promise((resolve, reject) => {
 		const req = http.request(
 			{
@@ -59,7 +63,7 @@ function postJson(port: number, body: string): Promise<{ status: number; body: s
 				port,
 				method: "POST",
 				path: "/mcp",
-				headers: { "Content-Type": "application/json", Authorization: `Bearer ${AUTH_TOKEN}` },
+				headers: { "Content-Type": "application/json", Authorization: `Bearer ${AUTH_TOKEN}`, ...headers },
 			},
 			(res) => {
 				const chunks: Buffer[] = []
@@ -68,8 +72,14 @@ function postJson(port: number, body: string): Promise<{ status: number; body: s
 			},
 		)
 		req.on("error", reject)
-		req.write(body)
-		req.end()
+		void (async () => {
+			// Pause between parts so that each one arrives as a separate chunk.
+			for (const part of Array.isArray(body) ? body : [body]) {
+				req.write(part)
+				await new Promise((r) => setTimeout(r, 20))
+			}
+			req.end()
+		})()
 	})
 }
 
@@ -168,6 +178,36 @@ describe("MCP Session Lifecycle", () => {
 		const resp = await postJson(port, INIT_BODY)
 		expect(resp.status).toBe(429)
 		expect(JSON.parse(resp.body).error.message).toContain("Too many sessions")
+	})
+
+	it("releases the slot when the transport rejects the initialize request", async () => {
+		// Without this Accept header the transport answers 406.
+		for (let i = 0; i <= MAX_SESSIONS_PER_IP; i++) {
+			expect((await postJson(port, INIT_BODY, { Accept: "application/json" })).status).toBe(406)
+		}
+
+		expect(getPendingSlots(server)).toBe(0)
+	})
+
+	it("answers 404 for an unknown session ID", async () => {
+		const response = await postJson(port, INIT_BODY, { "mcp-session-id": "expired" })
+
+		expect(response.status).toBe(404)
+	})
+
+	it("keeps characters intact that are split across body chunks", async () => {
+		const handleRequest = vi.fn((_req: unknown, res: http.ServerResponse, _body: unknown) => {
+			res.end("{}")
+			return Promise.resolve()
+		})
+		const entry = makeEntry("127.0.0.1", Date.now())
+		getTransports(server).set("split", { ...entry, transport: { ...entry.transport, handleRequest } } as FakeEntry)
+		const body = Buffer.from(JSON.stringify({ content: "仓颉" }))
+		const middle = body.indexOf(Buffer.from("仓")) + 1
+
+		await postJson(port, [body.subarray(0, middle), body.subarray(middle)], { "mcp-session-id": "split" })
+
+		expect(handleRequest.mock.calls[0]![2]).toEqual({ content: "仓颉" })
 	})
 
 	it("reclaims idle sessions after IDLE_TTL_MS and deletes them", async () => {

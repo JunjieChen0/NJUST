@@ -77,6 +77,7 @@ export function ImageViewer({
 			vscode.postMessage({
 				type: "saveImage",
 				dataUri: imageUri,
+				text: imagePath,
 			})
 		} catch (error) {
 			console.error("Error saving image:", error)

@@ -98,6 +98,7 @@ import {
 	getProviderProfileEntriesWithProvider,
 	getProviderProfileEntryWithProvider,
 	handleModeSwitchWithProvider,
+	restoreHistoryModeAndProfileWithProvider,
 	hasProviderProfileEntryWithProvider,
 	upsertProviderProfileWithProvider,
 } from "./ClineProviderModeSync"
@@ -588,19 +589,14 @@ export class ClineProvider
 		return handleModeSwitchWithProvider(this, newMode)
 	}
 
-	// Provider Profile Management
+	/** Applies the mode and provider profile a task used, for example when it continues after a subtask. */
+	public async restoreTaskModeAndProfile(historyItem: Pick<HistoryItem, "id" | "mode" | "apiConfigName">) {
+		await restoreHistoryModeAndProfileWithProvider(this, historyItem, process.env.NJUST_AI_CLI_RUNTIME === "1")
+		await this.postStateToWebview()
+	}
 
 	// Provider Profile Management
 
-	/**
-	 * Updates the current task's API handler.
-	 * Rebuilds when:
-	 * - provider or model changes, OR
-	 * - explicitly forced (e.g., user-initiated profile switch/save to apply changed settings like headers/baseUrl/tier).
-	 * Always synchronizes task.apiConfiguration with latest provider settings.
-	 * @param providerSettings The new provider settings to apply
-	 * @param options.forceRebuild Force rebuilding the API handler regardless of provider/model equality
-	 */
 	getProviderProfileEntries(): ProviderSettingsEntry[] {
 		return getProviderProfileEntriesWithProvider(this)
 	}

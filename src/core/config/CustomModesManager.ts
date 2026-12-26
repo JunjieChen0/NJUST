@@ -65,8 +65,7 @@ export class CustomModesManager {
 	private static readonly cacheTTL = 10_000
 
 	private disposables: vscode.Disposable[] = []
-	private isWriting = false
-	private writeQueue: Array<() => Promise<void>> = []
+	private pendingWrites: Promise<void> = Promise.resolve()
 	private cachedModes: ModeConfig[] | null = null
 	private cachedAt: number = 0
 
@@ -79,32 +78,14 @@ export class CustomModesManager {
 		})
 	}
 
-	private async queueWrite(operation: () => Promise<void>): Promise<void> {
-		this.writeQueue.push(operation)
-
-		if (!this.isWriting) {
-			await this.processWriteQueue()
-		}
-	}
-
-	private async processWriteQueue(): Promise<void> {
-		if (this.isWriting || this.writeQueue.length === 0) {
-			return
-		}
-
-		this.isWriting = true
-
-		try {
-			while (this.writeQueue.length > 0) {
-				const operation = this.writeQueue.shift()
-
-				if (operation) {
-					await operation()
-				}
-			}
-		} finally {
-			this.isWriting = false
-		}
+	/** Runs the operation after all earlier writes and settles with its result. */
+	private queueWrite(operation: () => Promise<void>): Promise<void> {
+		const run = this.pendingWrites.then(operation)
+		// The caller receives the error; the queue only waits for the operation to settle.
+		this.pendingWrites = run.catch((error) => {
+			logger.debug("CustomModesManager", "Queued write failed", error)
+		})
+		return run
 	}
 
 	private async getWorkspaceRoomodes(): Promise<string | undefined> {
@@ -158,41 +139,37 @@ export class CustomModesManager {
 		})
 	}
 
+	/** Parses a modes file; throws if it is neither valid YAML nor, for .roomodes, valid JSON. */
+	private parseYaml(content: string, filePath: string): unknown {
+		try {
+			// Ensure we never return null or undefined
+			return yaml.parse(this.cleanInvisibleCharacters(stripBom(content))) ?? {}
+		} catch (yamlError) {
+			if (!filePath.endsWith(ROOMODES_FILENAME)) throw yamlError
+			try {
+				// Try parsing the original content as JSON (not the cleaned content)
+				return JSON.parse(content)
+			} catch {
+				throw yamlError // JSON also failed, report the original YAML error
+			}
+		}
+	}
+
 	/**
-	 * Parse YAML content with enhanced error handling and preprocessing
+	 * Parses a modes file for reading: reports invalid content and returns an empty object.
 	 */
 	private parseYamlSafely(content: string, filePath: string): unknown {
-		// Clean the content
-		let cleanedContent = stripBom(content)
-		cleanedContent = this.cleanInvisibleCharacters(cleanedContent)
-
 		try {
-			const parsed = yaml.parse(cleanedContent)
-			// Ensure we never return null or undefined
-			return parsed ?? {}
+			return this.parseYaml(content, filePath)
 		} catch (yamlError) {
-			// For .roomodes files, try JSON as fallback
-			if (filePath.endsWith(ROOMODES_FILENAME)) {
-				try {
-					// Try parsing the original content as JSON (not the cleaned content)
-					return JSON.parse(content)
-				} catch {
-					// JSON also failed, show the original YAML error
-					const errorMsg = getErrorMessage(yamlError)
-					logger.error("CustomModesManager", `Failed to parse YAML from ${filePath}:`, errorMsg)
-
-					const lineMatch = errorMsg.match(/at line (\d+)/)
-					const line = lineMatch ? lineMatch[1] : "unknown"
-					vscode.window.showErrorMessage(t("common:customModes.errors.yamlParseError", { line }))
-
-					// Return empty object to prevent duplicate error handling
-					return {}
-				}
-			}
-
-			// For non-.roomodes files, just log and return empty object
 			const errorMsg = getErrorMessage(yamlError)
 			logger.error("CustomModesManager", `Failed to parse YAML from ${filePath}:`, errorMsg)
+
+			if (filePath.endsWith(ROOMODES_FILENAME)) {
+				const lineMatch = errorMsg.match(/at line (\d+)/)
+				const line = lineMatch ? lineMatch[1] : "unknown"
+				vscode.window.showErrorMessage(t("common:customModes.errors.yamlParseError", { line }))
+			}
 			return {}
 		}
 	}
@@ -274,7 +251,12 @@ export class CustomModesManager {
 		const fileExists = await fileExistsAtPath(filePath)
 
 		if (!fileExists) {
-			await this.queueWrite(() => fs.writeFile(filePath, yaml.stringify({ customModes: [] }, { lineWidth: 0 })))
+			try {
+				await fs.writeFile(filePath, yaml.stringify({ customModes: [] }, { lineWidth: 0 }), { flag: "wx" })
+			} catch (error) {
+				// Another call may have created it in the meantime.
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+			}
 		}
 
 		return filePath
@@ -494,29 +476,31 @@ export class CustomModesManager {
 	}
 
 	private async updateModesInFile(filePath: string, operation: (modes: ModeConfig[]) => ModeConfig[]): Promise<void> {
-		let content = "{}"
+		let content = ""
 
 		try {
 			content = await fs.readFile(filePath, "utf-8")
-		} catch {
-			// File might not exist yet.
-			content = yaml.stringify({ customModes: [] }, { lineWidth: 0 })
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code
+			if (code && code !== "ENOENT") throw error
+			// The file does not exist yet.
 		}
 
-		type ParsedModesFile = { customModes?: ModeConfig[] } & Record<string, unknown>
-
-		let settings: ParsedModesFile
-
+		// Never write over a file that cannot be parsed: that would drop all modes in it.
+		let settings: { customModes?: ModeConfig[] } & Record<string, unknown>
 		try {
-			settings = this.parseYamlSafely(content, filePath) as ParsedModesFile
-		} catch {
-			// Error already logged in parseYamlSafely
-			settings = { customModes: [] }
-		}
-
-		// Ensure settings is an object and has customModes property
-		if (!settings || typeof settings !== "object") {
-			settings = { customModes: [] }
+			const parsed = this.parseYaml(content, filePath)
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+				throw new Error("customModes is missing")
+			}
+			settings = parsed as typeof settings
+			if ((settings.customModes ?? null) !== null && !Array.isArray(settings.customModes)) {
+				throw new Error("customModes is not a list")
+			}
+		} catch (error) {
+			throw new Error(
+				t("common:customModes.errors.fileInvalid", { file: filePath, error: getErrorMessage(error) }),
+			)
 		}
 		if (!settings.customModes) {
 			settings.customModes = []

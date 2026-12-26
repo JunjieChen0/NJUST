@@ -1,8 +1,29 @@
 import * as vscode from "vscode"
-import { CangjieSymbolIndex } from "./CangjieSymbolIndex"
-import type { SymbolEntry } from "./CangjieSymbolIndex"
+import type { CangjieSymbolIndex, SymbolEntry } from "./CangjieSymbolIndex"
 
 const TYPE_KINDS = new Set(["class", "struct", "interface", "enum", "extend", "type_alias"])
+
+/** Remove `<...>` type arguments, which can contain `->`, but keep the `<:` that starts the list of supertypes. */
+function withoutTypeArguments(text: string): string {
+	let depth = 0
+	let result = ""
+	for (let i = 0; i < text.length; i++) {
+		if (text[i] === "<" && text[i + 1] !== ":") depth++
+		else if (text[i] === ">" && text[i - 1] !== "-" && depth > 0) depth--
+		else if (depth === 0) result += text[i]
+	}
+	return result
+}
+
+/** Simple names after `<:` in a declaration header such as `class A<T> <: B & c.D<T> where T <: E`. */
+function supertypeNames(signature: string): string[] {
+	const [header = ""] = withoutTypeArguments(signature).split(/\bwhere\b/)
+	const list = header.match(/<:\s*(.*?)(?:\{|$)/s)?.[1] ?? ""
+	return list
+		.split("&")
+		.map((name) => name.trim().split(".").pop()!)
+		.filter((name) => /^\w+$/.test(name))
+}
 
 export class CangjieTypeHierarchyProvider implements vscode.TypeHierarchyProvider {
 	constructor(private readonly index: CangjieSymbolIndex) {}
@@ -13,72 +34,44 @@ export class CangjieTypeHierarchyProvider implements vscode.TypeHierarchyProvide
 		position: vscode.Position,
 		_token: vscode.CancellationToken,
 	): Promise<vscode.TypeHierarchyItem[]> {
-		const sym = this.index.findEnclosingSymbol(document.uri.fsPath, position.line)
-		if (!sym || !TYPE_KINDS.has(sym.kind)) return []
+		const wordRange = document.getWordRangeAtPosition(position)
+		const named = wordRange ? this.findTypes(document.getText(wordRange), document.uri) : []
+		if (named.length > 0) return named.map((sym) => this.symbolToItem(sym))
 
-		return [this.symbolToItem(sym)]
+		const sym = this.index.findEnclosingSymbol(document.uri.fsPath, position.line)
+		return sym && TYPE_KINDS.has(sym.kind) ? [this.symbolToItem(sym)] : []
 	}
 
+	// eslint-disable-next-line @typescript-eslint/require-await
 	async provideTypeHierarchySupertypes(
 		item: vscode.TypeHierarchyItem,
 		_token: vscode.CancellationToken,
 	): Promise<vscode.TypeHierarchyItem[]> {
-		try {
-			const fs = await import("fs")
-			const content = fs.readFileSync(item.uri.fsPath, "utf-8")
-			const lines = content.split("\n")
-			const startLine = item.range.start.line
-			// Look at the declaration line and next few for extends/implements patterns
-			const searchLines = lines.slice(startLine, Math.min(startLine + 8, lines.length)).join(" ")
-
-			// Match: class Foo <: Bar, extend Type <: Base, enum E <: Int, etc.
-			const superMatch = searchLines.match(/(?:<:|extends|where)\s+(\w[\w.]*)/g)
-			if (!superMatch) return []
-
-			const items: vscode.TypeHierarchyItem[] = []
-			for (const m of superMatch) {
-				const name = m
-					.replace(/^(?:<:|extends|where)\s+/, "")
-					.split(".")
-					.pop()!
-				const defs = this.index.findDefinitions(name)
-				for (const def of defs) {
-					if (!TYPE_KINDS.has(def.kind)) continue
-					items.push(this.symbolToItem(def))
-				}
-			}
-			return items
-		} catch {
-			return []
-		}
+		const declarations = this.index
+			.getSymbolsByFile(item.uri.fsPath)
+			.filter(
+				(sym) => TYPE_KINDS.has(sym.kind) && sym.name === item.name && sym.startLine === item.range.start.line,
+			)
+		const names = new Set(declarations.flatMap((sym) => supertypeNames(sym.signature)))
+		return [...names].flatMap((name) => this.findTypes(name, item.uri)).map((sym) => this.symbolToItem(sym))
 	}
 
+	// eslint-disable-next-line @typescript-eslint/require-await
 	async provideTypeHierarchySubtypes(
 		item: vscode.TypeHierarchyItem,
 		_token: vscode.CancellationToken,
 	): Promise<vscode.TypeHierarchyItem[]> {
-		// Use reverse dependency cache: files that import/depend on this type's file
-		const reverseDeps = this.index.getReverseDependencies(item.uri.fsPath)
-		const items: vscode.TypeHierarchyItem[] = []
+		return this.index
+			.getAllSymbols(item.uri)
+			.filter((sym) => TYPE_KINDS.has(sym.kind) && supertypeNames(sym.signature).includes(item.name))
+			.map((sym) => this.symbolToItem(sym))
+	}
 
-		for (const depFile of reverseDeps) {
-			try {
-				const fs = await import("fs")
-				const content = fs.readFileSync(depFile, "utf-8")
-				// Check if this file extends/implements the target type
-				if (content.includes(`<: ${item.name}`) || content.includes(`extends ${item.name}`)) {
-					const syms = this.index.getSymbolsByFile(depFile)
-					for (const sym of syms) {
-						if (!TYPE_KINDS.has(sym.kind)) continue
-						items.push(this.symbolToItem(sym))
-					}
-				}
-			} catch {
-				continue
-			}
-		}
-
-		return items
+	/** An `extend` adds to a type declared elsewhere, so it does not define the name. */
+	private findTypes(name: string, scope: vscode.Uri): SymbolEntry[] {
+		return this.index
+			.findDefinitions(name, scope)
+			.filter((sym) => TYPE_KINDS.has(sym.kind) && sym.kind !== "extend")
 	}
 
 	private symbolToItem(sym: SymbolEntry): vscode.TypeHierarchyItem {
@@ -92,7 +85,7 @@ export class CangjieTypeHierarchyProvider implements vscode.TypeHierarchyProvide
 			name: sym.name,
 			detail: sym.signature ?? sym.kind,
 			uri: vscode.Uri.file(sym.filePath),
-			range: new vscode.Range(sym.startLine, 0, sym.endLine, 0),
+			range: new vscode.Range(sym.startLine, 0, sym.endLine + 1, 0),
 			selectionRange: new vscode.Range(sym.startLine, 0, sym.startLine, sym.name.length),
 		}
 	}

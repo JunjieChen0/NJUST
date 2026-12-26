@@ -5,6 +5,7 @@ import type { FallbackConfig, ModelFallbackManager } from "@njust-ai/core/task"
 
 import { logger } from "../shared/logger"
 import type { ApiStream, ApiStreamChunk } from "./transform/stream"
+import type { CollectedThinkingBlock } from "./transform/anthropic-stream"
 import type { ApiHandler, ApiHandlerCreateMessageMetadata, SingleCompletionHandler } from "./types"
 
 /** Event emitted when consecutive failures switch models or exhaust the fallback chain. */
@@ -52,6 +53,8 @@ function hasCompletePrompt(handler: ApiHandler): handler is ApiHandler & SingleC
 
 export class FallbackApiHandler implements ApiHandler {
 	public readonly fallbackManager: ModelFallbackManager
+	/** The handler that produced the last response, which also holds the reasoning of that response. */
+	private lastHandler: ApiHandler | undefined
 
 	constructor(
 		private primaryHandler: ApiHandler,
@@ -71,7 +74,9 @@ export class FallbackApiHandler implements ApiHandler {
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		return this.wrapStream(this.activeHandler.createMessage(systemPrompt, messages, metadata), metadata)
+		const handler = this.activeHandler
+		this.lastHandler = handler
+		return this.wrapStream(handler.createMessage(systemPrompt, messages, metadata), metadata)
 	}
 
 	private async *wrapStream(stream: ApiStream, metadata?: ApiHandlerCreateMessageMetadata): ApiStream {
@@ -134,6 +139,38 @@ export class FallbackApiHandler implements ApiHandler {
 
 	async prepareModel(signal?: AbortSignal): Promise<void> {
 		await this.activeHandler.prepareModel?.(signal)
+	}
+
+	replaysThinkingBlocks(): boolean {
+		return this.activeHandler.replaysThinkingBlocks?.() ?? false
+	}
+
+	acceptsEncryptedReasoning(): boolean {
+		return "getEncryptedContent" in this.activeHandler
+	}
+
+	getThinkingBlocks(): CollectedThinkingBlock[] {
+		return this.lastHandler?.getThinkingBlocks?.() ?? []
+	}
+
+	getEncryptedContent(): { encrypted_content: string; id?: string } | undefined {
+		return this.lastHandler?.getEncryptedContent?.()
+	}
+
+	getResponseId(): string | undefined {
+		return this.lastHandler?.getResponseId?.()
+	}
+
+	getThoughtSignature(): string | undefined {
+		return this.lastHandler?.getThoughtSignature?.()
+	}
+
+	getSummary(): unknown[] | undefined {
+		return this.lastHandler?.getSummary?.()
+	}
+
+	getReasoningDetails(): unknown[] | undefined {
+		return this.lastHandler?.getReasoningDetails?.()
 	}
 
 	countTokens(content: Array<Anthropic.Messages.ContentBlockParam>): Promise<number> {

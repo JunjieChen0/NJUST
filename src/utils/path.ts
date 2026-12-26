@@ -98,7 +98,11 @@ export function getReadablePath(cwd: string, relPath?: string): string {
 	} else {
 		// show the relative path to the cwd
 		const normalizedRelPath = path.relative(cwd, absolutePath)
-		if (absolutePath.includes(cwd)) {
+		const isOutside =
+			normalizedRelPath === ".." ||
+			normalizedRelPath.startsWith(".." + path.sep) ||
+			path.isAbsolute(normalizedRelPath)
+		if (!isOutside) {
 			return normalizedRelPath.toPosix()
 		} else {
 			// we are outside the cwd, so show the absolute path (useful for when cline passes in '../../' for example)

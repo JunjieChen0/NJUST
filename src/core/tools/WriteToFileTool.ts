@@ -144,15 +144,23 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 			}
 		}
 
-		if (newContent.startsWith("```")) {
-			newContent = newContent.split("\n").slice(1).join("\n")
+		// Some models wrap the whole file in a code fence. In Markdown the fences are content.
+		if (!/\.(?:md|mdx|markdown)$/i.test(relPath)) {
+			if (newContent.startsWith("```")) {
+				newContent = newContent.split("\n").slice(1).join("\n")
+			}
+
+			if (newContent.endsWith("```")) {
+				newContent = newContent.split("\n").slice(0, -1).join("\n")
+			}
 		}
 
-		if (newContent.endsWith("```")) {
-			newContent = newContent.split("\n").slice(0, -1).join("\n")
+		if (everyLineHasLineNumbers(newContent)) {
+			newContent = stripLineNumbers(newContent)
 		}
 
-		if (!task.api.getModel().id.includes("claude")) {
+		// Some models escape the whole file. If it has plain angle brackets, its entities are content.
+		if (!task.api.getModel().id.includes("claude") && !/[<>]/.test(newContent)) {
 			newContent = unescapeHtmlEntities(newContent)
 		}
 
@@ -285,10 +293,7 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 					await task.diffViewProvider.open(relPath)
 				}
 
-				await task.diffViewProvider.update(
-					everyLineHasLineNumbers(newContent) ? stripLineNumbers(newContent) : newContent,
-					true,
-				)
+				await task.diffViewProvider.update(newContent, true)
 
 				await delay(300)
 				task.diffViewProvider.scrollToFirstDiff()

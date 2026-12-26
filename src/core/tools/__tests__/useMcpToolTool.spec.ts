@@ -3,6 +3,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 import { useMcpToolTool } from "../UseMcpToolTool"
+import type { ToolCallbacks } from "../BaseTool"
+import { asMock } from "../../../__tests__/helpers/asMock"
+import { buildMcpToolName, parseMcpToolName } from "../../../utils/mcp-name"
 import { Task } from "../../task/Task"
 import { ToolUse } from "../../../shared/tools"
 
@@ -581,6 +584,64 @@ describe("useMcpToolTool", () => {
 
 			// The original tool name (with hyphens) should be passed to callTool
 			expect(callToolMock).toHaveBeenCalledWith("test-server", "get-user-profile", {})
+		})
+
+		it.each([
+			["removed special characters", "db.query"],
+			["a shortened name", `create_${"very_".repeat(12)}long_name`],
+		])("finds a tool that the model knows by a name with %s", async (_case, original) => {
+			const callTool = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "ok" }] })
+			mockProviderRef.deref.mockReturnValue({
+				getMcpHub: () => ({
+					callTool,
+					getAllServers: () => [
+						{ name: "srv", source: "global", tools: [{ name: "other" }] },
+						{ name: "srv", source: "project", tools: [{ name: "other" }, { name: original }] },
+					],
+				}),
+				postMessageToWebview: vi.fn(),
+			})
+			const { serverName, toolName } = parseMcpToolName(buildMcpToolName("srv", original))!
+			expect(toolName).not.toBe(original)
+
+			await useMcpToolTool.execute(
+				{ server_name: serverName, tool_name: toolName, arguments: {} },
+				asMock<Task>(mockTask),
+				asMock<ToolCallbacks>({
+					askApproval: mockAskApproval,
+					handleError: mockHandleError,
+					pushToolResult: mockPushToolResult,
+				}),
+			)
+
+			expect(callTool).toHaveBeenCalledWith("srv", original, {})
+		})
+
+		it.each([
+			["cut off", "a".repeat(50), "delete_table_temp", ["delete_table_permanently"]],
+			["the end of a long server name", "a".repeat(70), "a", ["delete_table_permanently"]],
+			["shared by two tools", "srv", "dbquery", ["db.query", "db:query"]],
+		])("runs nothing when the shortened name is %s", async (_case, serverName, toolName, names) => {
+			const callTool = vi.fn()
+			mockProviderRef.deref.mockReturnValue({
+				getMcpHub: () => ({
+					callTool,
+					getAllServers: () => [{ name: serverName, tools: names.map((name) => ({ name })) }],
+				}),
+				postMessageToWebview: vi.fn(),
+			})
+
+			await useMcpToolTool.execute(
+				{ server_name: serverName, tool_name: toolName, arguments: {} },
+				asMock<Task>(mockTask),
+				asMock<ToolCallbacks>({
+					askApproval: mockAskApproval,
+					handleError: mockHandleError,
+					pushToolResult: mockPushToolResult,
+				}),
+			)
+
+			expect(callTool).not.toHaveBeenCalled()
 		})
 	})
 

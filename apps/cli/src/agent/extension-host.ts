@@ -37,6 +37,7 @@ import { ExtensionClient } from "./extension-client.js"
 import { OutputManager } from "./output-manager.js"
 import { PromptManager } from "./prompt-manager.js"
 import { AskDispatcher } from "./ask-dispatcher.js"
+import { getTaskFailure, isUnattendedRetryAsk } from "./task-failure.js"
 
 // Pre-configured logger for CLI message activity debugging.
 const cliLogger = new DebugLogger("CLI")
@@ -95,6 +96,11 @@ export interface ExtensionHostOptions {
 	 * Use this when running in TUI mode where Ink controls the terminal.
 	 */
 	disableOutput?: boolean
+	/**
+	 * When true, answer asks without printing or prompting even though output is disabled.
+	 * Use this for one-shot JSON runs, where neither a TUI nor a stdin stream can answer.
+	 */
+	answerAsksSilently?: boolean
 	/**
 	 * When true, don't suppress node warnings and console output since we're
 	 * running in an integration test and we want to see the output.
@@ -218,7 +224,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			nonInteractive: options.nonInteractive,
 			allowProtectedWrite: options.allowProtectedWrite,
 			exitOnError: options.exitOnError,
-			disabled: options.disableOutput, // TUI mode handles asks directly.
+			disabled: options.disableOutput && !options.answerAsksSilently, // TUI mode handles asks directly.
+			silent: options.answerAsksSilently,
 		})
 
 		// Wire up client events.
@@ -256,6 +263,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				}
 			: {
 					autoApprovalEnabled: false,
+					// The settings are stored, so the last run without a person could have left it on.
+					unattendedMode: false,
 					...baseSettings,
 				}
 
@@ -505,26 +514,17 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			}
 
 			const messageHandler = (msg: ClineMessage) => {
+				const failure = getTaskFailure(msg, this.options)
+				if (!failure) return
+				// Structured output disables AskDispatcher; still release the backend ask.
 				if (
-					msg.partial &&
-					!(this.options.exitOnError && msg.type === "say" && msg.say === "api_req_retry_delayed")
+					isUnattendedRetryAsk(msg, this.options) &&
+					this.options.disableOutput &&
+					!this.options.answerAsksSilently
 				)
-					return
-				const manualRetry =
-					msg.type === "ask" &&
-					msg.ask === "api_req_failed" &&
-					(this.options.nonInteractive || this.options.exitOnError)
-				const terminalError =
-					msg.type === "say" && msg.say === "error" && msg.text?.startsWith("Task ended unexpectedly:")
-				const exitOnRetry =
-					this.options.exitOnError && msg.type === "say" && msg.say === "api_req_retry_delayed"
-				if (manualRetry || terminalError || exitOnRetry) {
-					// Structured output disables AskDispatcher; still release the backend ask.
-					if (manualRetry && this.options.disableOutput)
-						this.sendToExtension({ type: "askResponse", askResponse: "noButtonClicked" })
-					cleanup()
-					reject(new Error(msg.text?.split("\n")[0] || "API request failed"))
-				}
+					this.sendToExtension({ type: "askResponse", askResponse: "noButtonClicked" })
+				cleanup()
+				reject(failure)
 			}
 			this.client.on("message", messageHandler)
 			this.client.on("messageUpdated", messageHandler)

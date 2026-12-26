@@ -1,7 +1,7 @@
 import fs from "fs/promises"
 import * as path from "path"
 import { Dirent } from "fs"
-import matter from "gray-matter"
+import { parseFrontmatter } from "../../utils/frontmatter"
 import { getGlobalRooDirectory, getProjectRooDirectoryForCwd } from "../njust-ai-config"
 import { getBuiltInCommands, getBuiltInCommand } from "./built-in-commands"
 import { logger } from "../../shared/logger"
@@ -18,6 +18,10 @@ export interface Command {
 	content: string
 	source: "global" | "project" | "built-in"
 	filePath: string
+	/** The link in the commands folder when `filePath` is the file it points to */
+	linkPath?: string
+	/** The commands folder is or contains a link to the folder of the file, so nothing belongs to this command alone */
+	isInLinkedFolder?: boolean
 	description?: string
 	argumentHint?: string
 	mode?: string
@@ -31,12 +35,20 @@ interface CommandFileInfo {
 	originalPath: string
 	/** Resolved path (target of symlink if symlinked, otherwise the file path) */
 	resolvedPath: string
+	isInLinkedFolder: boolean
 }
 
 /**
  * Recursively resolve a symbolic link and collect command file info
+ * `originalPath` is the first link when a link points to another one.
  */
-async function resolveCommandSymLink(symlinkPath: string, fileInfo: CommandFileInfo[], depth: number): Promise<void> {
+async function resolveCommandSymLink(
+	symlinkPath: string,
+	fileInfo: CommandFileInfo[],
+	depth: number,
+	isInLinkedFolder: boolean,
+	originalPath = symlinkPath,
+): Promise<void> {
 	// Avoid cyclic symlinks
 	if (depth > MAX_DEPTH) {
 		return
@@ -53,19 +65,19 @@ async function resolveCommandSymLink(symlinkPath: string, fileInfo: CommandFileI
 			// Only include markdown files
 			if (isMarkdownFile(resolvedTarget)) {
 				// For symlinks to files, store the symlink path as original and target as resolved
-				fileInfo.push({ originalPath: symlinkPath, resolvedPath: resolvedTarget })
+				fileInfo.push({ originalPath, resolvedPath: resolvedTarget, isInLinkedFolder })
 			}
 		} else if (stats.isDirectory()) {
 			// Read the target directory and process its entries
 			const entries = await fs.readdir(resolvedTarget, { withFileTypes: true })
 			const directoryPromises: Promise<void>[] = []
 			for (const entry of entries) {
-				directoryPromises.push(resolveCommandDirectoryEntry(entry, resolvedTarget, fileInfo, depth + 1))
+				directoryPromises.push(resolveCommandDirectoryEntry(entry, resolvedTarget, fileInfo, depth + 1, true))
 			}
 			await Promise.all(directoryPromises)
 		} else if (stats.isSymbolicLink()) {
 			// Handle nested symlinks
-			await resolveCommandSymLink(resolvedTarget, fileInfo, depth + 1)
+			await resolveCommandSymLink(resolvedTarget, fileInfo, depth + 1, isInLinkedFolder, originalPath)
 		}
 	} catch {
 		// intentionally ignored: invalid symlinks skipped
@@ -80,6 +92,7 @@ async function resolveCommandDirectoryEntry(
 	dirPath: string,
 	fileInfo: CommandFileInfo[],
 	depth: number,
+	isInLinkedFolder: boolean,
 ): Promise<void> {
 	// Avoid cyclic symlinks
 	if (depth > MAX_DEPTH) {
@@ -91,11 +104,11 @@ async function resolveCommandDirectoryEntry(
 		// Only include markdown files
 		if (isMarkdownFile(entry.name)) {
 			// Regular file - both original and resolved paths are the same
-			fileInfo.push({ originalPath: fullPath, resolvedPath: fullPath })
+			fileInfo.push({ originalPath: fullPath, resolvedPath: fullPath, isInLinkedFolder })
 		}
 	} else if (entry.isSymbolicLink()) {
 		// Await the resolution of the symbolic link
-		await resolveCommandSymLink(fullPath, fileInfo, depth + 1)
+		await resolveCommandSymLink(fullPath, fileInfo, depth + 1, isInLinkedFolder)
 	}
 }
 
@@ -180,6 +193,9 @@ async function tryLoadCommand(
 	name: string,
 	source: "global" | "project",
 ): Promise<Command | undefined> {
+	// The name can come from the model and must not lead out of the directory.
+	if (/[\\/]/.test(name)) return undefined
+
 	try {
 		const stats = await fs.stat(dirPath)
 		if (!stats.isDirectory()) {
@@ -223,8 +239,8 @@ async function tryLoadCommand(
 		let commandContent: string
 
 		try {
-			// Try to parse frontmatter with gray-matter
-			parsed = matter(content)
+			// Try to parse frontmatter
+			parsed = parseFrontmatter(content)
 			description =
 				typeof parsed.data.description === "string" && parsed.data.description.trim()
 					? parsed.data.description.trim()
@@ -280,6 +296,7 @@ async function scanCommandDirectory(
 			return
 		}
 
+		const isLinkedFolder = (await fs.lstat(dirPath)).isSymbolicLink()
 		const entries = await fs.readdir(dirPath, { withFileTypes: true })
 
 		// Collect all command files, including those from symlinks
@@ -287,14 +304,14 @@ async function scanCommandDirectory(
 		const initialPromises: Promise<void>[] = []
 
 		for (const entry of entries) {
-			initialPromises.push(resolveCommandDirectoryEntry(entry, dirPath, fileInfo, 0))
+			initialPromises.push(resolveCommandDirectoryEntry(entry, dirPath, fileInfo, 0, isLinkedFolder))
 		}
 
 		// Wait for all files to be resolved
 		await Promise.all(initialPromises)
 
 		// Process each collected file
-		for (const { originalPath, resolvedPath } of fileInfo) {
+		for (const { originalPath, resolvedPath, isInLinkedFolder } of fileInfo) {
 			// Command name comes from the original path (symlink name if symlinked)
 			const commandName = getCommandNameFromFile(path.basename(originalPath))
 
@@ -308,8 +325,8 @@ async function scanCommandDirectory(
 				let commandContent: string
 
 				try {
-					// Try to parse frontmatter with gray-matter
-					parsed = matter(content)
+					// Try to parse frontmatter
+					parsed = parseFrontmatter(content)
 					description =
 						typeof parsed.data.description === "string" && parsed.data.description.trim()
 							? parsed.data.description.trim()
@@ -331,18 +348,18 @@ async function scanCommandDirectory(
 					commandContent = content.trim()
 				}
 
-				// Project commands override global ones
-				if (source === "project" || !commands.has(commandName)) {
-					commands.set(commandName, {
-						name: commandName,
-						content: commandContent,
-						source,
-						filePath: resolvedPath,
-						description,
-						argumentHint,
-						mode,
-					})
-				}
+				// Directories are scanned from the lowest to the highest priority.
+				commands.set(commandName, {
+					name: commandName,
+					content: commandContent,
+					source,
+					filePath: resolvedPath,
+					...(originalPath !== resolvedPath && { linkPath: originalPath }),
+					...(isInLinkedFolder && { isInLinkedFolder }),
+					description,
+					argumentHint,
+					mode,
+				})
 			} catch (error) {
 				logger.warn("Commands", `Failed to read command file ${resolvedPath}:`, error)
 				TelemetryService.reportError(error, TelemetryEventName.UTILITY_ERROR)

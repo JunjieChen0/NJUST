@@ -190,8 +190,10 @@ export interface ModelCatalogStatus {
 }
 
 export const unknownCatalogModelInfo: ModelInfo = {
-	contextWindow: 16_384,
-	maxTokens: 1024,
+	// The system prompt and the tools alone need about 13,000 tokens. With a small window the task would
+	// condense its context after every request and forget what it did; a real limit is noticed by its error.
+	contextWindow: 128_000,
+	maxTokens: 8192,
 	supportsPromptCache: false,
 	metadataSource: "estimated",
 	estimatedFields: ["contextWindow", "maxTokens", "supportsPromptCache"],

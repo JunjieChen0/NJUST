@@ -109,6 +109,7 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 			return
 		}
 
+		let isOutdated = false
 		const processHunks = async () => {
 			const processed: Hunk[] = []
 
@@ -134,10 +135,14 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 				}
 			}
 
-			setProcessedHunks(processed)
+			// Highlighting of an earlier diff may finish last; it must not replace the current one
+			if (!isOutdated) setProcessedHunks(processed)
 		}
 
 		processHunks()
+		return () => {
+			isOutdated = true
+		}
 	}, [hunks, shouldHighlight, normalizedLang, isLightTheme, filePath])
 
 	// Render helper that uses precomputed highlighting

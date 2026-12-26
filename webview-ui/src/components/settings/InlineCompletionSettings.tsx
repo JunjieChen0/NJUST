@@ -6,6 +6,8 @@ import { useAppTranslation } from "@/i18n/TranslationContext"
 import { vscode } from "@/utils/vscode"
 import { VSCodeCheckbox, VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
 
+import { FormattedTextField, type InputFormatter } from "../common/FormattedTextField"
+
 import { SetCachedStateField } from "./types"
 import { SectionHeader } from "./SectionHeader"
 import { Section } from "./Section"
@@ -26,13 +28,15 @@ type InlineCompletionSettingsProps = HTMLAttributes<HTMLDivElement> & {
 	>
 }
 
-function clampDelay(ms: number): number {
-	return Math.min(2000, Math.max(100, Math.round(ms)))
-}
+/** Keeps what the user is typing in the field and limits only the stored value. */
+const createRangeFormatter = (min: number, max: number): InputFormatter<number> => ({
+	parse: (input) => (input ? Math.min(max, Math.max(min, parseInt(input, 10))) : undefined),
+	format: (value) => String(value ?? ""),
+	filter: (input) => input.replace(/[^0-9]/g, ""),
+})
 
-function clampLines(n: number): number {
-	return Math.min(50, Math.max(1, Math.round(n)))
-}
+const delayFormatter = createRangeFormatter(100, 2000)
+const maxLinesFormatter = createRangeFormatter(1, 50)
 
 export const InlineCompletionSettings = ({
 	inlineCompletionEnabled = true,
@@ -71,15 +75,18 @@ export const InlineCompletionSettings = ({
 							section="inlineCompletion"
 							label={t("settings:inlineCompletion.triggerDelayMs.label")}
 							className="mt-4">
-							<label className="block font-medium mb-1">{t("settings:inlineCompletion.triggerDelayMs.label")}</label>
-							<VSCodeTextField
-								value={String(inlineCompletionTriggerDelayMs)}
-								onInput={(e: any) => {
-									const v = parseInt(e.target.value, 10)
-									if (!Number.isFinite(v)) return
-									setCachedStateField("inlineCompletionTriggerDelayMs", clampDelay(v))
+							<label className="block font-medium mb-1">
+								{t("settings:inlineCompletion.triggerDelayMs.label")}
+							</label>
+							<FormattedTextField
+								value={inlineCompletionTriggerDelayMs}
+								onValueChange={(value) => {
+									if (value !== undefined)
+										setCachedStateField("inlineCompletionTriggerDelayMs", value)
 								}}
-								className="w-full max-w-xs"
+								formatter={delayFormatter}
+								className="max-w-xs"
+								data-testid="inline-completion-delay-input"
 							/>
 							<div className="text-vscode-descriptionForeground text-sm mt-1">
 								{t("settings:inlineCompletion.triggerDelayMs.description")}
@@ -91,15 +98,17 @@ export const InlineCompletionSettings = ({
 							section="inlineCompletion"
 							label={t("settings:inlineCompletion.maxLines.label")}
 							className="mt-4">
-							<label className="block font-medium mb-1">{t("settings:inlineCompletion.maxLines.label")}</label>
-							<VSCodeTextField
-								value={String(inlineCompletionMaxLines)}
-								onInput={(e: any) => {
-									const v = parseInt(e.target.value, 10)
-									if (!Number.isFinite(v)) return
-									setCachedStateField("inlineCompletionMaxLines", clampLines(v))
+							<label className="block font-medium mb-1">
+								{t("settings:inlineCompletion.maxLines.label")}
+							</label>
+							<FormattedTextField
+								value={inlineCompletionMaxLines}
+								onValueChange={(value) => {
+									if (value !== undefined) setCachedStateField("inlineCompletionMaxLines", value)
 								}}
-								className="w-full max-w-xs"
+								formatter={maxLinesFormatter}
+								className="max-w-xs"
+								data-testid="inline-completion-max-lines-input"
 							/>
 							<div className="text-vscode-descriptionForeground text-sm mt-1">
 								{t("settings:inlineCompletion.maxLines.description")}
@@ -116,7 +125,9 @@ export const InlineCompletionSettings = ({
 								onChange={(e: any) =>
 									setCachedStateField("inlineCompletionEnableCangjieEnhanced", e.target.checked)
 								}>
-								<span className="font-medium">{t("settings:inlineCompletion.enableCangjieEnhanced.label")}</span>
+								<span className="font-medium">
+									{t("settings:inlineCompletion.enableCangjieEnhanced.label")}
+								</span>
 							</VSCodeCheckbox>
 							<div className="text-vscode-descriptionForeground text-sm mt-1">
 								{t("settings:inlineCompletion.enableCangjieEnhanced.description")}
@@ -128,10 +139,14 @@ export const InlineCompletionSettings = ({
 							section="inlineCompletion"
 							label={t("settings:inlineCompletion.triggerCommand.label")}
 							className="mt-4">
-							<label className="block font-medium mb-1">{t("settings:inlineCompletion.triggerCommand.label")}</label>
+							<label className="block font-medium mb-1">
+								{t("settings:inlineCompletion.triggerCommand.label")}
+							</label>
 							<VSCodeTextField
 								value={inlineCompletionTriggerCommand}
-								onInput={(e: any) => setCachedStateField("inlineCompletionTriggerCommand", e.target.value)}
+								onInput={(e: any) =>
+									setCachedStateField("inlineCompletionTriggerCommand", e.target.value)
+								}
 								className="w-full max-w-md"
 							/>
 							<div className="text-vscode-descriptionForeground text-sm mt-1">

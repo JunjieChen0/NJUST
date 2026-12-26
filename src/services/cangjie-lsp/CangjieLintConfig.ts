@@ -175,7 +175,9 @@ export class CangjieLintConfig implements vscode.Disposable {
 				if (ruleId) {
 					const severity = this.getEffectiveSeverity(ruleId)
 					if (severity !== undefined) {
-						return new vscode.Diagnostic(d.range, d.message, severity)
+						const adjusted = new vscode.Diagnostic(d.range, d.message, severity)
+						adjusted.source = d.source
+						return adjusted
 					}
 				}
 				return d

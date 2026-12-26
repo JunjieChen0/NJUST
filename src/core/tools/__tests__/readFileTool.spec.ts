@@ -560,6 +560,17 @@ describe("ReadFileTool", () => {
 			expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("DOCX content here"))
 		})
 
+		it("does not number extracted lines twice", async () => {
+			const callbacks = createMockCallbacks()
+			mockedExtractTextFromFile.mockResolvedValue("1 | first\n2 | second\n")
+
+			await readFileTool.execute({ path: "document.pdf" }, createMockTask() as any, callbacks)
+
+			expect(callbacks.pushToolResult).toHaveBeenCalledWith(
+				"File: document.pdf\nLines 1-2:\n1 | first\n2 | second",
+			)
+		})
+
 		it("should handle unsupported binary formats", async () => {
 			const mockTask = createMockTask()
 			const callbacks = createMockCallbacks()
@@ -660,6 +671,25 @@ describe("ReadFileTool", () => {
 			const indentCall = mockedReadWithIndentation.mock.calls[0]
 			expect(typeof indentCall[0]).toBe("string")
 			expect(indentCall[1]).toMatchObject({ anchorLine: 3 })
+		})
+
+		it("stops at an explicit limit and says how to continue", async () => {
+			const callbacks = createMockCallbacks()
+			mockedFsReadFile.mockResolvedValue(Buffer.from("1\n2\n3\n4\n5"))
+			mockedReadWithSlice.mockReturnValue({
+				content: "2 | 2\n3 | 3",
+				returnedLines: 2,
+				totalLines: 5,
+				wasTruncated: true,
+				includedRanges: [[2, 3]],
+			})
+
+			await readFileTool.execute({ path: "a.ts", offset: 2, limit: 2 }, createMockTask() as any, callbacks)
+
+			expect(mockedReadWithSlice).toHaveBeenCalledTimes(1)
+			expect(callbacks.pushToolResult).toHaveBeenCalledWith(
+				"File: a.ts\n2 | 2\n3 | 3\n\nShowing lines 2-3 of 5. To read more, use read_file with offset=4.",
+			)
 		})
 
 		it("should merge paginated slice reads in one tool invocation (single approval)", async () => {

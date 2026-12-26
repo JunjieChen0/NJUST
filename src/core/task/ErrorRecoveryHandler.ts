@@ -298,7 +298,11 @@ export class ErrorRecoveryHandler {
 		const contextPercent = contextWindow > 0 ? (100 * (contextTokens || 0)) / contextWindow : 90
 
 		if (recoveryAction === "reactive_compact_then_retry" || retryAttempt >= 1) {
-			const compacted = reactiveCompactMessages(this.task.apiConversationHistory, contextPercent)
+			const compacted = reactiveCompactMessages(
+				this.task.apiConversationHistory,
+				contextPercent,
+				this.task.taskId,
+			)
 			if (compacted !== this.task.apiConversationHistory) {
 				await this.task.overwriteApiConversationHistory(compacted)
 				// Force token usage recalculation after compaction to prevent
@@ -325,9 +329,9 @@ export class ErrorRecoveryHandler {
 		if (!hasPendingToolUses && !alreadyQueued) {
 			// Inject error tool_result placeholders for any saved tool_use blocks that
 			// lack corresponding results, preventing API protocol violations.
-			const lastAssistant = [...this.task.apiConversationHistory].reverse().find((m) => m.role === "assistant")
-			if (lastAssistant && Array.isArray(lastAssistant.content)) {
-				const orphanedToolUses = lastAssistant.content.filter((b) => b.type === "tool_use")
+			// When a later message follows the assistant message, it already holds the results.
+			if (last?.role === "assistant" && Array.isArray(last.content)) {
+				const orphanedToolUses = last.content.filter((b) => b.type === "tool_use")
 				if (orphanedToolUses.length > 0) {
 					const toolResults = orphanedToolUses.map((tu) => ({
 						type: "tool_result" as const,
@@ -350,27 +354,19 @@ export class ErrorRecoveryHandler {
 	 * Replaces image/media blocks with a text placeholder.
 	 */
 	private async stripLargeMediaFromHistory(): Promise<void> {
-		const history = this.task.apiConversationHistory
 		let modified = false
-
-		for (let i = 0; i < history.length; i++) {
-			const msg = history[i]!
-			if (Array.isArray(msg.content)) {
-				const filtered = msg.content.map((block) => {
-					const b = block as { type: string; source?: { type?: string } }
-					if (
-						b.type === "image" ||
-						b.type === "image_url" ||
-						(b.source as Record<string, unknown>)?.type === "base64"
-					) {
-						modified = true
-						return { type: "text" as const, text: "[Image removed: content too large for API]" }
-					}
-					return block
-				})
-				history[i] = { ...msg, content: filtered as typeof msg.content }
+		// Tool results can hold images as well, for example those of read_file.
+		const strip = (block: unknown): unknown => {
+			const b = block as { type: string; source?: { type?: string }; content?: unknown }
+			if (b.type === "image" || b.type === "image_url" || b.source?.type === "base64") {
+				modified = true
+				return { type: "text", text: "[Image removed: content too large for API]" }
 			}
+			return Array.isArray(b.content) ? { ...b, content: b.content.map(strip) } : block
 		}
+		const history = this.task.apiConversationHistory.map((msg) =>
+			Array.isArray(msg.content) ? { ...msg, content: msg.content.map(strip) as typeof msg.content } : msg,
+		)
 
 		if (modified) {
 			await this.task.overwriteApiConversationHistory(history)

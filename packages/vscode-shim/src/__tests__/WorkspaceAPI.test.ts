@@ -72,6 +72,16 @@ describe("WorkspaceAPI", () => {
 			expect(result).toBe(outsidePath)
 		})
 
+		it("should return original path for a sibling whose name starts like the workspace", () => {
+			const siblingPath = `${workspacePath}-old${path.sep}file.txt`
+
+			expect(workspaceAPI.asRelativePath(siblingPath)).toBe(siblingPath)
+		})
+
+		it.each(["src/index.ts", ""])("should return the relative path %j unchanged", (relativePath) => {
+			expect(workspaceAPI.asRelativePath(relativePath)).toBe(relativePath)
+		})
+
 		it("should handle empty workspace folders", () => {
 			workspaceAPI.workspaceFolders = undefined
 			const absolutePath = "/some/path/file.txt"
@@ -286,5 +296,20 @@ describe("WorkspaceAPI", () => {
 			expect(disposable).toBeDefined()
 			expect(typeof disposable.dispose).toBe("function")
 		})
+	})
+
+	it("saves all documents, which is asked for before each command", async () => {
+		await expect(workspaceAPI.saveAll(false)).resolves.toBe(true)
+	})
+
+	it("finds the workspace folder of a file", () => {
+		const folderOf = (...parts: string[]) =>
+			workspaceAPI.getWorkspaceFolder(Uri.file(path.join(workspacePath, ...parts)))?.name
+
+		expect(folderOf("src", "a.ts")).toBe("workspace")
+		expect(folderOf()).toBe("workspace")
+		expect(folderOf("..b", "a.ts")).toBe("workspace")
+		expect(folderOf("..", "workspace2", "a.ts")).toBeUndefined()
+		expect(folderOf("..")).toBeUndefined()
 	})
 })

@@ -119,6 +119,28 @@ describe("StreamableHttpTransportStrategy", () => {
 		expect(captured()?.signal?.aborted).toBe(true)
 	})
 
+	it("honors a configured timeout longer than 120 seconds for tools/call", async () => {
+		const options = await createOptions({ url: "https://example.test/mcp", timeout: 300 })
+		vi.useFakeTimers()
+		const captured = await runFetch(options, { body: JSON.stringify({ method: "tools/call" }) })
+
+		await vi.advanceTimersByTimeAsync(299_000)
+		expect(captured()?.signal?.aborted).toBe(false)
+
+		await vi.advanceTimersByTimeAsync(1_000)
+		expect(captured()?.signal?.aborted).toBe(true)
+	})
+
+	it("cancels the request when the SDK aborts it", async () => {
+		const options = await createOptions({ url: "https://example.test/mcp" })
+		const sdk = new AbortController()
+		const captured = await runFetch(options, { signal: sdk.signal })
+
+		sdk.abort()
+
+		expect(captured()?.signal?.aborted).toBe(true)
+	})
+
 	it("recognizes tools/call inside a batched request body", async () => {
 		const options = await createOptions({ url: "https://example.test/mcp" })
 		vi.useFakeTimers()
@@ -128,6 +150,18 @@ describe("StreamableHttpTransportStrategy", () => {
 
 		await vi.advanceTimersByTimeAsync(15_000)
 		expect(captured()?.signal?.aborted).toBe(false)
+	})
+
+	it("uses a tool call timeout that was raised after connecting", async () => {
+		const options = await createOptions({ url: "https://example.test/mcp", timeout: 60 })
+		callbacks.getTimeout = () => 300
+		vi.useFakeTimers()
+		const captured = await runFetch(options, { body: JSON.stringify({ method: "tools/call" }) })
+
+		await vi.advanceTimersByTimeAsync(299_000)
+		expect(captured()?.signal?.aborted).toBe(false)
+		await vi.advanceTimersByTimeAsync(1_000)
+		expect(captured()?.signal?.aborted).toBe(true)
 	})
 
 	it("falls back to the short timeout for unparsable bodies", async () => {

@@ -48,6 +48,17 @@ describe("execCommand injection — 实际函数调用 + 目标精确载荷", ()
 		).rejects.toThrow("Command injection detected in MCP context")
 	}, 10000)
 
+	it.each(["npm test", "(npm test)"])(
+		"does not run %s when npm is denied and all others are allowed",
+		async (command) => {
+			await setup()
+			await expect(
+				execCommand(workspaceCwd, { command }, { source: "cloud-agent", taskId: "test" }, ["*"], ["npm"]),
+			).rejects.toThrow(/denied by policy|requires explicit approval/)
+		},
+		10000,
+	)
+
 	it("反引号注入: echo `whoami` → 返回错误", async () => {
 		await setup()
 		await expect(

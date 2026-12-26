@@ -1207,3 +1207,11 @@ function sum(a, b) {
 		})
 	})
 })
+
+describe("MultiSearchReplaceDiffStrategy line endings", () => {
+	it.each(["\n", "\r\n"])("keeps the line ending %j of the file when the diff has CRLF", async (eol) => {
+		const diff = ["<<<<<<< SEARCH", "foo", "=======", "bar", "baz", ">>>>>>> REPLACE"].join("\r\n")
+		const result = await new MultiSearchReplaceDiffStrategy().applyDiff(["a", "foo", "b"].join(eol), diff)
+		expect(result).toMatchObject({ success: true, content: ["a", "bar", "baz", "b"].join(eol) })
+	})
+})

@@ -202,31 +202,39 @@ export class RooIgnoreController {
 		try {
 			const absolutePath = path.resolve(this.cwd, filePath)
 
-			// Follow symlinks to get the real path
+			// Follow symlinks to get the real path. The workspace itself may be opened
+			// through a link, so resolve it too before comparing.
 			let realPath: string
+			let realCwd: string
 			try {
 				realPath = resolveRealPathFollowingLinks(absolutePath)
+				realCwd = resolveRealPathFollowingLinks(this.cwd)
 			} catch {
 				// Fail-closed: if we can't resolve the real path, deny access
 				return false
 			}
 
-			// Convert real path to relative for .rooignore checking
-			const relativePath = path.relative(this.cwd, realPath).toPosix()
-
-			// Paths outside the cwd start with ".." and can't match any
-			// .rooignore pattern. The ignore library throws RangeError for such
-			// paths, so allow them early (consistent with RooProtectedController).
-			if (relativePath.startsWith("..")) {
-				return true
-			}
-
-			// Check if the real path is ignored
-			return !this.ignoreInstance.ignores(relativePath)
+			// Check the path as requested too: an ignored name may be a link that
+			// leads out of the workspace, where no pattern can match its target.
+			return !this.isIgnored(this.cwd, absolutePath) && !this.isIgnored(realCwd, realPath)
 		} catch {
 			// Fail-closed: if we can't determine access status, deny access
 			return false
 		}
+	}
+
+	private isIgnored(root: string, absolutePath: string): boolean {
+		const relativePath = path.relative(root, absolutePath).toPosix()
+
+		// Paths outside the root can't match any .rooignore pattern, and the
+		// ignore library throws RangeError for them (consistent with
+		// RooProtectedController). Windows returns an absolute path for another drive.
+		// It throws for the root itself as well, which has an empty path.
+		if (!relativePath || relativePath === ".." || relativePath.startsWith("../") || path.isAbsolute(relativePath)) {
+			return false
+		}
+
+		return this.ignoreInstance.ignores(relativePath)
 	}
 
 	/**

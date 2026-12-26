@@ -11,6 +11,7 @@ import { getCostBreakdownIfNeeded } from "@src/utils/costFormatting"
 import { batchConsecutive } from "@src/utils/batchConsecutive"
 
 import type { ClineAsk, ClineSayTool, ClineMessage, ExtensionMessage, AudioType } from "@njust-ai/types"
+import { safeJsonParse } from "@njust-ai/core/browser"
 import { isRetiredProvider } from "@njust-ai/types"
 
 import { findLast } from "@shared/array"
@@ -649,7 +650,6 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 					clineAskRef.current === "command_output"
 				) {
 					try {
-						console.log("queueMessage", text, images)
 						vscode.postMessage({ type: "queueMessage", text, images })
 						setInputValue("")
 						setSelectedImages([])
@@ -1189,32 +1189,26 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 	const groupedMessages = useMemo(() => {
 		const filtered: ClineMessage[] = visibleMessages
 
-		// Helper to check if a message is a read_file ask that should be batched
-		const isReadFileAsk = (msg: ClineMessage): boolean => {
-			if (msg.type !== "ask" || msg.ask !== "tool") return false
-			try {
-				const tool = JSON.parse(msg.text || "{}")
-				return tool.tool === "readFile" && !tool.batchFiles // Don't re-batch already batched
-			} catch {
-				return false
-			}
+		// The tool of an ask that may join a batch. A batch shows no warnings, so requests that
+		// carry one keep their own row.
+		const getBatchableTool = (msg: ClineMessage) => {
+			if (msg.type !== "ask" || msg.ask !== "tool") return undefined
+			const tool = safeJsonParse<ClineSayTool>(msg.text)
+			return tool?.isOutsideWorkspace || tool?.isProtected ? undefined : tool
 		}
 
-		// Helper to check if a message is a list_files ask that should be batched
+		const isReadFileAsk = (msg: ClineMessage): boolean => {
+			const tool = getBatchableTool(msg)
+			return tool?.tool === "readFile" && !tool.batchFiles // Don't re-batch already batched
+		}
+
 		const isListFilesAsk = (msg: ClineMessage): boolean => {
-			if (msg.type !== "ask" || msg.ask !== "tool") return false
-			try {
-				const tool = JSON.parse(msg.text || "{}")
-				return (
-					(tool.tool === "listFilesTopLevel" || tool.tool === "listFilesRecursive") && !tool.batchDirs // Don't re-batch already batched
-				)
-			} catch {
-				return false
-			}
+			const tool = getBatchableTool(msg)
+			return (tool?.tool === "listFilesTopLevel" || tool?.tool === "listFilesRecursive") && !tool.batchDirs
 		}
 
 		// Set of tool names that represent file-editing operations
-		const editFileTools = new Set([
+		const editFileTools = new Set<string>([
 			"editedExistingFile",
 			"appliedDiff",
 			"newFileCreated",
@@ -1222,15 +1216,9 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 			"searchAndReplace",
 		])
 
-		// Helper to check if a message is a file-edit ask that should be batched
 		const isEditFileAsk = (msg: ClineMessage): boolean => {
-			if (msg.type !== "ask" || msg.ask !== "tool") return false
-			try {
-				const tool = JSON.parse(msg.text || "{}")
-				return editFileTools.has(tool.tool) && !tool.batchDiffs // Don't re-batch already batched
-			} catch {
-				return false
-			}
+			const tool = getBatchableTool(msg)
+			return !!tool && editFileTools.has(tool.tool) && !tool.batchDiffs
 		}
 
 		// Synthesize a batch of consecutive read_file asks into a single message
@@ -1546,7 +1534,9 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 	// (PageUp, Home, ArrowUp) is handled by useScrollLifecycle.
 	const handleKeyDown = useCallback(
 		(event: KeyboardEvent) => {
-			if ((event.metaKey || event.ctrlKey) && event.key === ".") {
+			// With Shift held, most layouts report ">" for the period key.
+			const isPeriod = event.key === "." || (event.shiftKey && event.key === ">")
+			if ((event.metaKey || event.ctrlKey) && isPeriod) {
 				event.preventDefault()
 				if (event.shiftKey) {
 					switchToPreviousMode()

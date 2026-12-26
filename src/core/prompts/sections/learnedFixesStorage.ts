@@ -64,7 +64,15 @@ export function loadLearnedFixes(cwd: string): LearnedFixesFileData {
 		const raw = fs.readFileSync(fp, "utf-8")
 		const parsed = JSON.parse(raw) as unknown
 		if (parsed && typeof parsed === "object" && Array.isArray((parsed as LearnedFixesFileData).patterns)) {
-			const data = parsed as LearnedFixesFileData
+			// The file is edited by hand: skip entries that cannot be matched or displayed.
+			const patterns = (parsed as LearnedFixesFileData).patterns.filter(
+				(p) =>
+					typeof p?.errorPattern === "string" &&
+					p.errorPattern.trim() !== "" &&
+					typeof p.fix === "string" &&
+					["string", "undefined"].includes(typeof p.diagnosticCode),
+			)
+			const data: LearnedFixesFileData = { patterns }
 			learnedFixesLoadCache.set(fp, { mtimeMs: st.mtimeMs, data })
 			return data
 		}
@@ -74,12 +82,22 @@ export function loadLearnedFixes(cwd: string): LearnedFixesFileData {
 	return empty
 }
 
+function readIfExists(filePath: string): string | undefined {
+	try {
+		return fs.readFileSync(filePath, "utf-8")
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+		throw error
+	}
+}
+
 export function saveLearnedFixes(cwd: string, data: LearnedFixesFileData): void {
 	const dir = path.join(cwd, NJUST_AI_CONFIG_DIR)
 	const fp = path.resolve(getLearnedFixesJsonPath(cwd))
-	if (!fs.existsSync(dir)) {
-		fs.mkdirSync(dir, { recursive: true })
-	}
+	fs.mkdirSync(dir, { recursive: true })
+	// Throws on a syntax error, so a broken hand edit is not replaced by the empty list it loaded as.
+	const existing = readIfExists(fp)
+	if (existing !== undefined) JSON.parse(existing)
 	fs.writeFileSync(fp, JSON.stringify(data, null, 2), "utf-8")
 	try {
 		const st = fs.statSync(fp)

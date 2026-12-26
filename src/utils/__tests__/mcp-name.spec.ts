@@ -472,4 +472,11 @@ describe("mcp-name utilities", () => {
 			expect(toolNamesMatch("get-user", parsed!.toolName)).toBe(true)
 		})
 	})
+
+	it("keeps double underscores that belong to a server or tool name", () => {
+		expect(parseMcpToolName(buildMcpToolName("my__server", "get__item"))).toEqual({
+			serverName: "my__server",
+			toolName: "get__item",
+		})
+	})
 })

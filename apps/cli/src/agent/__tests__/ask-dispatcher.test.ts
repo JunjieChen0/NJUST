@@ -103,3 +103,75 @@ describe("protected configuration files in non-interactive mode", () => {
 		expect(sendMessage).not.toHaveBeenCalled()
 	})
 })
+
+describe("follow-up questions", () => {
+	const followup = {
+		id: "question",
+		ts: 1,
+		type: "ask" as const,
+		ask: "followup" as const,
+		text: JSON.stringify({ question: "How many?", suggest: [{ answer: "one" }, { answer: "two" }] }),
+		partial: false,
+	}
+
+	it.each([
+		["2", "two"],
+		["2 retries", "2 retries"],
+	])("turns the input %j into %j", async (input, expected) => {
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output: vi.fn(), markDisplayed: vi.fn() },
+				promptManager: { promptForInput: vi.fn().mockResolvedValue(input) },
+				sendMessage,
+			}),
+		)
+		await dispatcher.handleAsk(followup)
+		expect(sendMessage).toHaveBeenCalledWith({
+			type: "askResponse",
+			askResponse: "messageResponse",
+			text: expected,
+		})
+	})
+
+	it("answers with the first suggestion without prompting when silent", async () => {
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output: vi.fn(), markDisplayed: vi.fn() },
+				promptManager: {},
+				sendMessage,
+				nonInteractive: true,
+				silent: true,
+			}),
+		)
+		await dispatcher.handleAsk(followup)
+		expect(sendMessage).toHaveBeenCalledWith({ type: "askResponse", askResponse: "messageResponse", text: "one" })
+	})
+})
+
+describe("follow-up questions in non-interactive mode", () => {
+	it.each([
+		["the default, which looks like a number", { value: "2", timedOut: false, cancelled: true }, "2"],
+		["the numbered suggestion", { value: "2", timedOut: false, cancelled: false }, "4"],
+	])("answers with %s", async (_case, answer, expected) => {
+		const sendMessage = vi.fn()
+		const dispatcher = new AskDispatcher(
+			asMock<AskDispatcherOptions>({
+				outputManager: { output: vi.fn(), markDisplayed: vi.fn() },
+				promptManager: { promptWithTimeout: async () => answer },
+				sendMessage,
+				nonInteractive: true,
+			}),
+		)
+		await dispatcher.handleAsk({
+			id: "question",
+			ts: 1,
+			type: "ask",
+			ask: "followup",
+			text: JSON.stringify({ question: "How many?", suggest: [{ answer: "2" }, { answer: "4" }] }),
+			partial: false,
+		})
+		expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expected }))
+	})
+})

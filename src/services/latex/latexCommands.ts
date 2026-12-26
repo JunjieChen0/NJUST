@@ -40,6 +40,8 @@ export function registerLatexCommands(context: vscode.ExtensionContext, _outputC
 			return
 		}
 
+		await editor.document.save()
+
 		const texPath = editor.document.uri.fsPath
 		const cwd = path.dirname(texPath)
 		const base = path.basename(texPath)
@@ -123,6 +125,9 @@ export function registerLatexCommands(context: vscode.ExtensionContext, _outputC
 			}
 		} catch (e) {
 			const msg = getErrorMessage(e)
+			// TeX prints its errors to stdout, which the message does not include.
+			const { stdout } = e as { stdout?: string }
+			if (stdout) latexChannel.appendLine(stdout)
 			latexChannel.appendLine(t("errors.latex_error_log", { msg }))
 			TelemetryService.reportError(e instanceof Error ? e : new Error(msg), TelemetryEventName.UTILITY_ERROR)
 			void vscode.window.showErrorMessage(t("errors.latex_compile_failed"))

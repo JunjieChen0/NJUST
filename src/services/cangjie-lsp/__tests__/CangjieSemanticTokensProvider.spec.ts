@@ -66,6 +66,14 @@ describe("CangjieSemanticTokensProvider", () => {
 		expect(pushedTokens).toHaveLength(0)
 	})
 
+	it("finds a name behind the end of a comment that starts on another line", async () => {
+		mockParseCangjieDefinitions.mockReturnValue([{ kind: "class", name: "Foo", startLine: 1 }])
+		await new CangjieSemanticTokensProvider().provideDocumentSemanticTokens(
+			createMockDocument(["/* note", "don't use */ class Foo {}"]),
+		)
+		expect(pushedTokens).toHaveLength(1)
+	})
+
 	it("generates type token for class definition", async () => {
 		mockParseCangjieDefinitions.mockReturnValue([{ kind: "class", name: "Foo", startLine: 0 }])
 		const provider = new CangjieSemanticTokensProvider()
@@ -73,6 +81,13 @@ describe("CangjieSemanticTokensProvider", () => {
 		await provider.provideDocumentSemanticTokens(doc)
 		expect(pushedTokens).toHaveLength(1)
 		expect(pushedTokens[0].tokenType).toBe("type")
+	})
+
+	it("marks the declared name, not the same letter inside the keyword", async () => {
+		mockParseCangjieDefinitions.mockReturnValue([{ kind: "let", name: "t", startLine: 0 }])
+		await new CangjieSemanticTokensProvider().provideDocumentSemanticTokens(createMockDocument(["let t = 1"]))
+		// The mocked Range keeps only its first two arguments: line and start column.
+		expect(pushedTokens[0]!.range).toMatchObject({ start: 0, end: 4 })
 	})
 
 	it("generates function token for func definition", async () => {

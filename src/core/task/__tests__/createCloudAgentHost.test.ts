@@ -1,9 +1,12 @@
 import type { VerificationApproval } from "../../verification/verificationApproval"
 import { EventEmitter } from "events"
 import { describe, expect, it, vi } from "vitest"
+import * as vscode from "vscode"
 import { NJUST_AIEventName } from "@njust-ai/types"
 
+import { asMock } from "../../../__tests__/helpers/asMock"
 import { createCloudAgentHost } from "../createCloudAgentHost"
+import type { ITaskHost } from "../interfaces/ITaskHost"
 
 const { captureTaskCompleted } = vi.hoisted(() => ({ captureTaskCompleted: vi.fn() }))
 vi.mock("@njust-ai/telemetry", () => ({ TelemetryService: { instance: { captureTaskCompleted } } }))
@@ -28,6 +31,25 @@ function makeTask() {
 }
 
 describe("createCloudAgentHost.markCompleted", () => {
+	it("reads the current command lists and adds only the denied commands of imported settings", () => {
+		const getValue = vi.fn((key: string) => [key])
+		const hostRef = { deref: () => asMock<ITaskHost>({ contextProxy: { getValue } }) }
+		const host = createCloudAgentHost(Object.assign(makeTask(), { hostRef }))
+		const get = vi.fn((key: string): string[] => (key === "allowedCommands" ? ["git log"] : ["rm"]))
+		vi.spyOn(vscode.workspace, "getConfiguration").mockReturnValue(asMock({ get }))
+
+		expect(host.getCommandLists()).toEqual({
+			allowedCommands: ["git log"],
+			deniedCommands: ["deniedCommands", "rm"],
+		})
+		get.mockReturnValue(["npm"])
+		expect(host.getCommandLists().deniedCommands).toContain("npm")
+
+		// Without a valid setting (the CLI knows no defaults) the default list applies, not an empty one.
+		get.mockReturnValue(asMock(undefined))
+		expect(host.getCommandLists().allowedCommands).toEqual(["git log", "git diff", "git show"])
+	})
+
 	it("starts each cloud submission separately from prior completed state", () => {
 		const task = Object.assign(makeTask(), { markCloudRunStarted: vi.fn() })
 		createCloudAgentHost(task).beginRun?.()

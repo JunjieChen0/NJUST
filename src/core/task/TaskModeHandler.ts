@@ -1,27 +1,16 @@
-import { NJUST_AIEventName, TelemetryEventName, type ProviderSettings, type HistoryItem } from "@njust-ai/types"
-import { TelemetryService } from "@njust-ai/telemetry"
+import type { HistoryItem } from "@njust-ai/types"
 
 import { defaultModeSlug } from "../../shared/modes"
 import { getErrorMessage } from "../../shared/error-utils"
-import { logger } from "../../shared/logger"
 import type { ITaskHost } from "./interfaces/ITaskHost"
-
-export interface TaskModeHandlerHost {
-	cancelCurrentRequest(): void
-	updateApiConfiguration(config: ProviderSettings): void
-}
 
 export class TaskModeHandler {
 	private _taskMode: string | undefined
 	private _taskModeReady: Promise<void>
 	private _taskApiConfigName: string | undefined
 	private _taskApiConfigReady: Promise<void>
-	private _providerProfileChangeListener?: (config: { name: string; provider?: string }) => void
-	private _host: ITaskHost | undefined
-	private readonly _taskHost: TaskModeHandlerHost
 
-	constructor(taskHost: TaskModeHandlerHost) {
-		this._taskHost = taskHost
+	constructor() {
 		this._taskModeReady = Promise.resolve()
 		this._taskApiConfigReady = Promise.resolve()
 	}
@@ -34,7 +23,6 @@ export class TaskModeHandler {
 	}
 
 	initializeAsync(host: ITaskHost, modeOverride?: string): void {
-		this._host = host
 		this._taskMode = modeOverride
 		this._taskApiConfigName = undefined
 		this._taskModeReady = modeOverride ? Promise.resolve() : this.initializeTaskMode(host)
@@ -65,28 +53,6 @@ export class TaskModeHandler {
 			const errorMessage = `Failed to initialize task API config name: ${getErrorMessage(error)}`
 			host.log(errorMessage)
 		}
-	}
-
-	setupListener(host: ITaskHost): void {
-		this._host = host
-		if (typeof host.on !== "function") {
-			return
-		}
-
-		this._providerProfileChangeListener = async () => {
-			this._taskHost.cancelCurrentRequest()
-			try {
-				const newState = await host.getState()
-				if (newState?.apiConfiguration) {
-					this._taskHost.updateApiConfiguration(newState.apiConfiguration)
-				}
-			} catch (error) {
-				logger.error("TaskModeHandler", `Failed to update API configuration on profile change:`, error)
-				TelemetryService.reportError(error, TelemetryEventName.TASK_LIFECYCLE_ERROR)
-			}
-		}
-
-		host.on(NJUST_AIEventName.ProviderProfileChanged, this._providerProfileChangeListener)
 	}
 
 	async waitForModeInitialization(): Promise<void> {
@@ -124,16 +90,5 @@ export class TaskModeHandler {
 
 	setTaskApiConfigName(apiConfigName: string | undefined): void {
 		this._taskApiConfigName = apiConfigName
-	}
-
-	get providerProfileChangeListener(): ((config: { name: string; provider?: string }) => void) | undefined {
-		return this._providerProfileChangeListener
-	}
-
-	dispose(): void {
-		if (this._providerProfileChangeListener && this._host) {
-			this._host.off?.(NJUST_AIEventName.ProviderProfileChanged, this._providerProfileChangeListener)
-			this._providerProfileChangeListener = undefined
-		}
 	}
 }

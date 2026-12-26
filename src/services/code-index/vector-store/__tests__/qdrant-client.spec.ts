@@ -48,6 +48,7 @@ const mockQdrantClientInstance = {
 	createPayloadIndex: vitest.fn(),
 	upsert: vitest.fn(),
 	query: vitest.fn(),
+	retrieve: vitest.fn(),
 	delete: vitest.fn(),
 }
 
@@ -525,6 +526,44 @@ describe("QdrantVectorStore", () => {
 		})
 	})
 
+	describe("embedding model", () => {
+		const initialize = async (indexedModel?: string, points_count = 1) => {
+			const existing = { points_count, config: { params: { vectors: { size: mockVectorSize } } } }
+			mockQdrantClientInstance.getCollection.mockReset().mockResolvedValueOnce(existing).mockResolvedValue(null)
+			mockQdrantClientInstance.retrieve.mockResolvedValue([{ payload: { embedding_model: indexedModel } }])
+			const store = new QdrantVectorStore(
+				mockWorkspacePath,
+				mockQdrantUrl,
+				mockVectorSize,
+				mockApiKey,
+				"openai:new",
+			)
+			return { store, created: await store.initialize() }
+		}
+
+		it("rebuilds an index with vectors of another model of the same size", async () => {
+			await expect(initialize("openai:old")).resolves.toMatchObject({ created: true })
+			expect(mockQdrantClientInstance.deleteCollection).toHaveBeenCalledWith(expectedCollectionName)
+		})
+
+		it.each(["openai:new", undefined])("keeps an index created by %s", async (indexedModel) => {
+			await expect(initialize(indexedModel)).resolves.toMatchObject({ created: false })
+			expect(mockQdrantClientInstance.deleteCollection).not.toHaveBeenCalled()
+		})
+
+		it("treats an empty index as new, since its run was stopped before the first point", async () => {
+			await expect(initialize(undefined, 0)).resolves.toMatchObject({ created: true })
+		})
+
+		it("records the model in the index", async () => {
+			const { store } = await initialize("openai:new")
+			await store.markIndexingComplete()
+			expect(mockQdrantClientInstance.upsert.mock.calls[0]![1].points[0].payload).toMatchObject({
+				embedding_model: "openai:new",
+			})
+		})
+	})
+
 	describe("initialize", () => {
 		it("should create a new collection if none exists and return true", async () => {
 			// Mock getCollection to throw a 404-like error
@@ -965,9 +1004,7 @@ describe("QdrantVectorStore", () => {
 
 	it("should return true when collection exists", async () => {
 		mockQdrantClientInstance.getCollection.mockResolvedValue({
-			config: {
-				/* collection data */
-			},
+			config: {/* collection data */},
 		} as any)
 
 		const result = await vectorStore.collectionExists()

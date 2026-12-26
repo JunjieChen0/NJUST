@@ -45,7 +45,7 @@
 		},
 		"serverUrl": {
 			"title": "伺服器地址",
-			"description": "輸入 Cloud Agent 伺服器的 REST 地址",
+			"description": "來自目前選取的設定，如需修改請新增或編輯設定。",
 			"placeholder": "https://your-server:port"
 		}
 	},
@@ -59,7 +59,8 @@
 			"read": "讀取檔案",
 			"edit": "編輯檔案",
 			"command": "執行命令",
-			"mcp": "使用 MCP"
+			"mcp": "使用 MCP",
+			"modes": "切換模式"
 		},
 		"noTools": "無"
 	},

@@ -82,7 +82,6 @@ const ModesView = () => {
 		customInstructions,
 		setCustomInstructions,
 		customModes,
-		cloudAgentServerUrl: cloudAgentServerUrlFromState,
 	} = useExtensionState()
 
 	// Use a local state to track the visually active mode
@@ -105,7 +104,7 @@ const ModesView = () => {
 	const [isImporting, setIsImporting] = useState(false)
 	const [showImportDialog, setShowImportDialog] = useState(false)
 	const [importLevel, setImportLevel] = useState<"global" | "project">("project")
-	const [hasRulesToExport, setHasRulesToExport] = useState<Record<string, boolean>>({})
+	const [hasRulesToExport, setHasRulesToExport] = useState<ReadonlyMap<string, boolean>>(new Map())
 
 	// Cloud Agent Profile state
 	const [cloudAgentProfiles, setCloudAgentProfiles] = useState<CloudAgentProfile[]>([])
@@ -121,16 +120,7 @@ const ModesView = () => {
 	const [profileFormId, setProfileFormId] = useState<string | undefined>(undefined)
 
 	const defaultCloudAgentServerUrl = DEFAULT_CLOUD_AGENT_URL
-	const [cloudAgentServerUrlDraft, setCloudAgentServerUrlDraft] = useState(
-		() => cloudAgentServerUrlFromState?.trim() || defaultCloudAgentServerUrl,
-	)
-
-	useEffect(() => {
-		const next = cloudAgentServerUrlFromState?.trim()
-		if (next) {
-			setCloudAgentServerUrlDraft(next)
-		}
-	}, [cloudAgentServerUrlFromState])
+	const activeCloudAgentProfile = cloudAgentProfiles.find((p) => p.id === activeProfileId)
 
 	// Load Cloud Agent Profiles
 	useEffect(() => {
@@ -153,16 +143,6 @@ const ModesView = () => {
 		window.addEventListener("message", handleMessage)
 		return () => window.removeEventListener("message", handleMessage)
 	}, [])
-
-	// Sync serverUrl draft when active profile changes
-	useEffect(() => {
-		if (activeProfileId && cloudAgentProfiles.length > 0) {
-			const activeProfile = cloudAgentProfiles.find((p) => p.id === activeProfileId)
-			if (activeProfile?.serverUrl) {
-				setCloudAgentServerUrlDraft(activeProfile.serverUrl)
-			}
-		}
-	}, [activeProfileId, cloudAgentProfiles])
 
 	// State for mode selection popover and search
 	const [open, setOpen] = useState(false)
@@ -298,7 +278,7 @@ const ModesView = () => {
 	// Check rules directory when mode changes
 	useEffect(() => {
 		const currentMode = getCurrentMode()
-		if (currentMode?.slug && hasRulesToExport[currentMode.slug] === undefined) {
+		if (currentMode?.slug && !hasRulesToExport.has(currentMode.slug)) {
 			checkRulesDirectory(currentMode.slug)
 		}
 	}, [getCurrentMode, checkRulesDirectory, hasRulesToExport])
@@ -544,10 +524,7 @@ const ModesView = () => {
 				}
 				// Note: Auto-select after import will be handled by PR #9003
 			} else if (message.type === "checkRulesDirectoryResult") {
-				setHasRulesToExport((prev) => ({
-					...prev,
-					[message.slug]: message.hasContent,
-				}))
+				setHasRulesToExport((prev) => new Map(prev).set(message.slug, message.hasContent))
 			}
 		}
 
@@ -846,11 +823,9 @@ const ModesView = () => {
 											<Button
 												variant="outline"
 												size="sm"
-												disabled={!activeProfileId}
+												disabled={!activeCloudAgentProfile || activeCloudAgentProfile.isBuiltIn}
 												onClick={() => {
-													const profile = cloudAgentProfiles.find(
-														(p) => p.id === activeProfileId,
-													)
+													const profile = activeCloudAgentProfile
 													if (profile) {
 														setProfileFormId(profile.id)
 														setProfileFormName(profile.name)
@@ -953,7 +928,15 @@ const ModesView = () => {
 													size="sm"
 													onClick={() => {
 														const now = Date.now()
+														// Keep what this form does not show, such as endpoints and other sign-in types
+														const existing = cloudAgentProfiles.find(
+															(p) => p.id === profileFormId,
+														)
+														const isKeyUnchanged =
+															existing &&
+															profileFormApiKey === (existing.auth?.apiKey || "")
 														const profile: CloudAgentProfile = {
+															...existing,
 															id: profileFormId || crypto.randomUUID(),
 															name:
 																profileFormName ||
@@ -961,11 +944,19 @@ const ModesView = () => {
 															protocolType: profileFormProtocolType,
 															serverUrl:
 																profileFormServerUrl || defaultCloudAgentServerUrl,
-															auth: {
-																type: profileFormApiKey ? "api-key" : "device-token",
-																apiKey: profileFormApiKey || undefined,
-															},
-															createdAt: now,
+															auth: isKeyUnchanged
+																? existing.auth
+																: {
+																		// Without the secrets of the previous sign-in type
+																		apiKeyHeader: existing?.auth?.apiKeyHeader,
+																		deviceTokenSource:
+																			existing?.auth?.deviceTokenSource,
+																		type: profileFormApiKey
+																			? "api-key"
+																			: "device-token",
+																		apiKey: profileFormApiKey || undefined,
+																	},
+															createdAt: existing?.createdAt ?? now,
 															updatedAt: now,
 															isBuiltIn: false,
 														}
@@ -1028,17 +1019,8 @@ const ModesView = () => {
 								</div>
 								<VSCodeTextField
 									type="text"
-									value={cloudAgentServerUrlDraft}
-									onChange={(e) => {
-										const value = (e.target as HTMLInputElement).value
-										setCloudAgentServerUrlDraft(value)
-									}}
-									onBlur={() => {
-										vscode.postMessage({
-											type: "updateSettings",
-											updatedSettings: { cloudAgentServerUrl: cloudAgentServerUrlDraft },
-										})
-									}}
+									value={activeCloudAgentProfile?.serverUrl ?? ""}
+									disabled
 									placeholder={t("prompts:cloudAgent.serverUrl.placeholder")}
 									className="w-full"
 								/>

@@ -61,7 +61,7 @@ export async function highlightHunks(
 				const highlightedLines: ReactNode[] = []
 
 				for (const lineNode of codeEl.children) {
-					if (lineNode.tagName === "span" && lineNode.properties?.className?.includes("line")) {
+					if (lineNode.tagName === "span" && lineNode.properties?.class === "line") {
 						// This is a line span from Shiki
 						const reactNode = toJsxRuntime(
 							{ type: "element", tagName: "span", properties: {}, children: lineNode.children || [] },

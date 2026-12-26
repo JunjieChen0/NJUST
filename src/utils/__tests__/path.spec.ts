@@ -150,6 +150,11 @@ describe("Path Utilities", () => {
 			expect(getReadablePath(cwd, filePath)).toBe(filePath.toPosix())
 		})
 
+		it("should return absolute path for a sibling whose name starts like cwd", () => {
+			const filePath = path.join(`${cwd}-old`, "file.txt")
+			expect(getReadablePath(cwd, filePath)).toBe(filePath.toPosix())
+		})
+
 		it("should handle Desktop as cwd", () => {
 			const filePath = path.join(desktop, "file.txt")
 			expect(getReadablePath(desktop, filePath)).toBe(filePath.toPosix())

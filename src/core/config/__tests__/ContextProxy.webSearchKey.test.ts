@@ -37,6 +37,23 @@ function fixture(legacyKey?: string, storedKey?: string) {
 	return { globals, secrets, context, create }
 }
 
+describe("provider credentials that used to be stored in plaintext", () => {
+	it.each(["mimoApiKey", "mimoTokenPlanApiKey", "rooApiKey", "vertexJsonCredentials"] as const)(
+		"moves %s to secret storage",
+		async (key) => {
+			const f = fixture()
+			f.globals.set(key, "synthetic-key")
+
+			const proxy = await f.create()
+
+			expect(GLOBAL_STATE_KEYS).not.toContain(key)
+			expect(f.secrets.get(key)).toBe("synthetic-key")
+			expect(f.globals.get(key)).toBeUndefined()
+			expect(proxy.getValue(key)).toBe("synthetic-key")
+		},
+	)
+})
+
 describe("web search credential storage", () => {
 	it.each(["store", "clear"])(
 		"does not resurrect a legacy key after migration %s fails and the user resets",

@@ -60,6 +60,52 @@ describe("CangjieTestCodeLensProvider", () => {
 		expect(lenses).toEqual([])
 	})
 
+	function targetNames(lines: string[]) {
+		const lenses = provider.provideCodeLenses(makeDocument(lines), {} as any)
+		return lenses.filter((_, i) => i % 2 === 0).map((lens) => lens.command?.arguments?.[0])
+	}
+
+	it("skips nested and multi-line macro arguments", () => {
+		expect(
+			targetNames([
+				"@Test[size in [0, 1, 50]]",
+				"func first(size: Int64) {}",
+				"@Test[",
+				"    size in [0, 1],",
+				"    item in (-1..20)",
+				"]",
+				"func second(size: Int64, item: Int64) {}",
+				'@Tag["]"] @Test func third() {}',
+			]),
+		).toEqual(["first", "second", "third"])
+	})
+
+	it("qualifies a case with its test class, as cjpm's filter requires", () => {
+		expect(
+			targetNames([
+				"@Test",
+				"class ATest {",
+				"    let value = 1",
+				"    @TestCase",
+				"    func one() {}",
+				"    @TestCase[x in 0..5]",
+				"    public func two(x: Int64) {}",
+				"    func helper() {}",
+				"}",
+				"@Test",
+				"func topLevel() {}",
+				"class Plain {",
+				"    @TestCase",
+				"    func stray() {}",
+				"}",
+			]),
+		).toEqual(["ATest", "ATest.one", "ATest.two", "topLevel", "stray"])
+	})
+
+	it("recognises a macro on the declaration's own line", () => {
+		expect(targetNames(["@Test class ATest {", "    @TestCase func one() {}", "}"])).toEqual(["ATest", "ATest.one"])
+	})
+
 	it("handles multiple @TestCase functions", () => {
 		const lenses = provider.provideCodeLenses(
 			makeDocument(["@TestCase", "func testA() {}", "@TestCase", "func testB() {}", ""]),

@@ -44,23 +44,9 @@ export function stableStringify(value: unknown): string {
 	})
 }
 
-/**
- * Build a canonical dedupe key for a readonly tool call.
- * Uses only the fields that determine the semantic identity of the call,
- * so that key-order differences or extra undefined fields don't defeat dedup.
- */
+/** Every argument counts: for example, read_file calls can differ only in their anchor line. */
 function canonicalKeyForReadonlyTool(call: ToolUse): string {
-	const args = (call.nativeArgs ?? call.params ?? {}) as Record<string, unknown>
-	switch (call.name) {
-		case "read_file":
-			return `read_file:${args.path ?? ""}:${args.mode ?? ""}:${args.offset ?? ""}:${args.limit ?? ""}`
-		case "list_files":
-			return `list_files:${args.path ?? ""}:${args.recursive ?? ""}`
-		case "search_files":
-			return `search_files:${args.path ?? ""}:${args.regex ?? ""}:${args.file_pattern ?? ""}:${args.semantic_query ?? ""}`
-		default:
-			return `${call.name}:${stableStringify(args)}`
-	}
+	return `${call.name}:${stableStringify(call.nativeArgs ?? call.params)}`
 }
 
 /**

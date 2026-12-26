@@ -215,6 +215,17 @@ describe("registerCangjieTestCommands sandbox execution", () => {
 		expect(createTerminalSpy).not.toHaveBeenCalled()
 	})
 
+	it("gives the container the whole workspace of a project in a subfolder", async () => {
+		existsSyncMock.mockImplementation((value) => value.toString().replace(/\\/g, "/") === "/two/member/cjpm.toml")
+		evaluatePolicyOnlyMock.mockResolvedValue("docker")
+
+		await getRunTestCommand()("add", { fsPath: "/two/member/src/a_test.cj" } as vscode.Uri)
+
+		expect(runSandboxMock).toHaveBeenCalledWith(
+			expect.objectContaining({ workspacePath: "/two", cwd: "/two/member" }),
+		)
+	})
+
 	it("isolates and disposes concurrent Docker Cangjie test invocations", async () => {
 		existsSyncMock.mockImplementation((value) => value.toString().replace(/\\/g, "/") === "/two/cjpm.toml")
 		evaluatePolicyOnlyMock.mockResolvedValue("docker")
@@ -252,6 +263,18 @@ describe("registerCangjieTestCommands sandbox execution", () => {
 		expect(trackExternalTerminalExecutionMock).toHaveBeenCalled()
 		expect(terminal.sendText).toHaveBeenCalledWith(expect.stringContaining("math.add"))
 		expect(disposeScopeMock).not.toHaveBeenCalled()
+	})
+
+	it("runs a nested project's test in that project's folder", async () => {
+		existsSyncMock.mockImplementation(
+			(value) => value.toString().replace(/\\/g, "/") === "/two/libs/math/cjpm.toml",
+		)
+		const runTest = getRunTestCommand()
+
+		await runTest("ATest.add", { fsPath: "/two/libs/math/src/math_test.cj" } as vscode.Uri)
+
+		const { cwd } = createTerminalSpy.mock.calls[0]![0] as { cwd: string }
+		expect(cwd.replace(/\\/g, "/")).toBe("/two/libs/math")
 	})
 
 	it("shows policy errors without probing the host or creating a terminal", async () => {

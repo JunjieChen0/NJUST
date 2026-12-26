@@ -45,7 +45,7 @@
 		},
 		"serverUrl": {
 			"title": "服务器地址",
-			"description": "输入Cloud Agent服务器的REST地址",
+			"description": "来自当前选中的配置，如需修改请新建或编辑配置。",
 			"placeholder": "https://your-server:port"
 		}
 	},
@@ -59,7 +59,8 @@
 			"read": "读取文件",
 			"edit": "编辑文件",
 			"command": "运行命令",
-			"mcp": "MCP服务"
+			"mcp": "MCP服务",
+			"modes": "切换模式"
 		},
 		"noTools": "无"
 	},
