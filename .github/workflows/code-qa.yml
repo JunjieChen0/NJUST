@@ -90,13 +90,23 @@ jobs:
                 NODE_OPTIONS: "--max-old-space-size=4096"
 
     e2e-test:
-        name: e2e-test (VS Code ${{ matrix.vscode }})
-        runs-on: ubuntu-latest
+        name: e2e-test (${{ matrix.name }})
+        runs-on: ${{ matrix.os }}
         strategy:
             fail-fast: false
             matrix:
-                # Current stable plus the lower bound declared in engines.vscode.
-                vscode: ["1.144.0", "1.95.3"]
+                # Current stable plus the lower bound declared in engines.vscode. Windows runs
+                # commands through a different shell and process handling, so it gets its own run.
+                include:
+                    - name: VS Code 1.144.0
+                      os: ubuntu-latest
+                      vscode: "1.144.0"
+                    - name: VS Code 1.95.3
+                      os: ubuntu-latest
+                      vscode: "1.95.3"
+                    - name: Windows, VS Code 1.144.0
+                      os: windows-latest
+                      vscode: "1.144.0"
         steps:
             - name: Checkout code
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -110,7 +120,7 @@ jobs:
             - name: Build types package
               run: pnpm --filter @njust-ai/types build
             - name: Run E2E tests
-              run: xvfb-run -a pnpm --filter @njust-ai/vscode-e2e test:ci
+              run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm --filter @njust-ai/vscode-e2e test:ci
               env:
                   VSCODE_VERSION: ${{ matrix.vscode }}
 
@@ -203,6 +213,9 @@ jobs:
               run: pnpm bundle
             - name: Check bundle size
               run: pnpm check:bundle-size
+            # The release attaches this file, so a broken generator must fail here first.
+            - name: Check that the SBOM can be generated
+              run: node scripts/generate-sbom.mjs
 
     inheritance-health:
         name: inheritance-health-check
