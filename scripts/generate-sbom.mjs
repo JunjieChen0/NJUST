@@ -2,8 +2,8 @@
 
 /**
  * Write an SPDX 2.3 JSON SBOM of the npm packages the extension ships: the production
- * dependencies of the extension and the webview, plus every package esbuild bundled into
- * the extension, which also covers bundled packages declared as dev dependencies.
+ * dependencies of the extension and the webview, plus the packages declared as dev
+ * dependencies that esbuild bundled into the extension or the build copies next to it.
  * Needs an installed workspace and a build (`pnpm bundle`).
  *
  * Usage:
@@ -16,6 +16,8 @@ import { readFileSync, writeFileSync } from "fs"
 
 const METAFILE = "src/dist/metafile.json"
 const SHIPPED_WORKSPACES = '--filter "njust-ai..." --filter "@njust-ai/vscode-webview..."'
+// Dev dependencies whose files `copyWasms` (packages/build/src/esbuild.ts) copies into dist.
+const COPIED_DEV_PACKAGES = ["esbuild-wasm"]
 const ROOT_ID = "SPDXRef-Package-extension"
 
 // .pnpm/<name>@<version>[_<peers>]/node_modules/<name>/
@@ -53,13 +55,22 @@ function listBundled(installed) {
 		})
 }
 
+function listCopied(installed) {
+	return COPIED_DEV_PACKAGES.flatMap((name) => {
+		const matches = [...installed].filter(([, pkg]) => pkg.name === name)
+		if (matches.length === 0) throw new Error(`Copied package is not installed: ${name}`)
+		return matches
+	})
+}
+
 function listShipped() {
-	const bundled = listBundled(new Map(listInstalled("")))
+	const installed = new Map(listInstalled(""))
+	const bundled = listBundled(installed)
 	const production = listInstalled(SHIPPED_WORKSPACES, "--prod")
 	if (bundled.length === 0 || production.length === 0) {
 		throw new Error(`No packages found: ${bundled.length} bundled, ${production.length} production`)
 	}
-	return [...new Map([...production, ...bundled]).values()].sort(
+	return [...new Map([...production, ...bundled, ...listCopied(installed)]).values()].sort(
 		(a, b) => byText(a.name, b.name) || byText(a.version, b.version),
 	)
 }
