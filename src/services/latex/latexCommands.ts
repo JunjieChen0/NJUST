@@ -4,7 +4,7 @@ import * as fs from "fs"
 import { execFile } from "child_process"
 import { promisify } from "util"
 import { Package } from "../../shared/package"
-import { resolveLatexmkExecutable, resolvePdflatexExecutable } from "./latexResolve"
+import { resolveLatexmkExecutable, resolvePdflatexExecutable, toLatexFileArg } from "./latexResolve"
 import { getErrorMessage } from "../../shared/error-utils"
 import { TelemetryService } from "@njust-ai/telemetry"
 import { TelemetryEventName } from "@njust-ai/types"
@@ -45,6 +45,7 @@ export function registerLatexCommands(context: vscode.ExtensionContext, _outputC
 		const texPath = editor.document.uri.fsPath
 		const cwd = path.dirname(texPath)
 		const base = path.basename(texPath)
+		const file = toLatexFileArg(base)
 		const cfg = vscode.workspace.getConfiguration(Package.name)
 		const engine = (cfg.get<string>("latex.engine") ?? "latexmk").toLowerCase()
 		const openPdf = cfg.get<boolean>("latex.openPdfAfterSuccess") ?? true
@@ -83,7 +84,7 @@ export function registerLatexCommands(context: vscode.ExtensionContext, _outputC
 		try {
 			if (engine === "latexmk") {
 				const latexmk = resolveLatexmkExecutable(cfg.get<string>("latex.latexmkPath"))
-				const args = ["-pdf", "-interaction=nonstopmode", "-file-line-error", "-synctex=1", ...extra, base]
+				const args = ["-pdf", "-interaction=nonstopmode", "-file-line-error", "-synctex=1", ...extra, file]
 				latexChannel.appendLine(`$ ${latexmk} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ")}`)
 				const { stdout, stderr } = await execFileAsync(latexmk, args, {
 					cwd,
@@ -95,7 +96,7 @@ export function registerLatexCommands(context: vscode.ExtensionContext, _outputC
 				if (stderr) latexChannel.appendLine(stderr)
 			} else {
 				const pdflatex = resolvePdflatexExecutable(cfg.get<string>("latex.pdflatexPath"))
-				const args = ["-interaction=nonstopmode", "-file-line-error", "-synctex=1", ...extra, base]
+				const args = ["-interaction=nonstopmode", "-file-line-error", "-synctex=1", ...extra, file]
 				latexChannel.appendLine(`$ ${pdflatex} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ")}`)
 				const { stdout, stderr } = await execFileAsync(pdflatex, args, {
 					cwd,

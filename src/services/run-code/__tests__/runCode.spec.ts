@@ -130,7 +130,8 @@ vi.mock("../../matlab/matlabToolUtils", () => ({
 	resolveMatlabRuntime: resolveMatlabRuntimeMock,
 }))
 
-vi.mock("../../latex/latexResolve", () => ({
+vi.mock("../../latex/latexResolve", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../latex/latexResolve")>()),
 	resolveLatexmkExecutable: resolveLatexmkExecutableMock,
 	resolvePdflatexExecutable: resolvePdflatexExecutableMock,
 }))
@@ -611,7 +612,7 @@ describe("runCode", () => {
 	it("builds LaTeX command using latexmk", async () => {
 		setEditor("D:\\repo\\src\\main.tex", "latex")
 		await runActiveEditorCode(outputChannelMock)
-		expect(terminalMock.sendText).toHaveBeenCalledWith(expect.stringContaining("latexmk -pdf"))
+		expect(terminalMock.sendText).toHaveBeenCalledWith(expect.stringMatching(/latexmk'? -pdf/))
 	})
 
 	it("builds LaTeX command using pdflatex", async () => {
@@ -622,7 +623,40 @@ describe("runCode", () => {
 			return undefined
 		})
 		await runActiveEditorCode(outputChannelMock)
-		expect(terminalMock.sendText).toHaveBeenCalledWith(expect.stringContaining("pdflatex -interaction=nonstopmode"))
+		expect(terminalMock.sendText).toHaveBeenCalledWith(expect.stringMatching(/pdflatex'? -interaction=nonstopmode/))
+	})
+
+	it.each([
+		["runs a command in PowerShell", "a' $(calc).tex", "'./a'' $(calc).tex'", `"./a' \\$(calc).tex"`],
+		["ends a PowerShell string", "a\u2019;calc.tex", "'./a\u2019\u2019;calc.tex'", "./a\u2019\\;calc.tex"],
+		["looks like a latexmk option", "-pdflatex=calc.tex", "'./-pdflatex=calc.tex'", "./-pdflatex\\=calc.tex"],
+	])("passes a LaTeX file name that %s as a file name", async (_case, name, onWindows, elsewhere) => {
+		setEditor(`D:\\repo\\src\\${name}`, "latex")
+		await runActiveEditorCode(outputChannelMock)
+		const isWindows = process.platform === "win32"
+		const command = vi.mocked(terminalMock.sendText).mock.calls[0]![0]
+		expect(command.endsWith(` ${isWindows ? onWindows : elsewhere}`), command).toBe(true)
+	})
+
+	it.runIf(process.platform === "win32")("runs a LaTeX file name with && in the shell it is quoted for", async () => {
+		setEditor("D:\\repo\\src\\a&& calc.tex", "latex")
+		await runActiveEditorCode(outputChannelMock)
+		expect(vscode.window.createTerminal).toHaveBeenCalledWith(
+			expect.objectContaining({ shellPath: "powershell.exe" }),
+		)
+	})
+
+	it.runIf(process.platform === "win32")("starts a LaTeX program whose path contains spaces", async () => {
+		resolveLatexmkExecutableMock.mockReturnValue("C:\\Program Files\\MiKTeX\\tex.exe")
+		resolvePdflatexExecutableMock.mockReturnValue("C:\\Program Files\\MiKTeX\\tex.exe")
+		setEditor("D:\\repo\\src\\main.tex", "latex")
+		await runActiveEditorCode(outputChannelMock)
+		expect(terminalMock.sendText).toHaveBeenCalledWith(
+			expect.stringMatching(/^& 'C:\\Program Files\\MiKTeX\\tex\.exe' /),
+		)
+		expect(vscode.window.createTerminal).toHaveBeenCalledWith(
+			expect.objectContaining({ shellPath: "powershell.exe" }),
+		)
 	})
 
 	it("builds simple shell/script command mappings", async () => {

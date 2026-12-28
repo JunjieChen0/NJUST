@@ -41,6 +41,14 @@ const MIKTEX_PDFLATEX: string[] = isWin
 		]
 	: []
 
+/**
+ * The argument for a .tex file in the current folder. Without the prefix a name such as `-pdflatex=<command>.tex`
+ * is an option, and latexmk runs the command in it.
+ */
+export function toLatexFileArg(fileName: string): string {
+	return `./${fileName}`
+}
+
 function firstExisting(paths: string[]): string | undefined {
 	for (const p of paths) {
 		try {
