@@ -163,3 +163,6 @@ nul
 # Local IDE/runtime artifacts (keep on disk, never version)
 /.arts/
 /target/
+
+# Default output of scripts/generate-sbom.mjs
+/sbom.json

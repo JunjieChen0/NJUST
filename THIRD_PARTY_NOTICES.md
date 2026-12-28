@@ -25,10 +25,11 @@ All modifications made by the NJUST_AI team are also licensed under the Apache L
 
 ## Full Software Bill of Materials (SBOM)
 
-A complete SBOM in SPDX JSON format can be generated from the lockfile:
+Each extension release after 2026.12.4 includes an SBOM in SPDX JSON format (`njust-ai-<version>.spdx.json`) that lists the npm packages in the extension, including transitive ones, with their versions and licenses. To generate it from an installed workspace:
 
 ```bash
+pnpm bundle
 node scripts/generate-sbom.mjs
 ```
 
-This produces a `bom-YYYY-MM-DD.spdx.json` file listing all transitive dependencies with versions and integrity checksums.
+This writes `sbom.json`.

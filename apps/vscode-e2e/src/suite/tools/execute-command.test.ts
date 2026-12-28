@@ -2,7 +2,6 @@ import * as assert from "assert"
 import * as fs from "fs/promises"
 import * as path from "path"
 import * as vscode from "vscode"
-import { execFileSync } from "child_process"
 
 import { NJUST_AIEventName, type ClineMessage } from "@njust-ai/types"
 
@@ -38,17 +37,7 @@ suite("NJUST_AI execute_command Tool", function () {
 		},
 	}
 
-	// Skip on Windows when wmic.exe is missing — the extension's TerminalProcess
-	// relies on wmic for process-tree management on Windows.
-	suiteSetup(async function () {
-		if (process.platform === "win32") {
-			try {
-				execFileSync("where", ["wmic.exe"], { stdio: "ignore" })
-			} catch {
-				this.skip()
-			}
-		}
-
+	suiteSetup(async () => {
 		// Get workspace directory
 		const workspaceFolders = vscode.workspace.workspaceFolders
 		if (!workspaceFolders || workspaceFolders.length === 0) {
@@ -421,7 +410,7 @@ After both commands are executed, use the attempt_completion tool to complete th
 		const api = globalThis.api
 		const startedIds = new Set<string>()
 		const completedIds = new Set<string>()
-		let _commandCompleted = false
+		let commandCompleted = false
 		let errorOccurred: string | null = null
 		let executeCommandToolCalled = false
 		let commandExecuted = ""
@@ -434,7 +423,7 @@ After both commands are executed, use the attempt_completion tool to complete th
 			}
 			if (message.type === "say" && message.say === "command_output") {
 				if (message.text?.includes("completed after delay")) {
-					_commandCompleted = true
+					commandCompleted = true
 				}
 				console.log("Command output:", message.text?.substring(0, 200))
 			}
@@ -463,8 +452,9 @@ After both commands are executed, use the attempt_completion tool to complete th
 
 		let taskId: string
 		try {
-			// Platform-specific sleep command
-			const sleepCommand = process.platform === "win32" ? "timeout /t 3 /nobreak" : "sleep 3"
+			// Not `timeout` on Windows: it refuses to run without a console, and Git for Windows
+			// can put the unrelated GNU `timeout` first on PATH.
+			const sleepCommand = process.platform === "win32" ? "ping -n 4 127.0.0.1" : "sleep 3"
 
 			// Start task with long-running command
 			taskId = await api.startNewTask({
@@ -487,7 +477,7 @@ Avoid at all costs suggesting a command when using the attempt_completion tool`,
 			// Wait for task to start
 			await waitFor(() => startedIds.has(taskId), { timeout: 45_000 })
 
-			// Wait for task completion (the command output check will verify execution)
+			// Wait for task completion
 			await waitUntilCompleted({ api, taskId, timeout: 45_000 })
 
 			// Give a bit of time for final output processing
@@ -499,11 +489,12 @@ Avoid at all costs suggesting a command when using the attempt_completion tool`,
 			// Verify tool was called
 			assert.ok(executeCommandToolCalled, "execute_command tool should have been called")
 			assert.ok(
-				commandExecuted.includes("sleep") || commandExecuted.includes("timeout"),
-				`Command should include sleep or timeout command. Got: ${commandExecuted.substring(0, 200)}`,
+				commandExecuted.includes(sleepCommand),
+				`Command should include '${sleepCommand}'. Got: ${commandExecuted.substring(0, 200)}`,
 			)
 
-			// The command output check in the message handler will verify execution
+			// Verify the command ran to the end instead of failing or being cut short
+			assert.ok(commandCompleted, "Command output should contain the text echoed after the delay")
 
 			console.log("Test passed! Long-running command handled successfully")
 		} finally {

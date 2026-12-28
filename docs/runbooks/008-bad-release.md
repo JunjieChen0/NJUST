@@ -23,6 +23,12 @@ code --install-extension njust-ai-<旧版本>.vsix --force
 
 校验文件里的路径以 `bin/` 开头，请把安装包放进 `bin/` 目录后再核对。
 
+2026.12.4 之后的版本还可以核对安装包确实由本仓库的发布流程构建：
+
+```bash
+gh attestation verify njust-ai-<旧版本>.vsix --repo JunjieChen0/NJUST
+```
+
 安装旧版前确认它能读取新版写入的数据。如果问题版本改过设置或任务记录的格式，先备份扩展的数据目录。
 
 ## 3. 发布修复版本
