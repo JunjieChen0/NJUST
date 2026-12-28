@@ -6,7 +6,7 @@ import { resolveCangjieToolPath, buildCangjieToolEnv, CJC_CONFIG_KEY } from "../
 import { buildMatlabRunConfig } from "../matlab/matlabRunner"
 import { resolveMatlabRuntime } from "../matlab/matlabToolUtils"
 import { Package } from "../../shared/package"
-import { resolveLatexmkExecutable, resolvePdflatexExecutable } from "../latex/latexResolve"
+import { resolveLatexmkExecutable, resolvePdflatexExecutable, toLatexFileArg } from "../latex/latexResolve"
 import { t } from "../../i18n"
 import { SandboxExecutionService } from "../sandbox"
 import { wrapAsError } from "../../shared/error-utils"
@@ -88,10 +88,16 @@ function chain(...cmds: string[]): string {
 	return cmds.join(" && ")
 }
 
+/** PowerShell also ends a single-quoted string at a curly quote; doubling keeps either as text. */
+function quotePowerShellArg(arg: string): string {
+	return `'${arg.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+}
+
 /** The user's default shell may be another one, which would not understand the command. */
 function windowsShellFor(command: string): string | undefined {
-	if (command.includes("&&")) return "cmd.exe"
-	return command.startsWith("& ") ? "powershell.exe" : undefined
+	// Checked first: a quoted file name in a PowerShell command may contain `&&`.
+	if (command.startsWith("& ")) return "powershell.exe"
+	return command.includes("&&") ? "cmd.exe" : undefined
 }
 
 function findProjectRoot(startDir: string, markers: string[]): string | undefined {
@@ -477,24 +483,27 @@ function buildLatexConfig(filePath: string, _workDir: string, target: RunExecuti
 	const engine = (cfg.get<string>("latex.engine") ?? "latexmk").toLowerCase()
 	const extra = cfg.get<string[]>("latex.extraArgs") ?? []
 
-	const quoteArg = (a: string) => shellQuote.quote([a])
+	const isWindows = target === "host-windows"
+	const quoteArg = (a: string) => (isWindows ? quotePowerShellArg(a) : shellQuote.quote([a]))
+	const formatCommand = (bin: string, args: string[]) => `${isWindows ? "& " : ""}${quoteArg(bin)} ${args.join(" ")}`
+	const file = quoteArg(toLatexFileArg(base))
 
 	if (engine === "latexmk") {
-		const bin = quoteArg(resolveLatexmkExecutable(cfg.get<string>("latex.latexmkPath")))
+		const bin = resolveLatexmkExecutable(cfg.get<string>("latex.latexmkPath"))
 		const args = [
 			"-pdf",
 			"-interaction=nonstopmode",
 			"-file-line-error",
 			"-synctex=1",
 			...extra.map(quoteArg),
-			quoteArg(base),
+			file,
 		]
-		return { command: `${bin} ${args.join(" ")}`, cwd }
+		return { command: formatCommand(bin, args), cwd }
 	}
 
-	const bin = quoteArg(resolvePdflatexExecutable(cfg.get<string>("latex.pdflatexPath")))
-	const args = ["-interaction=nonstopmode", "-file-line-error", "-synctex=1", ...extra.map(quoteArg), quoteArg(base)]
-	return { command: `${bin} ${args.join(" ")}`, cwd }
+	const bin = resolvePdflatexExecutable(cfg.get<string>("latex.pdflatexPath"))
+	const args = ["-interaction=nonstopmode", "-file-line-error", "-synctex=1", ...extra.map(quoteArg), file]
+	return { command: formatCommand(bin, args), cwd }
 }
 
 // ---------------------------------------------------------------------------
