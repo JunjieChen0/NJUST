@@ -34,26 +34,38 @@ describe("htmlToMarkdown", () => {
 	})
 })
 
-// Took minutes or overflowed the stack when the page was searched as a whole
+// Took quadratic time or overflowed the stack when the page was searched as a whole
 describe("pages built to freeze the extension", () => {
-	const SIZE = 2 * 1024 * 1024
-	const fill = (part: string) => `${part.repeat(SIZE / part.length)}end`
+	const SMALL_SIZE = 256 * 1024
+	const GROWTH = 8
+	// Linear work grows about 8 times and quadratic work about 64 times, on fast and slow machines alike
+	const MAX_TIME_GROWTH = 24
+
+	// CPU time, because other tests running at the same time stretch the elapsed time
+	const measureConversion = (part: string, size: number) => {
+		const page = `${part.repeat(size / part.length)}end`
+		const start = process.cpuUsage()
+
+		expect(htmlToText(page)).toMatch(/end$/)
+		expect(htmlToMarkdown(page)).toMatch(/end$/)
+
+		const { user, system } = process.cpuUsage(start)
+		return user + system
+	}
 
 	it.each([
 		["nested elements", "<div>"],
 		["many scripts", "<i>a</i><script>1</script>"],
 		["nested lists", "<ul><li>a"],
 	])(
-		"converts 2 MB of %s in time",
+		"needs time in proportion to the size for %s",
 		(_name, part) => {
-			const page = fill(part)
-			const start = performance.now()
+			measureConversion(part, SMALL_SIZE) // The first run is slower because the code is not compiled yet
+			const small = measureConversion(part, SMALL_SIZE)
+			const large = measureConversion(part, SMALL_SIZE * GROWTH)
 
-			expect(htmlToText(page)).toMatch(/end$/)
-			expect(htmlToMarkdown(page)).toMatch(/end$/)
-
-			expect(performance.now() - start).toBeLessThan(10_000)
+			expect(large / small).toBeLessThan(MAX_TIME_GROWTH)
 		},
-		20_000,
+		120_000,
 	)
 })
