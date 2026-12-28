@@ -31,9 +31,10 @@ branches:
           - "platform-unit-test (ubuntu-latest)"
           - "platform-unit-test (windows-latest)"
           - "platform-unit-test (macos-latest)"
-          # Code QA — real VS Code E2E (matrix job name, both supported versions)
+          # Code QA — real VS Code E2E (matrix job name, both supported versions and Windows)
           - "e2e-test (VS Code 1.144.0)"
           - "e2e-test (VS Code 1.95.3)"
+          - "e2e-test (Windows, VS Code 1.144.0)"
           # Code QA — coverage thresholds (vitest enforces the floors in-job)
           - "coverage (src)"
           - "coverage (prompt-engine)"
