@@ -97,7 +97,7 @@
 		"web-tree-sitter": "^0.25.6",
 		"workerpool": "^9.2.0",
 		"yaml": "^2.8.3",
-		"zhipu-ai-provider": "^0.4.1",
+		"zhipu-ai-provider": "^0.5.0",
 		"zod": "^4.6.6"
 	},
 	"devDependencies": {
